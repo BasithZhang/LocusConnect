@@ -130,6 +130,19 @@ class Session:
         if self.running:
             self._process(source_frame(self.scenario, self.frame_id + 1, self.seed, self.clock))
 
+    def begin_evaluation(self, frame, threshold):
+        """Start a separate source session using the same authoritative fog path."""
+        self.threshold = validate_threshold(threshold)
+        self.session_id = str(uuid4())
+        self.events = []
+        self._event_sequence = 0
+        self.running = True
+        self.playback = "running"
+        self._process(frame, baseline=True)
+
+    def process_evaluation(self, frame):
+        self._process(frame)
+
     def _process(self, frame, baseline=False):
         received_at = self.clock()
         state = analyze(frame.observed, self.threshold)

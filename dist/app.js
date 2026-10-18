@@ -27,9 +27,28 @@
   let controlError = false;
   let lastEventKey = '';
   let lastConnectionKey = '';
+  let viewerId = null;
+  let viewerReady = false;
+  let evaluationStatus = { status: 'idle', run_id: null, completed_cases: 0, total_cases: 20 };
+  let evaluationPending = false;
+  let evaluationMessage = '';
+  let evaluationError = false;
+  let evaluationRefreshPending = false;
+  let evaluationPollTimer = null;
+  let evaluationPollDeadline = 0;
+  let evaluationPollRunId = null;
+  let evaluationStatusKnown = false;
+  let evaluationAckMessage = '';
+  let acknowledgedRunId = null;
+  let latestRun = null;
+  let catalogRows = [];
+  let scrolledEvaluationRun = null;
+  const scheduledAcks = new Set();
+  const acknowledgedFrames = new Set();
   const markerNodes = new Map();
   const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   const number = (value, places = 2) => Number.isFinite(value) ? value.toFixed(places) : '—';
+  const percentage = value => Number.isFinite(value) ? (value * 100).toFixed(1) + '%' : 'N/A';
   const formatTime = value => {
     if (!Number.isFinite(value)) return '—';
     const minutes = Math.floor(value / 60);
@@ -119,6 +138,12 @@
     lastEventKey = key;
     $('event-counter').textContent = events.length + (events.length === 1 ? ' event' : ' events');
     const active = state.zones.filter(zone => zone.exceeded);
+    // The visible summary represents only each active zone's current onset.
+    // Retained, cleared history must never be acknowledged as a current alert.
+    const onsetIds = active.map(zone => [...events].reverse().find(event => event.zone === zone.id))
+      .filter(event => event && event.kind === 'EXCEEDED').map(event => event.id);
+    $('active-alert').dataset.zoneIds = JSON.stringify(active.map(zone => zone.id));
+    $('active-alert').dataset.eventIds = JSON.stringify(onsetIds);
     $('active-alert').classList.toggle('has-alert', active.length > 0);
     const headline = active.length ? 'Threshold exceeded · Zone' + (active.length > 1 ? 's ' : ' ') + active.map(zone => zone.id).join(', ') : 'No zones exceed the threshold';
     $('active-alert').innerHTML = '<span class="alert-symbol" aria-hidden="true">' + (active.length ? '△' : '○') + '</span><div><strong>' + escape(headline) + '</strong><p>' + (historical ? 'Last received frame' : 'Received simulation frame') + ' · D ' + (active.length ? '&gt;' : '≤') + ' ' + number(state.threshold) + ' participants/m²</p></div>';
@@ -126,7 +151,7 @@
       $('event-log').innerHTML = '<div class="empty-events"><strong>No transitions recorded</strong><p>Start Convergence or Narrow Passage to observe backend threshold events.</p></div>';
       return;
     }
-    $('event-log').innerHTML = events.slice(-8).reverse().map(event => '<div class="event-row ' + (event.kind === 'EXCEEDED' ? 'exceeded' : 'cleared') + '"><time title="' + escape(event.event_time) + '">' + formatTime(event.elapsed) + '</time><strong>Zone ' + escape(event.zone) + ' · ' + (event.kind === 'EXCEEDED' ? 'Threshold exceeded' : 'Threshold cleared') + '</strong><span>' + number(event.density) + '/m²</span></div>').join('');
+    $('event-log').innerHTML = events.slice(-8).reverse().map(event => '<div class="event-row ' + (event.kind === 'EXCEEDED' ? 'exceeded' : 'cleared') + '" data-event-id="' + escape(event.id) + '"><time title="' + escape(event.event_time) + '">' + formatTime(event.elapsed) + '</time><strong>Zone ' + escape(event.zone) + ' · ' + (event.kind === 'EXCEEDED' ? 'Threshold exceeded' : 'Threshold cleared') + '</strong><span>' + number(event.density) + '/m²</span></div>').join('');
   }
   function renderConnection() {
     const status = streamStatus();
@@ -160,13 +185,14 @@
     } else {
       $('freshness').textContent = (state.playback === 'paused' ? 'Paused' : 'Ready') + ' · heartbeat current';
     }
-    $('start-button').disabled = pending || !status.usable || !!(state && state.running);
-    $('pause-button').disabled = pending || !status.usable || !(state && state.running);
-    $('reset-button').disabled = pending || !status.usable;
-    $('scenario-select').disabled = pending || !status.usable;
-    $('threshold-input').disabled = pending || !status.usable;
-    $('threshold-submit').disabled = pending || !status.usable;
-    $('control-feedback').textContent = pending ? 'Waiting for backend confirmation…' : controlMessage;
+    const evaluationActive = evaluationIsActive();
+    $('start-button').disabled = pending || evaluationActive || !status.usable || !!(state && state.running);
+    $('pause-button').disabled = pending || evaluationActive || !status.usable || !(state && state.running);
+    $('reset-button').disabled = pending || evaluationActive || !status.usable;
+    $('scenario-select').disabled = pending || evaluationActive || !status.usable;
+    $('threshold-input').disabled = pending || evaluationActive || !status.usable;
+    $('threshold-submit').disabled = pending || evaluationActive || !status.usable;
+    $('control-feedback').textContent = evaluationActive ? 'Controlled evaluation owns the source. Demo controls unlock when it finishes or is cancelled.' : pending ? 'Waiting for backend confirmation…' : controlMessage;
     $('control-feedback').classList.toggle('is-error', controlError && !pending);
     if (state) {
       const playback = state.playback === 'running' ? 'Running' : state.playback === 'paused' ? 'Paused' : 'Ready';
@@ -175,6 +201,7 @@
     $('playback-controls')?.setAttribute('aria-busy', String(pending));
     renderSelection();
     renderEvents();
+    renderEvaluationControls();
   }
   function timestamp(id, value) {
     const element = $(id);
@@ -205,7 +232,15 @@
       lastFrameKey = frameKey;
     }
     const thresholdChanged = !state || state.threshold !== next.threshold;
+    const previousEvaluationRun = state?.evaluation?.run_id;
     state = next;
+    if (next.evaluation?.active) {
+      evaluationStatus = { ...evaluationStatus, status: 'running', ...next.evaluation,
+        completed_cases: Math.max(0, next.evaluation.case_index - 1) };
+      beginEvaluationPolling();
+    } else if (fromStream && previousEvaluationRun) {
+      refreshEvaluation();
+    }
     $('kpi-tags').innerHTML = escape(state.tracked_count) + '<small>/ 5</small>';
     $('kpi-peak').innerHTML = number(state.peak) + '<small>participants/m²</small>';
     const peaks = state.zones.filter(zone => zone.density === state.peak).map(zone => zone.id);
@@ -249,19 +284,23 @@
     $('start-button').innerHTML = '<svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 3 13 8 4 13Z" fill="currentColor" stroke="none"/></svg> ' + (state.playback === 'paused' ? 'Resume' : 'Start');
     $('playback-state').textContent = state.playback === 'running' ? 'Running · Simulation' : state.playback === 'paused' ? 'Paused' : 'Ready';
     $('scenario-select').value = state.scenario;
-    $('scenario-description').textContent = scenarioDetails[state.scenario] || 'Backend simulation scenario.';
+    $('scenario-description').textContent = state.evaluation?.active
+      ? 'Controlled case ' + state.evaluation.case_id + ' · exact fixture observations through the Python fog. Keep the threshold events panel visible.'
+      : scenarioDetails[state.scenario] || 'Backend simulation scenario.';
     if (thresholdChanged) {
       $('threshold-input').value = number(state.threshold);
       $('threshold-feedback').textContent = 'Current backend threshold: ' + number(state.threshold) + ' participants/m².';
       $('threshold-feedback').classList.remove('is-error');
       $('threshold-input').removeAttribute('aria-invalid');
     }
-    $('source-label').textContent = 'Python position simulator';
-    $('source-settings').textContent = '2 Hz source frames · seed ' + state.seed;
+    $('source-label').textContent = state.evaluation?.active ? 'Controlled evaluation fixture' : 'Python position simulator';
+    $('source-settings').textContent = state.evaluation?.active ? '2 Hz evaluation frames · declared noise / delay only' : '2 Hz source frames · seed ' + state.seed;
     $('frame-id').textContent = state.frame_id;
     timestamp('event-time', state.event_time);
     timestamp('received-at', state.received_at);
+    $('page-live').dataset.renderedFrame = evaluationFrameKey(state);
     renderConnection();
+    if (fromStream) acknowledgeVisibleSnapshot(next);
   }
   async function requestJSON(url, options) {
     const abort = new AbortController();
@@ -279,8 +318,222 @@
       return await response.json();
     } finally { clearTimeout(timeout); }
   }
+  function evaluationIsActive() {
+    return evaluationPending || evaluationStatus.status === 'running' || !!state?.evaluation?.active;
+  }
+  function evaluationFrameKey(snapshot) {
+    const context = snapshot?.evaluation;
+    return context?.active ? JSON.stringify([context.run_id, context.case_id, snapshot.instance_id,
+      snapshot.session_id, snapshot.frame_id, snapshot.revision]) : '';
+  }
+  function alertPanelVisible() {
+    const alert = $('active-alert');
+    if (document.visibilityState !== 'visible' || currentPage !== 'live' || $('page-live').hidden || !alert.isConnected) return false;
+    const style = getComputedStyle(alert);
+    const rect = alert.getBoundingClientRect();
+    return style.display !== 'none' && style.visibility === 'visible' && Number(style.opacity) > 0 &&
+      rect.width > 0 && rect.height > 0 && rect.top >= 0 && rect.left >= 0 &&
+      rect.bottom <= window.innerHeight && rect.right <= window.innerWidth;
+  }
+  function acknowledgeVisibleSnapshot(snapshot) {
+    const context = snapshot.evaluation;
+    if (!context?.active || typeof context.render_token !== 'string' || !context.render_token || !viewerReady || !viewerId) return;
+    const key = evaluationFrameKey(snapshot);
+    if (acknowledgedRunId !== context.run_id) {
+      acknowledgedRunId = context.run_id;
+      scheduledAcks.clear(); acknowledgedFrames.clear(); evaluationAckMessage = '';
+    }
+    if (acknowledgedFrames.has(key) || scheduledAcks.has(key)) return;
+    if (scrolledEvaluationRun !== context.run_id && currentPage === 'live' && document.visibilityState === 'visible') {
+      scrolledEvaluationRun = context.run_id;
+      $('active-alert').scrollIntoView({ block: 'center', behavior: 'instant' });
+    }
+    const sourceSocket = socket;
+    const selectedViewer = viewerId;
+    const token = context.render_token;
+    scheduledAcks.add(key);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      scheduledAcks.delete(key);
+      if (acknowledgedFrames.has(key) || sourceSocket !== socket || sourceSocket?.readyState !== WebSocket.OPEN ||
+          selectedViewer !== viewerId || !viewerReady || !streamStatus().usable ||
+          evaluationFrameKey(state) !== key || state.evaluation.render_token !== token ||
+          $('page-live').dataset.renderedFrame !== key || !alertPanelVisible()) return;
+      let activeZones, eventIds;
+      try {
+        // Read the state represented by the actual alert DOM, not a later API result.
+        activeZones = JSON.parse($('active-alert').dataset.zoneIds);
+        eventIds = JSON.parse($('active-alert').dataset.eventIds);
+      } catch (_) { return; }
+      if (!Array.isArray(activeZones) || !Array.isArray(eventIds)) return;
+      acknowledgedFrames.add(key);
+      requestJSON('/api/evaluation/ack', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ viewer_id: selectedViewer, run_id: context.run_id, case_id: context.case_id,
+          instance_id: snapshot.instance_id, session_id: snapshot.session_id, frame_id: snapshot.frame_id,
+          revision: snapshot.revision, render_token: token, active_zones: activeZones, event_ids: eventIds })
+      }).catch(error => {
+        evaluationAckMessage = 'A render acknowledgement was not confirmed; saved outcomes determine any miss or delay. ' + error.message;
+        renderEvaluationControls();
+      });
+    }));
+  }
+  function renderEvaluationControls() {
+    const active = evaluationIsActive();
+    const context = state?.evaluation?.active ? state.evaluation : evaluationStatus;
+    const usable = streamStatus().usable;
+    $('evaluation-start').disabled = active || !usable || !viewerReady || !evaluationStatusKnown;
+    $('evaluation-cancel').disabled = evaluationPending || !context.run_id || !active;
+    const progress = context.case_id ? ' · ' + context.case_id + ' (' + context.case_index + ' / ' + context.total_cases + ')' : '';
+    const statusLabel = evaluationPending ? 'Requesting backend confirmation…'
+      : active ? 'Running controlled evaluation' + progress + ' · ' + (evaluationStatus.completed_cases || 0) + ' completed'
+      : evaluationStatus.status === 'completed' ? 'Controlled evaluation completed. Results use the saved completed run.'
+      : evaluationStatus.status === 'cancelled' ? 'Run cancelled. Partial evidence is saved; achieved metrics require a completed run.'
+      : evaluationStatus.status === 'failed' ? 'Run failed. ' + (evaluationStatus.error || 'Review saved evidence before retrying.')
+      : viewerReady && usable ? 'Ready. Start a run to measure all 20 cases.' : 'Awaiting a registered, fresh live viewer.';
+    $('evaluation-status').textContent = evaluationMessage || statusLabel;
+    $('evaluation-status').classList.toggle('is-error', evaluationError || evaluationStatus.status === 'failed');
+    $('evaluation-progress').textContent = active
+      ? 'Evaluation: ' + (context.case_id || 'starting') + progress.replace(' · ' + context.case_id, '') +
+        (alertPanelVisible() ? ' · alert panel visible' : ' · keep threshold events visible; acknowledgements paused') +
+        (evaluationAckMessage ? ' · ' + evaluationAckMessage : '')
+      : evaluationMessage && evaluationError ? 'Evaluation: ' + evaluationMessage : 'Controlled evaluation: ' + evaluationStatus.status;
+  }
+  function completedRun(value) {
+    return !!value && value.status === 'completed' && typeof value.run_id === 'string' &&
+      value.metrics?.case_count === 20 && Array.isArray(value.cases) && value.cases.length === 20 &&
+      value.manifest && value.artifacts && typeof value.artifacts.metrics === 'string';
+  }
+  function renderCatalog() {
+    if (!catalogRows.length) return;
+    const measured = new Map((latestRun?.cases || []).map(row => [row.case_id, row]));
+    $('test-catalog').innerHTML = catalogRows.map(row => {
+      const result = measured.get(row.case_id);
+      const observed = result ? '<strong class="case-measured">' + escape(result.observed_class) + ' · ' + escape(result.confusion) + '</strong>' +
+        '<small>A / B / C: ' + ['A', 'B', 'C'].map(zone => escape(result.observed_occupancy?.[zone] ?? '—')).join(' / ') +
+        ' · outside ' + escape(result.observed_outside) + '<br>MAE ' + number(result.density_mae, 4) +
+        ' · alerts ≤2 s ' + escape(result.alerts_within_2s) + ' / ' + escape(result.crossings_total) + '</small>'
+        : '<span class="not-run">Not run yet</span>';
+      return '<tr><td>' + escape(row.case_id) + '</td><td>' + escape(row.planned_condition) + '</td><td>' +
+        [row.clean_occupancy_A, row.clean_occupancy_B, row.clean_occupancy_C].map(escape).join(' / ') + '</td><td>' +
+        escape(row.clean_outside) + '</td><td><span class="reference-class">' + escape(row.planned_reference_class) +
+        '</span></td><td>' + observed + '</td></tr>';
+    }).join('');
+  }
+  function renderEvaluationResults() {
+    const run = latestRun;
+    $('evaluation-evidence').hidden = !run;
+    $('evaluation-executed').textContent = run ? run.metrics.case_count + ' / 20 executed · latest completed run' : '0 / 20 executed';
+    $('evaluation-result-badge').textContent = run ? 'Measured · completed run' : 'Not run yet';
+    $('catalog-result-badge').textContent = run ? 'Measured cases' : 'Plan only';
+    if (!run) {
+      $('evaluation-notice').innerHTML = '<strong>No completed research run is recorded.</strong> Simulation playback, engineering checks, and cancelled runs do not populate achieved research results.';
+      $('metrics-subtitle').textContent = 'Research results remain empty until actual controlled runs';
+      $('evaluation-targets').textContent = 'Targets only · Achieved values: Not run yet';
+      for (const id of ['accuracy', 'recall', 'false-alert', 'density', 'alert']) $('metric-' + id + '-value').textContent = '—';
+      $('metric-accuracy').textContent = 'Not run yet · n = 0 cases';
+      $('metric-recall-detail').textContent = 'Not run yet · TP + FN = 0';
+      $('metric-false-alert-detail').textContent = 'Not run yet · FP + TN = 0';
+      $('metric-density-detail').textContent = 'Not run yet · participants/m²';
+      $('metric-alert-detail').textContent = 'Not run yet · 0 crossing events';
+      $('metric-confusion-value').innerHTML = 'TP — &nbsp; FP —<br>TN — &nbsp; FN —';
+      $('metric-confusion-detail').textContent = 'Not run yet · no observed labels';
+      $('research-footer').textContent = 'Local simulation · No completed research run recorded';
+      $('catalog-foot').textContent = 'Observed labels, TP/FP/TN/FN contributions, density errors, and response times await a completed run. Aborted runs do not populate achieved metrics.';
+      renderCatalog(); return;
+    }
+    const metrics = run.metrics;
+    $('evaluation-notice').innerHTML = '<strong>Measured controlled simulation results.</strong> These values come from the latest completed saved run. Physical UWB and real-world crowd safety remain unevaluated.';
+    $('metrics-subtitle').textContent = 'Latest completed run · ' + metrics.normal_count + ' Normal / ' + metrics.congested_count + ' Congested';
+    $('metric-accuracy-value').textContent = percentage(metrics.accuracy);
+    $('metric-accuracy').textContent = 'n = ' + metrics.case_count + ' cases · Normal ' + metrics.normal_count + ' / Congested ' + metrics.congested_count;
+    $('metric-recall-value').textContent = percentage(metrics.recall);
+    $('metric-recall-detail').textContent = 'TP ' + metrics.TP + ' / (TP + FN = ' + (metrics.TP + metrics.FN) + ')';
+    $('metric-false-alert-value').textContent = percentage(metrics.false_alert_rate);
+    $('metric-false-alert-detail').textContent = 'FP ' + metrics.FP + ' / (FP + TN = ' + (metrics.FP + metrics.TN) + ')';
+    $('metric-density-value').textContent = Number.isFinite(metrics.density_mae) ? number(metrics.density_mae, 4) : 'N/A';
+    $('metric-density-detail').textContent = metrics.density_pairs + ' zone-frame pairs · participants/m²';
+    $('metric-alert-value').textContent = percentage(metrics.alert_success_rate);
+    $('metric-alert-detail').textContent = metrics.alerts_within_2s + ' / ' + metrics.crossings_total + ' crossings ≤2 s · ' + metrics.alerts_late + ' late · ' + metrics.alerts_missing + ' missing';
+    $('metric-confusion-value').innerHTML = 'TP ' + escape(metrics.TP) + ' &nbsp; FP ' + escape(metrics.FP) + '<br>TN ' + escape(metrics.TN) + ' &nbsp; FN ' + escape(metrics.FN);
+    $('metric-confusion-detail').textContent = 'Observation-frame labels · ' + metrics.case_count + ' cases';
+    const target = value => value === true ? 'Target attained' : value === false ? 'Target not attained' : 'Target not evaluated';
+    $('evaluation-targets').textContent = 'Classification: ' + target(metrics.classification_target_met) + ' · Visible alert response: ' + target(metrics.latency_target_met);
+    $('evaluation-run-id').textContent = run.run_id;
+    timestamp('evaluation-run-date', run.completed_at);
+    const hashes = run.manifest;
+    $('evaluation-hashes').textContent = 'Fixture SHA-256: ' + (hashes.fixture_sha256 || 'Unavailable') +
+      '\nCatalog SHA-256: ' + (hashes.catalog_sha256 || 'Unavailable') + '\nSource SHA-256: ' + (hashes.source_sha256 || 'Unavailable');
+    $('evaluation-latency-detail').textContent = 'Matched ACK latency: mean ' + (Number.isFinite(metrics.latency_mean_s) ? number(metrics.latency_mean_s, 3) + ' s' : 'N/A') +
+      ' · max ' + (Number.isFinite(metrics.latency_max_s) ? number(metrics.latency_max_s, 3) + ' s' : 'N/A') +
+      ' · n = ' + metrics.latency_samples + ' matched acknowledgements. Noise-free mismatches: ' + metrics.noise_free_mismatches +
+      '. Missing and late alerts remain in the crossing denominator.';
+    const links = [];
+    for (const [name, path] of Object.entries(run.artifacts)) {
+      if (!['manifest', 'frames', 'cases', 'crossings', 'metrics', 'fixtures'].includes(name) || typeof path !== 'string') continue;
+      try {
+        const url = new URL(path, location.origin);
+        if (url.origin !== location.origin || !url.pathname.startsWith('/api/evaluation/runs/' + run.run_id + '/artifacts/')) continue;
+        const link = document.createElement('a');
+        link.href = url.pathname; link.textContent = name + (name === 'frames' ? '.jsonl' : '.json');
+        links.push(link);
+      } catch (_) { /* Artifact links must remain on this local run endpoint. */ }
+    }
+    $('evaluation-artifacts').replaceChildren(...links);
+    $('catalog-foot').textContent = 'Observed values are joined to the planned catalog by case ID from completed run ' + run.run_id + '. Download raw frames and crossings to inspect noise, delays, misses, and acknowledgement evidence.';
+    $('research-footer').textContent = 'Controlled simulation · Latest completed run: ' + run.run_id;
+    renderCatalog();
+  }
+  function beginEvaluationPolling(reset = false) {
+    const runId = state?.evaluation?.active ? state.evaluation.run_id : evaluationStatus.run_id;
+    if (reset || evaluationPollRunId !== runId) {
+      evaluationPollRunId = runId; evaluationPollDeadline = Date.now() + 240000;
+    }
+    if (!evaluationIsActive() || evaluationRefreshPending || evaluationPollTimer || Date.now() >= evaluationPollDeadline) return;
+    evaluationPollTimer = setTimeout(() => { evaluationPollTimer = null; refreshEvaluation(); }, 1000);
+  }
+  async function refreshEvaluation() {
+    if (evaluationRefreshPending) return;
+    evaluationRefreshPending = true;
+    const results = await Promise.allSettled([requestJSON('/api/evaluation/status'), requestJSON('/api/evaluation/latest')]);
+    const [statusResult, latestResult] = results;
+    if (statusResult.status === 'fulfilled' && ['idle', 'running', 'completed', 'cancelled', 'failed'].includes(statusResult.value?.status)) {
+      evaluationStatus = statusResult.value; evaluationStatusKnown = true;
+      if (evaluationStatus.status !== 'running') { clearTimeout(evaluationPollTimer); evaluationPollTimer = null; }
+    }
+    if (latestResult.status === 'fulfilled') {
+      latestRun = completedRun(latestResult.value) ? latestResult.value : null;
+      renderEvaluationResults();
+    }
+    if (results.every(result => result.status === 'rejected')) {
+      evaluationMessage = 'Evaluation status unavailable. Reopen this page to retry; no new results are assumed.';
+      evaluationError = true;
+    }
+    evaluationRefreshPending = false;
+    renderConnection(); beginEvaluationPolling();
+  }
+  async function startEvaluation() {
+    if (evaluationIsActive() || !viewerReady || !streamStatus().usable) return;
+    evaluationPending = true; evaluationMessage = ''; evaluationError = false; evaluationAckMessage = '';
+    // The selected viewer must already show Live before the source can publish a case.
+    location.hash = 'live'; showPage(); renderConnection();
+    try {
+      const result = await requestJSON('/api/evaluation/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ viewer_id: viewerId }) });
+      evaluationStatus = result; evaluationStatusKnown = true; beginEvaluationPolling(true);
+    } catch (error) {
+      evaluationMessage = 'Evaluation did not start. ' + error.message; evaluationError = true;
+    } finally { evaluationPending = false; renderConnection(); refreshEvaluation(); }
+  }
+  async function cancelEvaluation() {
+    const runId = state?.evaluation?.run_id || evaluationStatus.run_id;
+    if (evaluationPending || !runId || !evaluationIsActive()) return;
+    evaluationPending = true; evaluationMessage = ''; evaluationError = false; renderConnection();
+    try {
+      evaluationStatus = await requestJSON('/api/evaluation/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ run_id: runId }) });
+    } catch (error) {
+      evaluationMessage = 'Cancellation not confirmed. ' + error.message; evaluationError = true;
+    } finally { evaluationPending = false; renderConnection(); refreshEvaluation(); }
+  }
   async function control(action, extra = {}) {
-    if (pending || !streamStatus().usable) return false;
+    if (pending || evaluationIsActive() || !streamStatus().usable) return false;
     pending = true; controlError = false; renderConnection();
     try {
       const next = await requestJSON('/api/control', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...extra }) });
@@ -309,23 +562,33 @@
     const current = new WebSocket(protocol + '//' + location.host + '/ws');
     socket = current;
     connected = false;
+    viewerReady = false;
+    viewerId = null;
     renderConnection();
     current.addEventListener('open', () => {
       if (socket !== current) return;
       connected = true;
       lastHeartbeatAt = null;
       reconnectDelay = 1000;
+      viewerId = crypto.randomUUID();
+      current.send(JSON.stringify({ type: 'evaluation_viewer', viewer_id: viewerId }));
       renderConnection();
     });
     current.addEventListener('message', event => {
       if (socket !== current) return;
-      try { acceptSnapshot(JSON.parse(event.data), true); }
+      try {
+        const message = JSON.parse(event.data);
+        if (message?.type === 'evaluation_viewer_ready' && message.viewer_id === viewerId) {
+          viewerReady = true; renderConnection();
+        } else acceptSnapshot(message, true);
+      }
       catch (_) { /* Malformed messages cannot replace the last received snapshot. */ }
     });
     current.addEventListener('error', () => { if (socket === current) current.close(); });
     current.addEventListener('close', () => {
       if (socket !== current) return;
       connected = false;
+      viewerReady = false;
       renderConnection();
       reconnectTimer = setTimeout(connect, reconnectDelay);
       reconnectDelay = Math.min(10000, reconnectDelay * 2);
@@ -335,18 +598,21 @@
     try {
       const catalog = await requestJSON('/api/catalog');
       if (!Array.isArray(catalog)) throw new Error('Invalid catalog response.');
-      $('test-catalog').innerHTML = catalog.map(row => '<tr><td>' + escape(row.case_id) + '</td><td>' + escape(row.planned_condition) + '</td><td>' + [row.clean_occupancy_A, row.clean_occupancy_B, row.clean_occupancy_C].map(escape).join(' / ') + '</td><td>' + escape(row.clean_outside) + '</td><td><span class="reference-class">' + escape(row.planned_reference_class) + '</span></td><td><span class="not-run">Not run yet</span></td></tr>').join('');
+      catalogRows = catalog;
+      renderCatalog();
     } catch (_) {
       const row = document.createElement('tr');
       const cell = document.createElement('td');
       cell.colSpan = 6;
-      cell.textContent = 'Catalog unavailable. Reopen Experiments & Results to retry. No research cases have been run.';
+      cell.textContent = 'Catalog unavailable. Reopen Experiments & Results to retry. No new research results are assumed.';
       row.append(cell); $('test-catalog').replaceChildren(row);
     }
   }
   $('start-button').addEventListener('click', () => control('start'));
   $('pause-button').addEventListener('click', () => control('pause'));
   $('reset-button').addEventListener('click', () => control('reset'));
+  $('evaluation-start').addEventListener('click', startEvaluation);
+  $('evaluation-cancel').addEventListener('click', cancelEvaluation);
   $('scenario-select').addEventListener('change', event => control('scenario', { scenario: event.target.value }));
   $('threshold-form').addEventListener('submit', async event => {
     event.preventDefault();
@@ -364,11 +630,12 @@
   });
   window.addEventListener('hashchange', () => {
     showPage();
-    if (currentPage === 'experiments') loadCatalog();
+    if (currentPage === 'experiments') { loadCatalog(); refreshEvaluation(); beginEvaluationPolling(true); }
   });
   setInterval(renderConnection, 250);
   showPage(); renderConnection();
   loadCatalog();
+  refreshEvaluation();
   requestJSON('/api/state').then(next => acceptSnapshot(next, false)).catch(() => { /* WebSocket reconnect remains active. */ });
   connect();
 })();

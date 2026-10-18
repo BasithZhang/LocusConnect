@@ -54,6 +54,9 @@ def run(base_url, output):
             incoming = json.loads(raw)
             if mode['value'] == 'drop':
                 return
+            if incoming.get('type') != 'state':
+                client.send(raw)
+                return
             if mode['value'] == 'freeze-source':
                 frozen = dict(relay['frozen'])
                 frozen['emitted_at'] = incoming['emitted_at']

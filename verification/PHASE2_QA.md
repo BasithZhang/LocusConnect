@@ -1,5 +1,7 @@
 # Phase 2 — verification and handoff
 
+Historical evidence for baseline `35a4d03`. Current Phase3 research and regression evidence is in `PHASE3_QA.md`.
+
 Date: 18 October 2026. Scope: local, noise-free simulation MVP. This report records engineering checks, **not** HW3 research evaluation or design approval.
 
 ## Prepared workflow
