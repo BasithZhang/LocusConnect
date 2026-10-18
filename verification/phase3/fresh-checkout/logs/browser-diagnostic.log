@@ -1,0 +1,13 @@
+PASS Live server, real WebSocket, five received markers, and no browser simulator
+PASS Threshold form rejects invalid step and applies/reset through Python
+PASS dispersed real 24s replay/keyframe, rendering equals backend, pause preserves source timestamps
+PASS convergence real 24s replay/keyframe, rendering equals backend, pause preserves source timestamps
+PASS narrow real 24s replay/keyframe, rendering equals backend, pause preserves source timestamps
+PASS Resume advances Python; Reset clears history; keyboard marker selection works
+PASS All 20 CSV cases and research metrics remain unexecuted
+PASS Missing paused heartbeat becomes Stale and disables controls, then recovers
+PASS Source-frame stall becomes Stale despite continuing heartbeats (relay fault injection)
+PASS Closed WebSocket is Disconnected and reconnect restores authoritative state
+PASS 1440×1000 and 390px pages: no document overflow; map intentionally scrolls
+PASS Unavailable backend on first load leaves unknown values and no invented markers
+PASS Zero uncaught page errors

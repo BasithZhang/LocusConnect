@@ -23,7 +23,21 @@ def display_density(value):
     return str(Decimal(str(value)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
 
 
+def wait_for_stream_snapshot(page, relay, snapshot, timeout_s=2):
+    """Wait for the actual WS heartbeat to catch up with confirmed HTTP state."""
+    keys = ('instance_id', 'session_id', 'frame_id', 'revision')
+    expected = tuple(snapshot[key] for key in keys)
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        streamed = relay['snapshot']
+        if streamed and tuple(streamed[key] for key in keys) == expected:
+            return
+        page.wait_for_timeout(20)
+    raise AssertionError('Confirmed paused state was not delivered over WebSocket')
+
+
 def run(base_url, output):
+    output = output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     report = {'started_at': datetime.now(timezone.utc).isoformat(), 'base_url': base_url,
               'research_experiments_executed': 0, 'passed': [], 'screenshots': [],
@@ -41,7 +55,7 @@ def run(base_url, output):
         page.evaluate('window.scrollTo(0, 0)')
         page.wait_for_timeout(100)
         page.screenshot(path=str(path), full_page=True)
-        report['screenshots'].append(str(path.relative_to(ROOT)))
+        report['screenshots'].append(str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path))
 
     def route_ws(client):
         relay['client'] = client
@@ -150,6 +164,7 @@ def run(base_url, output):
                 assert 24 <= snapshot['elapsed'] <= 25, snapshot['elapsed']
                 assert time.monotonic() - started >= 23, 'Playback was not real-time 2 Hz'
                 counts(page, expected)
+                wait_for_stream_snapshot(page, relay, snapshot)
                 matches_snapshot(page)
                 assert initial != [node.get_attribute('transform') for node in page.locator('.tag-point').all()]
                 before = (snapshot['frame_id'], snapshot['event_time'], snapshot['received_at'])

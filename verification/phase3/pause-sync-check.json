@@ -1,0 +1,6 @@
+{
+  "passed": true,
+  "iterations": 3,
+  "real_HTTP_WS_lag_observed": 3,
+  "assertions_preserved": true
+}

@@ -1,0 +1,2 @@
+PASS Live server, real WebSocket, five received markers, and no browser simulator
+PASS Threshold form rejects invalid step and applies/reset through Python

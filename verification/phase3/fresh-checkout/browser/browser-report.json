@@ -1,0 +1,37 @@
+{
+  "started_at": "2026-10-18T09:35:22.745407+00:00",
+  "base_url": "http://127.0.0.1:8013",
+  "research_experiments_executed": 0,
+  "passed": [
+    "Live server, real WebSocket, five received markers, and no browser simulator",
+    "Threshold form rejects invalid step and applies/reset through Python",
+    "dispersed real 24s replay/keyframe, rendering equals backend, pause preserves source timestamps",
+    "convergence real 24s replay/keyframe, rendering equals backend, pause preserves source timestamps",
+    "narrow real 24s replay/keyframe, rendering equals backend, pause preserves source timestamps",
+    "Resume advances Python; Reset clears history; keyboard marker selection works",
+    "All 20 CSV cases and research metrics remain unexecuted",
+    "Missing paused heartbeat becomes Stale and disables controls, then recovers",
+    "Source-frame stall becomes Stale despite continuing heartbeats (relay fault injection)",
+    "Closed WebSocket is Disconnected and reconnect restores authoritative state",
+    "1440\u00d71000 and 390px pages: no document overflow; map intentionally scrolls",
+    "Unavailable backend on first load leaves unknown values and no invented markers",
+    "Zero uncaught page errors"
+  ],
+  "screenshots": [
+    "verification/fresh-diagnostic-screenshots/configuration-desktop.png",
+    "verification/fresh-diagnostic-screenshots/live-dispersed-desktop.png",
+    "verification/fresh-diagnostic-screenshots/live-convergence-desktop.png",
+    "verification/fresh-diagnostic-screenshots/live-narrow-desktop.png",
+    "verification/fresh-diagnostic-screenshots/experiments-desktop.png",
+    "verification/fresh-diagnostic-screenshots/stale-desktop.png",
+    "verification/fresh-diagnostic-screenshots/disconnected-desktop.png",
+    "verification/fresh-diagnostic-screenshots/live-mobile.png",
+    "verification/fresh-diagnostic-screenshots/experiments-mobile.png",
+    "verification/fresh-diagnostic-screenshots/configuration-mobile.png",
+    "verification/fresh-diagnostic-screenshots/unavailable-mobile.png"
+  ],
+  "page_errors": [],
+  "failed": null,
+  "browser_version": "154.0.8037.57",
+  "completed_at": "2026-10-18T09:36:51.733903+00:00"
+}

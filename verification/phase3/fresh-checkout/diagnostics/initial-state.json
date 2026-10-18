@@ -1,0 +1,118 @@
+{
+  "type": "state",
+  "instance_id": "d95424b7-4dfd-4252-b2d5-5e699df8b6cb",
+  "session_id": "c3901fa4-257c-4a7a-95a0-57da54cac661",
+  "revision": 4,
+  "frame_id": 0,
+  "elapsed": 0.0,
+  "scenario": "dispersed",
+  "threshold": 0.1,
+  "seed": 9,
+  "running": false,
+  "playback": "ready",
+  "event_time": "2026-10-18T09:34:04.250682Z",
+  "received_at": "2026-10-18T09:34:04.250744Z",
+  "processed_at": "2026-10-18T09:34:04.250770Z",
+  "emitted_at": "2026-10-18T09:34:17.961579Z",
+  "ground_truth": [
+    {
+      "id": "tag_01",
+      "x": 1.3,
+      "y": 2.1
+    },
+    {
+      "id": "tag_02",
+      "x": 2.8,
+      "y": 4.1
+    },
+    {
+      "id": "tag_03",
+      "x": 5.6,
+      "y": 1.8
+    },
+    {
+      "id": "tag_04",
+      "x": 8.0,
+      "y": 4.2
+    },
+    {
+      "id": "tag_05",
+      "x": 11.1,
+      "y": 2.8
+    }
+  ],
+  "events": [],
+  "tags": [
+    {
+      "id": "tag_01",
+      "x": 1.3,
+      "y": 2.1,
+      "zone": "A"
+    },
+    {
+      "id": "tag_02",
+      "x": 2.8,
+      "y": 4.1,
+      "zone": "A"
+    },
+    {
+      "id": "tag_03",
+      "x": 5.6,
+      "y": 1.8,
+      "zone": "B"
+    },
+    {
+      "id": "tag_04",
+      "x": 8.0,
+      "y": 4.2,
+      "zone": "B"
+    },
+    {
+      "id": "tag_05",
+      "x": 11.1,
+      "y": 2.8,
+      "zone": "C"
+    }
+  ],
+  "zones": [
+    {
+      "id": "A",
+      "minX": 0,
+      "maxX": 4,
+      "area": 24,
+      "width": 4,
+      "occupancy": 2,
+      "density": 0.08333333333333333,
+      "threshold": 0.1,
+      "exceeded": false
+    },
+    {
+      "id": "B",
+      "minX": 4,
+      "maxX": 10,
+      "area": 36,
+      "width": 6,
+      "occupancy": 2,
+      "density": 0.05555555555555555,
+      "threshold": 0.1,
+      "exceeded": false
+    },
+    {
+      "id": "C",
+      "minX": 10,
+      "maxX": 12,
+      "area": 12,
+      "width": 2,
+      "occupancy": 1,
+      "density": 0.08333333333333333,
+      "threshold": 0.1,
+      "exceeded": false
+    }
+  ],
+  "tracked_count": 5,
+  "assigned_count": 5,
+  "outside": 0,
+  "invalid": 0,
+  "peak": 0.08333333333333333,
+  "exceeded": 0
+}

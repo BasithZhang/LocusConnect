@@ -1,0 +1,17 @@
+PASS Live server, real WebSocket, five received markers, and no browser simulator
+Traceback (most recent call last):
+  File "/tmp/locusconnect-phase3-fresh-20261018-a/checks/verify-browser.py", line 289, in <module>
+    run(options.base_url.rstrip('/'), options.output)
+  File "/tmp/locusconnect-phase3-fresh-20261018-a/checks/verify-browser.py", line 130, in run
+    screenshot(page, 'configuration-desktop.png')
+  File "/tmp/locusconnect-phase3-fresh-20261018-a/checks/verify-browser.py", line 44, in screenshot
+    report['screenshots'].append(str(path.relative_to(ROOT)))
+                                     ^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/pathlib.py", line 682, in relative_to
+    raise ValueError(f"{str(self)!r} is not in the subpath of {str(other)!r}")
+ValueError: 'verification/fresh-screenshots/configuration-desktop.png' is not in the subpath of '/tmp/locusconnect-phase3-fresh-20261018-a'
+Task was destroyed but it is pending!
+task: <Task cancelling name='Task-41' coro=<create_task_and_ignore_exception.<locals>._ignore_exception() done, defined at /tmp/locusconnect-phase3-fresh-20261018-a/.venv/lib/python3.12/site-packages/playwright/_impl/_helper.py:397> wait_for=<Future finished result=None>>
+Future exception was never retrieved
+future: <Future finished exception=TargetClosedError('Target page, context or browser has been closed')>
+playwright._impl._errors.TargetClosedError: Target page, context or browser has been closed

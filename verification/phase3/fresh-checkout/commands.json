@@ -1,0 +1,116 @@
+{
+  "commit": "426eda2817c146913869ed21492ed6ae0ece1888",
+  "clone_path": "/tmp/locusconnect-phase3-fresh-20261018-a",
+  "clone_method": "local git clone --no-hardlinks --branch main; independent checkout, no Git worktree",
+  "python": "Python 3.12.14",
+  "node": "v24.19.0",
+  "chromium": "Chromium 154.0.8037.57 built on Debian GNU/Linux 13 (trixie)",
+  "requirements_sha256": {
+    "requirements.txt": "354bff18eca93c7cb2cb14f6f1d1d5d754faa01ec0276e7a703d5ad5244887b9",
+    "requirements-dev.txt": "28fe95e2e743dc8e3af852d9139ac38e49d34e8f096fffe9e6847974772099d2"
+  },
+  "commands": [
+    {
+      "operation": "clone",
+      "command": "git clone --no-hardlinks --branch main /workspace/LocusConnect /tmp/locusconnect-phase3-fresh-20261018-a",
+      "exit_code": 0
+    },
+    {
+      "operation": "assert_source",
+      "command": "test \"$(git rev-parse HEAD)\" = 426eda2817c146913869ed21492ed6ae0ece1888; test ! -e .venv; git status --porcelain",
+      "exit_code": 0,
+      "result": "clean initial clone, no inherited venv or evaluation/runs"
+    },
+    {
+      "operation": "install",
+      "command": "./scripts/install.sh",
+      "exit_code": 0
+    },
+    {
+      "operation": "pytest_after_install",
+      "command": ".venv/bin/python -m pytest -q",
+      "exit_code": 0,
+      "passed": 124,
+      "failed": 0,
+      "skipped": 0,
+      "warnings": 1
+    },
+    {
+      "operation": "pip_check",
+      "command": ".venv/bin/python -m pip check",
+      "exit_code": 0
+    },
+    {
+      "operation": "node_check",
+      "command": "node --check dist/app.js",
+      "exit_code": 0
+    },
+    {
+      "operation": "start",
+      "command": "LOCUSCONNECT_PORT=8013 LOCUSCONNECT_EVALUATION_DIR=\"$PWD/.runtime/empty-evaluation\" ./scripts/start.sh",
+      "health_http_status": 200,
+      "state_http_status": 200,
+      "evaluation_status_http_status": 200,
+      "evaluation_latest_http_status": 200,
+      "shutdown_exit_code": 143
+    },
+    {
+      "operation": "browser_relative_output_attempt",
+      "command": ".venv/bin/python checks/verify-browser.py --base-url http://127.0.0.1:8013 --output verification/fresh-screenshots",
+      "exit_code": 1,
+      "result": "Output path argument must be absolute for existing relative_to(ROOT) screenshot metadata; invocation corrected"
+    },
+    {
+      "operation": "browser_first_absolute_attempt",
+      "command": ".venv/bin/python checks/verify-browser.py --base-url http://127.0.0.1:8013 --output \"$PWD/verification/fresh-screenshots\"",
+      "exit_code": 1,
+      "passed_groups": 2,
+      "result": "Pause HTTP newer frame vs previous WS relay frame assertion; natural race later confirmed"
+    },
+    {
+      "operation": "browser_full_original_assertions_with_exception_trace",
+      "command": ".venv/bin/python .runtime/fresh-evidence/trace-browser.py",
+      "exit_code": 0,
+      "passed_groups": 13,
+      "page_errors": 0,
+      "research_experiments_executed": 0,
+      "notes": "runpy executes original checks/verify-browser.py with original assertions and absolute output; sys.settrace logs diagnostics only if matches_snapshot raises. No such exception occurred in this successful run."
+    },
+    {
+      "operation": "restart",
+      "command": "LOCUSCONNECT_EVALUATION_DIR=\"$PWD/.runtime/empty-evaluation\" .venv/bin/python checks/verify-restart.py",
+      "exit_code": 0,
+      "passed_groups": 3
+    },
+    {
+      "operation": "natural_pause_race_diagnosis",
+      "command": ".venv/bin/python .runtime/fresh-evidence/pause-race.py",
+      "exit_code": 0,
+      "result": "iteration6: relay frame1/revision256/running; HTTP/backend frame2/revision258/paused; actual DOM frame2"
+    },
+    {
+      "operation": "redundant_synchronized_browser_attempt",
+      "command": ".venv/bin/python checks/verify-browser.py --base-url http://127.0.0.1:8013 --output \"$PWD/verification/fresh-final-screenshots\"",
+      "exit_code": 143,
+      "passed_groups_before_termination": 2,
+      "result": "Intentionally stopped by parent instruction to avoid repeating already successful full regression. Not counted as completed validation."
+    },
+    {
+      "operation": "cleanup",
+      "command": "SIGTERM only own uvicorn --port8013 and own redundant browser process",
+      "exit_code": 0
+    }
+  ],
+  "preliminary_command_errors": [
+    {
+      "command": ".venv/bin/python -m pytest -q (while install still running)",
+      "exit_code": 1,
+      "reason": "No module named pytest until asynchronous dependency installation completed; final full pytest run was after install and passed124."
+    },
+    {
+      "command": "GET /api/evaluation (guessed endpoint)",
+      "http_status": 404,
+      "reason": "Correct documented /api/evaluation/status and /api/evaluation/latest both returned200."
+    }
+  ]
+}

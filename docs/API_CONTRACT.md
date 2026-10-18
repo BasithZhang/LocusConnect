@@ -1,5 +1,7 @@
 # Phase 2 integration contract
 
+Baseline contract retained for demo compatibility. Phase3 evaluation/viewer extensions are specified in `PHASE3_CONTRACT.md`; research storage, noise/delay and acknowledgement APIs apply only to those controlled runs.
+
 Local single-session Python simulator/fog; the existing dependency-free dashboard stays in `dist/`. No browser-side position generation or density classification.
 
 - `GET /api/health`: readiness `{status:"ok", mode:"simulation"}`.

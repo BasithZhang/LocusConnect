@@ -1,0 +1,24 @@
+diff --git a/checks/verify-browser.py b/checks/verify-browser.py
+index 56eae26..0ebedb3 100644
+--- a/checks/verify-browser.py
++++ b/checks/verify-browser.py
+@@ -150,6 +150,19 @@ def run(base_url, output):
+                 assert 24 <= snapshot['elapsed'] <= 25, snapshot['elapsed']
+                 assert time.monotonic() - started >= 23, 'Playback was not real-time 2 Hz'
+                 counts(page, expected)
++                # HTTP acknowledges Pause before the independent WebSocket
++                # heartbeat necessarily publishes that final source frame.
++                # Wait for the same paused identity; retain all rendering checks.
++                snapshot_keys = ('instance_id', 'session_id', 'frame_id', 'revision')
++                paused_identity = tuple(snapshot[key] for key in snapshot_keys)
++                deadline = time.monotonic() + 2
++                while time.monotonic() < deadline:
++                    streamed = relay['snapshot']
++                    if streamed and tuple(streamed[key] for key in snapshot_keys) == paused_identity:
++                        break
++                    page.wait_for_timeout(20)
++                streamed = relay['snapshot']
++                assert streamed is not None and tuple(streamed[key] for key in snapshot_keys) == paused_identity, 'Paused state was not delivered over WebSocket'
+                 matches_snapshot(page)
+                 assert initial != [node.get_attribute('transform') for node in page.locator('.tag-point').all()]
+                 before = (snapshot['frame_id'], snapshot['event_time'], snapshot['received_at'])

@@ -80,6 +80,8 @@ Regresi browser Phase2 memeriksa keadaan belum dievaluasi. Gunakan server dengan
 .venv/bin/python checks/verify-restart.py
 ```
 
+Run tercatat `4f383311-bd33-48cf-a7cd-5b2ddcb3b358`: accuracy20/20, alert10/10 dalam2s, density MAE0.0023662551440329217 pada540 pasangan zona-frame. Ini hasil pada20fixture/seed yang dinyatakan, bukan generalisasi kinerja. Verifikasi ulang artefak: `.venv/bin/python checks/verify-study.py evaluation/runs/4f383311-bd33-48cf-a7cd-5b2ddcb3b358`.
+
 Source/hasil Phase3: [verification/PHASE3_QA.md](verification/PHASE3_QA.md). Kontrak: [docs/PHASE3_CONTRACT.md](docs/PHASE3_CONTRACT.md). Audit Phase2: [requirements/PHASE2_INDEPENDENT_AUDIT.md](requirements/PHASE2_INDEPENDENT_AUDIT.md). Bukti lama tetap di `verification/PHASE2_QA.md`, `reference/phase1/`; metadata historis bukan hasil evaluasi baru. Tidak ada persetujuan dosen/tim atau keberhasilan final yang diasumsikan.
 
 Source GitHub dan snapshot cloud terpisah. Setiap tugas cloud sudah terisolasi; gunakan checkout yang tersedia tanpa Git worktree kecuali diminta. Dependensi/filesystem dapat disnapshot, proses server harus dijalankan lagi. Publikasi/restorasi lingkungan cloud belum dibuktikan oleh push source; lihat `verification/ENVIRONMENT_SETUP.md`.

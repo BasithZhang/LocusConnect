@@ -1,0 +1,3 @@
+PASS Real process restart accepts new instance with lower revision without a page reload
+PASS Delayed old-instance HTTP success cannot overwrite or falsely confirm new-instance state
+PASS Controls operate on the new Python source after recovery

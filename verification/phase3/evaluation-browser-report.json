@@ -1,0 +1,47 @@
+{
+  "started_at": "2026-10-18T09:32:54.043361+00:00",
+  "base_url": "http://127.0.0.1:8012",
+  "viewport": {
+    "width": 1440,
+    "height": 1000
+  },
+  "headless": true,
+  "page_errors": [],
+  "passed": [
+    "Selected real browser keeps the threshold alert within visible viewport",
+    "Completed all20 real controlled cases; confusion/alert denominators conserve cases/events",
+    "Existing Experiments page renders the actual completed run and20 measured cases",
+    "Desktop1440 and phone390 preserve three pages without document horizontal overflow",
+    "All declared immutable run artifact links are readable",
+    "Zero uncaught browser errors"
+  ],
+  "failed": null,
+  "browser_version": "154.0.8037.57",
+  "run_id": "4f383311-bd33-48cf-a7cd-5b2ddcb3b358",
+  "metrics": {
+    "FN": 0,
+    "FP": 0,
+    "TN": 10,
+    "TP": 10,
+    "accuracy": 1.0,
+    "alert_success_rate": 1.0,
+    "alerts_late": 0,
+    "alerts_missing": 0,
+    "alerts_within_2s": 10,
+    "case_count": 20,
+    "classification_target_met": true,
+    "congested_count": 10,
+    "crossings_total": 10,
+    "density_mae": 0.0023662551440329217,
+    "density_pairs": 540,
+    "false_alert_rate": 0.0,
+    "latency_max_s": 0.3607715709999866,
+    "latency_mean_s": 0.30235569960000247,
+    "latency_samples": 10,
+    "latency_target_met": true,
+    "noise_free_mismatches": 0,
+    "normal_count": 10,
+    "recall": 1.0
+  },
+  "completed_at": "2026-10-18T09:35:06.607658+00:00"
+}

@@ -1,0 +1,16 @@
+{
+  "started_at": "2026-10-18T09:34:18.454451+00:00",
+  "base_url": "http://127.0.0.1:8013",
+  "research_experiments_executed": 0,
+  "passed": [
+    "Live server, real WebSocket, five received markers, and no browser simulator",
+    "Threshold form rejects invalid step and applies/reset through Python"
+  ],
+  "screenshots": [
+    "verification/fresh-screenshots/configuration-desktop.png"
+  ],
+  "page_errors": [],
+  "failed": "",
+  "browser_version": "154.0.8037.57",
+  "completed_at": "2026-10-18T09:34:44.745872+00:00"
+}

@@ -1,0 +1,11 @@
+PASS Live server, real WebSocket, five received markers, and no browser simulator
+PASS Threshold form rejects invalid step and applies/reset through Python
+Traceback (most recent call last):
+  File "/tmp/locusconnect-phase3-fresh-20261018-a/checks/verify-browser.py", line 289, in <module>
+    run(options.base_url.rstrip('/'), options.output)
+  File "/tmp/locusconnect-phase3-fresh-20261018-a/checks/verify-browser.py", line 153, in run
+    matches_snapshot(page)
+  File "/tmp/locusconnect-phase3-fresh-20261018-a/checks/verify-browser.py", line 77, in matches_snapshot
+    assert page.locator('#frame-id').inner_text() == str(snapshot['frame_id'])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
