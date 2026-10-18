@@ -1,0 +1,8 @@
+LocusConnect Crowd Monitor - Phase 1
+
+Private preview (owner access):
+https://locusconnect-crowd-monitor-phase1.balmyjoy256.chatgpt.site
+
+Offline: extract all files, then open dist/index.html.
+Read README.md and design/PHASE1_DESIGN_REFERENCE.md.
+This is a browser-only visual prototype; no real fog backend, UWB connection, or research measurements.

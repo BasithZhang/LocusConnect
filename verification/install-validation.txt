@@ -1,0 +1,35 @@
+Requirement already satisfied: annotated-doc==0.0.5 in ./.venv/lib/python3.12/site-packages (from -r /workspace/LocusConnect/requirements.txt (line 1)) (0.0.5)
+Requirement already satisfied: annotated-types==0.8.0 in ./.venv/lib/python3.12/site-packages (from -r /workspace/LocusConnect/requirements.txt (line 2)) (0.8.0)
+Requirement already satisfied: anyio==4.15.1 in ./.venv/lib/python3.12/site-packages (from -r /workspace/LocusConnect/requirements.txt (line 3)) (4.15.1)
+Requirement already satisfied: click==8.5.0 in ./.venv/lib/python3.12/site-packages (from -r /workspace/LocusConnect/requirements.txt (line 4)) (8.5.0)
+Requirement already satisfied: fastapi==0.141.1 in ./.venv/lib/python3.12/site-packages (from -r /workspace/LocusConnect/requirements.txt (line 5)) (0.141.1)
+Requirement already satisfied: h11==0.16.0 in ./.venv/lib/python3.12/site-packages (from -r /workspace/LocusConnect/requirements.txt (line 6)) (0.16.0)
+Requirement already satisfied: idna==3.20 in ./.venv/lib/python3.12/site-packages (from -r /workspace/LocusConnect/requirements.txt (line 7)) (3.20)
+Requirement already satisfied: pydantic==2.14.1 in ./.venv/lib/python3.12/site-packages (from -r /workspace/LocusConnect/requirements.txt (line 8)) (2.14.1)
+Requirement already satisfied: pydantic_core==2.50.1 in ./.venv/lib/python3.12/site-packages (from -r /workspace/LocusConnect/requirements.txt (line 9)) (2.50.1)
+Requirement already satisfied: starlette==1.8.0 in ./.venv/lib/python3.12/site-packages (from -r /workspace/LocusConnect/requirements.txt (line 10)) (1.8.0)
+Requirement already satisfied: typing-inspection==0.4.4 in ./.venv/lib/python3.12/site-packages (from -r /workspace/LocusConnect/requirements.txt (line 11)) (0.4.4)
+Requirement already satisfied: typing_extensions==4.16.0 in ./.venv/lib/python3.12/site-packages (from -r /workspace/LocusConnect/requirements.txt (line 12)) (4.16.0)
+Requirement already satisfied: uvicorn==0.52.1 in ./.venv/lib/python3.12/site-packages (from -r /workspace/LocusConnect/requirements.txt (line 13)) (0.52.1)
+Requirement already satisfied: websockets==16.0 in ./.venv/lib/python3.12/site-packages (from -r /workspace/LocusConnect/requirements.txt (line 14)) (16.0)
+Requirement already satisfied: certifi==2026.7.22 in ./.venv/lib/python3.12/site-packages (from -r requirements-dev.txt (line 2)) (2026.7.22)
+Requirement already satisfied: greenlet==3.5.6 in ./.venv/lib/python3.12/site-packages (from -r requirements-dev.txt (line 3)) (3.5.6)
+Requirement already satisfied: httpcore==1.0.9 in ./.venv/lib/python3.12/site-packages (from -r requirements-dev.txt (line 4)) (1.0.9)
+Requirement already satisfied: httpx==0.28.1 in ./.venv/lib/python3.12/site-packages (from -r requirements-dev.txt (line 5)) (0.28.1)
+Requirement already satisfied: iniconfig==2.3.1 in ./.venv/lib/python3.12/site-packages (from -r requirements-dev.txt (line 6)) (2.3.1)
+Requirement already satisfied: packaging==26.3 in ./.venv/lib/python3.12/site-packages (from -r requirements-dev.txt (line 7)) (26.3)
+Requirement already satisfied: playwright==1.62.0 in ./.venv/lib/python3.12/site-packages (from -r requirements-dev.txt (line 8)) (1.62.0)
+Requirement already satisfied: pluggy==1.7.0 in ./.venv/lib/python3.12/site-packages (from -r requirements-dev.txt (line 9)) (1.7.0)
+Requirement already satisfied: pyee==13.0.1 in ./.venv/lib/python3.12/site-packages (from -r requirements-dev.txt (line 10)) (13.0.1)
+Requirement already satisfied: Pygments==2.21.0 in ./.venv/lib/python3.12/site-packages (from -r requirements-dev.txt (line 11)) (2.21.0)
+Requirement already satisfied: pytest==8.4.2 in ./.venv/lib/python3.12/site-packages (from -r requirements-dev.txt (line 12)) (8.4.2)
+WARNING: The directory '/home/agent/.cache/pip' or its parent directory is not owned or is not writable by the current user. The cache has been disabled. Check the permissions and owner of that directory. If executing pip with sudo, you should use sudo's -H flag.
+No broken requirements found.
+..................................................................       [100%]
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /workspace/LocusConnect/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+66 passed, 1 warning in 3.70s

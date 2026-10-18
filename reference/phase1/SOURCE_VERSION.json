@@ -1,0 +1,26 @@
+{
+  "phase": "1 - interactive visual prototype; ready for review",
+  "source_commit": "aee1b355cb5e3bac899758b1bb1ee984eaff6ee4",
+  "verified_private_preview_url": "https://locusconnect-crowd-monitor-phase1.balmyjoy256.chatgpt.site",
+  "deployment_status": "succeeded",
+  "backend_implemented": false,
+  "physical_UWB_connected": false,
+  "research_experiments_executed": 0,
+  "verification": "Model checks and DOM harness passed; real browser visual QA not performed.",
+  "source_sha256": {
+    "README.md": "7f6e686426cde6b2dba9a3eecf74603cf7649df65e0c1dfa3de72931179e8f6f",
+    "PHASE2_WORK_PROMPT.txt": "ec9f5f48c6321d42555991a340c16bdbcc8b0a6b5ab34e4de6cb1bc823178ab8",
+    "dist/app.js": "fd47340b88e8342dfc11249c640cc8d252e75d8bc19bb5df553900a0aa8929af",
+    "dist/index.html": "6c24601114f4e8f722f9ae1e91cc98a15d2454f55608f32926db4af98593c285",
+    "dist/model.js": "6a980aaf9edbcb1a7930d88bb93aab88b82003d2a638a43f0ef7c14fa61cb596",
+    "dist/styles.css": "83e062533619447f1473e97d104dbb77104fb4989bb8316d0c500fdd09483730",
+    "design/PHASE1_DESIGN_REFERENCE.md": "10b83208d10bb98b6e6eeb1d40f1216c1a240b3459d068b2e216b23139c612d6",
+    "design/design-tokens.json": "a7794abf12b8efc94b47c29b98239819cfcc84c92d2764dbd4d8606b4599b36b",
+    "evaluation/PLANNED_TEST_CATALOG.csv": "c30365cd5064ce1845329fd41df58b8b82d1213d9c302d37f90bfb86f548e5ad",
+    "checks/verify-model.cjs": "9625ebf1bef8ed2beceaf148d53c69e5800545b6bbe7cf957ab486ae30308d4b",
+    "checks/verify-ui.cjs": "caeac4ab1821db151c942e7ce5d638e02b4b7056ad022d1fd8e376addb3c8b3b",
+    "verification/PHASE1_QA.md": "f2e983a7e0be896b395eb4a335f918b979d4d6f480ebf7e9f8db578cbf3685de",
+    "requirements/Group 9_HW3.pdf": "bdb2fe7e1cdb04b8110a9c2483eac54cbf2af92b442d75046c12725accd9d5de",
+    "requirements/PHASE0_DESIGN_SPEC_v1.md": "30b9e50659bc1e97ea9887fa047ccafa1dea2003e59199bb05866504cd0e287a"
+  }
+}

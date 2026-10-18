@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#132A46">
+  <meta name="description" content="Group 9's Phase 1 visual prototype: five simulated tags, three monitoring zones, and a transparent experimental plan.">
+  <title>LocusConnect Crowd Monitor · Phase 1</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="model.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<div class="app-shell">
+  <aside class="sidebar" aria-label="Application navigation">
+    <a class="brand" href="#live" aria-label="LocusConnect home">
+      <span class="brand-symbol" aria-hidden="true">L<span>•</span></span>
+      <span>LocusConnect<small>CROWD MONITOR</small></span>
+    </a>
+    <div class="nav-caption">RESEARCH WORKSPACE</div>
+    <nav>
+      <a class="nav-link active" href="#live" data-page="live" aria-current="page"><span class="nav-icon" aria-hidden="true">◎</span>Live Monitor</a>
+      <a class="nav-link" href="#experiments" data-page="experiments"><span class="nav-icon" aria-hidden="true">▤</span>Experiments & Results</a>
+      <a class="nav-link" href="#configuration" data-page="configuration"><span class="nav-icon" aria-hidden="true">⚙</span>Configuration</a>
+    </nav>
+    <div class="sidebar-note"><span class="tiny-kicker">GROUP 9 · FOG COMPUTING</span><strong>Small scale.<br>Clearly defined.</strong><p>Five virtual UWB tags.<br>Local processing by design.</p><span class="sidebar-tag">PHASE 1 / VISUAL PROTOTYPE</span></div>
+    <div class="sidebar-footer">Basith · Wira · Jorich<span>NYCU · Fall 2026</span></div>
+  </aside>
+
+  <div class="workspace">
+    <header class="topbar">
+      <div class="breadcrumb">Workspace <span>/</span> <strong id="breadcrumb-page">Live Monitor</strong></div>
+      <div class="topbar-badges"><span class="badge simulation"><span class="status-dot"></span> SIMULATION</span><span class="badge mock">MOCK · BROWSER PREVIEW</span></div>
+    </header>
+    <main id="main-content" tabindex="-1">
+      <section id="page-live" class="page" aria-labelledby="live-title">
+        <div class="page-heading"><div><div class="eyebrow">POSITION → ZONE → DENSITY</div><h1 id="live-title">Live Monitor</h1><p>Five simulated participants. Three defined monitoring zones.</p></div><span class="page-index">01 / 03</span></div>
+        <div class="preview-notice"><span class="notice-mark" aria-hidden="true">i</span><span><strong>Interactive design preview.</strong> Positions and alerts run in this browser. No fog backend or physical UWB is connected.</span></div>
+
+        <div class="kpi-grid">
+          <article class="kpi"><div class="kpi-label">Tracked tags <span class="kpi-glyph" aria-hidden="true">◎</span></div><div class="kpi-number" id="kpi-tags">5<small>/ 5</small></div><span class="kpi-foot">Anonymous simulated IDs</span></article>
+          <article class="kpi"><div class="kpi-label">Monitoring zones <span class="kpi-glyph" aria-hidden="true">▦</span></div><div class="kpi-number">3<small>zones</small></div><span class="kpi-foot">72 m² total floor area</span></article>
+          <article class="kpi"><div class="kpi-label">Peak zone density <span class="kpi-glyph" aria-hidden="true">↗</span></div><div class="kpi-number" id="kpi-peak">0.08<small>participants/m²</small></div><span class="kpi-foot" id="kpi-peak-zone">Zones A & C</span></article>
+          <article class="kpi" id="kpi-alert-card"><div class="kpi-label">Threshold-exceeded zones <span class="kpi-glyph" aria-hidden="true">△</span></div><div class="kpi-number" id="kpi-exceeded">0<small>/ 3</small></div><span class="kpi-foot" id="kpi-threshold">Experimental rule: D &gt; 0.10</span></article>
+        </div>
+
+        <div class="monitor-layout">
+          <article class="panel map-panel">
+            <div class="panel-header"><div><h2>Indoor floor plan</h2><p>Zone-density heatmap · 12 m × 6 m</p></div><span class="badge neutral" id="playback-state">Ready</span></div>
+            <div class="map-wrap" tabindex="0" aria-label="Floor plan; scroll horizontally on small screens">
+              <svg id="floor-map" class="floor-map" viewBox="0 0 960 550" role="img" aria-labelledby="map-title map-description">
+                <title id="map-title">Five simulated UWB participants across three zones</title>
+                <desc id="map-description">A twelve by six meter floor plan. Zone A spans x zero to four, Zone B four to ten, and Zone C ten to twelve. Blue numbered markers represent five tags. Shading represents uniform density per zone.</desc>
+                <defs><pattern id="meter-grid" width="70" height="70" patternUnits="userSpaceOnUse" x="60" y="64"><path d="M70 0H0V70" fill="none" stroke="#DCE5EF" stroke-width="1"/></pattern></defs>
+                <text x="60" y="30" class="map-axis">0 m</text><text x="340" y="30" text-anchor="middle" class="map-axis">4 m</text><text x="760" y="30" text-anchor="middle" class="map-axis">10 m</text><text x="900" y="30" text-anchor="end" class="map-axis">12 m · x →</text>
+                <rect x="60" y="64" width="840" height="420" fill="#FFFFFF"/>
+                <rect id="shade-A" class="zone-shade" x="60" y="64" width="280" height="420" fill="#0E9488" fill-opacity="0.12"/>
+                <rect id="shade-B" class="zone-shade" x="340" y="64" width="420" height="420" fill="#0E9488" fill-opacity="0.10"/>
+                <rect id="shade-C" class="zone-shade" x="760" y="64" width="140" height="420" fill="#0E9488" fill-opacity="0.12"/>
+                <rect x="60" y="64" width="840" height="420" fill="url(#meter-grid)"/>
+                <rect x="60" y="64" width="840" height="420" fill="none" stroke="#A6B7CA" stroke-width="2"/>
+                <path d="M340 64V484M760 64V484" fill="none" stroke="#A6B7CA" stroke-width="2"/>
+                <text x="81" y="96" class="zone-map-name">ZONE A</text><text x="81" y="120" class="zone-map-area">24 m²</text>
+                <text x="361" y="96" class="zone-map-name">ZONE B</text><text x="361" y="120" class="zone-map-area">36 m²</text>
+                <text x="776" y="96" class="zone-map-name">ZONE C</text><text x="776" y="120" class="zone-map-area">12 m²</text>
+                <text x="81" y="462" class="zone-map-density" id="map-density-A">0.08/m²</text><text x="361" y="462" class="zone-map-density" id="map-density-B">0.06/m²</text><text x="776" y="462" class="zone-map-density" id="map-density-C">0.08/m²</text>
+                <text x="43" y="69" text-anchor="end" class="map-axis">0</text><text x="43" y="279" text-anchor="end" class="map-axis">3</text><text x="43" y="489" text-anchor="end" class="map-axis">6</text><text x="18" y="274" transform="rotate(-90 18 274)" text-anchor="middle" class="map-axis">y (m) →</text>
+                <g id="tag-markers"></g>
+                <text x="60" y="522" class="map-footnote">Top-left origin · 1 m grid · Select a tag to inspect its position</text>
+              </svg>
+            </div>
+            <div class="map-mobile-hint">Scroll the map horizontally · zone values are shown below</div>
+            <div class="map-legend"><span><i class="legend-dot blue"></i>Simulated tag</span><span><i class="legend-square teal"></i>Below experimental threshold</span><span><i class="legend-square coral"></i>Threshold exceeded</span></div>
+            <div class="tag-detail" id="tag-detail">tag_01 · x 1.30 m · y 2.10 m · Zone A</div>
+            <div class="playback-controls"><label class="scenario-field" for="scenario-select"><span>Scenario</span><select id="scenario-select"><option value="dispersed">Dispersed</option><option value="convergence">Convergence</option><option value="narrow">Narrow Passage</option></select></label><div class="playback-buttons"><button class="button primary" id="start-button" type="button"><span aria-hidden="true">▶</span> Start</button><button class="button" id="pause-button" type="button" disabled><span aria-hidden="true">Ⅱ</span> Pause</button><button class="button icon-button" id="reset-button" type="button" aria-label="Reset simulation" title="Reset time and clear demo events">↺</button></div><div class="elapsed"><span>Elapsed</span><output id="elapsed-time">00:00.0</output></div></div>
+            <div class="scenario-note" id="scenario-description">Participants move within their initial zones. Reference keyframe: A 2 · B 2 · C 1.</div>
+          </article>
+
+          <aside class="zone-panel panel" aria-label="Zone analytics">
+            <div class="panel-header"><div><h2>Zone analytics</h2><p>Occupancy ÷ zone area</p></div><span class="mini-label">DEMO</span></div>
+            <div id="zone-cards" class="zone-cards"></div>
+            <div class="zone-summary"><span>Assigned to zones<strong id="assigned-count">5 / 5</strong></span><span>Outside<strong id="outside-count">0</strong></span><span>Invalid<strong id="invalid-count">0</strong></span></div>
+            <div class="threshold-note"><span class="mini-label">EXPERIMENTAL THRESHOLD</span><strong id="threshold-label">D &gt; 0.10 participants/m²</strong><p>Unrounded values determine status. This is a five-tag test setting, not a safety standard.</p><a href="#configuration">View configuration <span aria-hidden="true">→</span></a></div>
+          </aside>
+        </div>
+
+        <section class="panel events-panel" aria-labelledby="events-title"><div class="panel-header"><div><h2 id="events-title">Threshold events</h2><p>One event per zone-state transition · Demo session only</p></div><span class="badge neutral" id="event-counter">0 events</span></div><div class="events-body"><div id="active-alert" class="active-alert" aria-live="polite" aria-atomic="true"><span class="alert-symbol" aria-hidden="true">○</span><div><strong>No zones exceed the threshold</strong><p>Current demo frame · D ≤ 0.10 participants/m²</p></div></div><div id="event-log" class="event-log"><div class="empty-events"><strong>No transitions recorded</strong><p>Start Convergence or Narrow Passage to preview threshold events.</p></div></div></div></section>
+        <div class="provenance"><span><i class="status-dot blue-dot"></i>Source: <strong>Browser simulation</strong></span><span>Fog node: <strong>Not connected</strong></span><span id="freshness">Browser frame: Ready</span><span>2 Hz demo frames · seed 9</span></div>
+      </section>
+
+      <section id="page-experiments" class="page" hidden aria-labelledby="experiments-title">
+        <div class="page-heading"><div><div class="eyebrow">PLANNED EVALUATION</div><h1 id="experiments-title">Experiments & Results</h1><p>A test plan now. Measured evidence after the fog pipeline is implemented.</p></div><span class="page-index">02 / 03</span></div>
+        <div class="preview-notice"><span class="notice-mark" aria-hidden="true">i</span><span><strong>No research experiments have been run.</strong> Browser playback does not populate evaluation results.</span></div>
+        <div class="evaluation-overview"><div class="panel study-brief"><span class="eyebrow">CONTROLLED SIMULATION STUDY</span><h2>20 planned cases.<br>Two reference classes.</h2><div class="study-split"><span><strong>10</strong>normal</span><span><strong>10</strong>congested</span><span><strong>5</strong>tags per case</span></div><p>Clean known positions define each reference. Noisy or delayed observations are evaluated separately against that reference.</p><span class="badge neutral">0 / 20 executed</span></div><div class="panel target-panel"><h2>HW3 targets</h2><div class="target-line"><span class="target-number">≥90%</span><div><strong>Classification accuracy</strong><p>Across at least 20 controlled cases, with ≥10 per reference class.</p></div></div><div class="target-line"><span class="target-number">≤2 s</span><div><strong>Visible alert response</strong><p>For ≥90% of ground-truth threshold crossings, timed from backend receipt. Late or missing alerts fail.</p></div></div><div class="target-foot">Targets only · Achieved values: Not run yet</div></div></div>
+        <section class="panel" aria-labelledby="metrics-title"><div class="panel-header"><div><h2 id="metrics-title">Performance measurements</h2><p>Research results remain empty until actual controlled runs</p></div><span class="badge neutral">Not run yet</span></div><div class="metric-grid"><div><span>Classification accuracy</span><strong>—</strong><small id="metric-accuracy">Not run yet · n = 0 cases</small></div><div><span>Detection recall</span><strong>—</strong><small>Not run yet · TP + FN = 0</small></div><div><span>False-alert rate</span><strong>—</strong><small>Not run yet · FP + TN = 0</small></div><div><span>Density MAE</span><strong>—</strong><small>Not run yet · participants/m²</small></div><div><span>Alert response</span><strong>—</strong><small>Not run yet · 0 crossing events</small></div><div><span>Confusion counts</span><strong class="confusion-placeholder">TP — &nbsp; FP —<br>TN — &nbsp; FN —</strong><small>Not run yet · no observed labels</small></div></div><details class="metric-definitions"><summary>Measurement definitions and denominators</summary><div><p><strong>Case classification:</strong> positive when any zone exceeds the experimental threshold at its planned observation point. Normal and congested describe only this experimental rule.</p><p><strong>Accuracy</strong> = (TP + TN) / all cases. <strong>Recall</strong> = TP / (TP + FN). <strong>False-alert rate</strong> = FP / (FP + TN). Undefined rates will be N/A.</p><p><strong>Density MAE:</strong> mean |observed density − clean reference density| over declared zone-frame pairs. Report the number of pairs separately from test-case count.</p><p><strong>Alert target:</strong> crossings with a displayed alert within 2 s / all ground-truth crossings. Missing and late alerts remain in the denominator. Use a browser render acknowledgement and the backend's own monotonic clock; acknowledgement is a proxy for visible paint.</p></div></details></section>
+        <section class="panel catalog-panel" aria-labelledby="catalog-title"><div class="panel-header"><div><h2 id="catalog-title">Controlled test catalog</h2><p>Planned clean-reference occupancy · baseline threshold &gt; 0.10 participants/m²</p></div><span class="badge neutral">Plan only</span></div><div class="table-scroll"><table class="test-table"><thead><tr><th scope="col">Case</th><th scope="col">Planned condition</th><th scope="col">Clean A / B / C</th><th scope="col">Outside</th><th scope="col">Reference class</th><th scope="col">Observed / result</th></tr></thead><tbody id="test-catalog"></tbody></table></div><div class="catalog-foot">All observed labels, TP/FP/TN/FN contributions, density errors, and response times are pending actual runs. Noise and delay settings are proposed, not applied by this preview.</div></section>
+      </section>
+
+      <section id="page-configuration" class="page" hidden aria-labelledby="configuration-title">
+        <div class="page-heading"><div><div class="eyebrow">WORKING DESIGN BASELINE</div><h1 id="configuration-title">Configuration</h1><p>Explicit geometry, units, and experimental assumptions.</p></div><span class="page-index">03 / 03</span></div>
+        <div class="config-grid"><section class="panel geometry-panel"><div class="panel-header"><div><h2>Room & monitoring zones</h2><p>12 m wide × 6 m high · 72 m² · XY schematic</p></div><span class="badge neutral">Fixed preset</span></div><div class="geometry-strip" aria-label="Relative widths of zones A, B, and C"><div class="geometry-A">A<span>4 × 6 m</span></div><div class="geometry-B">B<span>6 × 6 m</span></div><div class="geometry-C">C<span>2 × 6 m</span></div></div><div class="table-scroll"><table class="geometry-table"><thead><tr><th scope="col">Zone</th><th scope="col">X bounds (m)</th><th scope="col">Y bounds (m)</th><th scope="col">Area</th></tr></thead><tbody><tr><td><strong>A</strong></td><td>0 ≤ x &lt; 4</td><td>0 ≤ y &lt; 6</td><td>24 m²</td></tr><tr><td><strong>B</strong></td><td>4 ≤ x &lt; 10</td><td>0 ≤ y &lt; 6</td><td>36 m²</td></tr><tr><td><strong>C</strong></td><td>10 ≤ x &lt; 12</td><td>0 ≤ y &lt; 6</td><td>12 m²</td></tr></tbody></table></div><div class="config-copy"><strong>One position. One zone.</strong><p>Left and top edges are inclusive; right and bottom edges are exclusive. x = 4 belongs to B; x = 10 belongs to C. x = 12 or y = 6 is outside. Missing or invalid coordinates are reported separately.</p><p>Origin: top-left. x increases rightward; y increases downward. D = occupancy / area, in participants/m².</p></div></section>
+          <section class="panel threshold-panel"><div class="panel-header"><div><h2>Experimental threshold</h2><p>Preview adjustment only</p></div><span class="mini-label">MOCK</span></div><form id="threshold-form" novalidate><label for="threshold-input">Density threshold <span>(participants/m²)</span></label><div class="threshold-input-row"><span aria-hidden="true">D &gt;</span><input id="threshold-input" name="threshold" type="number" inputmode="decimal" min="0.01" max="0.50" step="0.01" value="0.10" aria-describedby="threshold-help threshold-feedback" required></div><p id="threshold-help">Strictly greater than, using unrounded values. Equality does not exceed the threshold.</p><button type="submit" class="button primary">Apply & reset demo</button><p id="threshold-feedback" class="form-feedback" role="status">Current preview threshold: 0.10 participants/m².</p></form><div class="config-warning">This value exercises a five-tag prototype. It is not a real-world safety limit.</div><p class="config-small">Applying a threshold resets time and clears demo events. Initial zone states are recalculated without adding movement events. The planned test catalog stays at its stated 0.10 baseline.</p></section></div>
+        <section class="panel pipeline-panel"><div class="panel-header"><div><h2>Proposed local data pipeline</h2><p>Phase 2 implementation reference · not connected in this preview</p></div><span class="badge neutral">Planned</span></div><div class="pipeline"><div><span class="pipeline-step">01</span><strong>Position simulator</strong><p>5 anonymous tag IDs<br>XY coordinates + timestamps</p></div><span class="pipeline-arrow" aria-hidden="true">→</span><div><span class="pipeline-step">02</span><strong>Local Python fog node</strong><p>Validate → assign zones<br>Calculate density → detect transitions</p></div><span class="pipeline-arrow" aria-hidden="true">→</span><div><span class="pipeline-step">03</span><strong>Web dashboard</strong><p>Render received state<br>Show positions, density, and alerts</p></div></div><div class="pipeline-foot"><strong>Backend owns calculated state.</strong> The Phase 1 browser demo is a visual reference. Replace its mock data model with fog output in Phase 2.</div></section>
+        <div class="config-grid config-lower"><section class="panel settings-panel"><div class="panel-header"><div><h2>Simulation settings</h2><p>Repeatable browser demonstration</p></div></div><dl class="settings-list"><div><dt>Update interval</dt><dd>500 ms / 2 Hz</dd></div><div><dt>Deterministic seed</dt><dd>9</dd></div><div><dt>Scenario cycle</dt><dd>48 simulated seconds</dd></div><div><dt>Reference keyframe</dt><dd>24 simulated seconds</dd></div><div><dt>Noise / delay experiments</dt><dd>Planned · not enabled</dd></div><div><dt>Physical UWB adapter</dt><dd>Conditional · unavailable</dd></div></dl></section><section class="panel privacy-panel"><div class="panel-header"><div><h2>Scope & privacy</h2><p>A controlled five-tag research prototype</p></div></div><div class="config-copy"><p>Only the five represented participants contribute to density. No camera feed, personal identities, or biometric data.</p><p>Processing is planned on a local fog node with minimal retention. Anonymous location trajectories can still be sensitive.</p><p>Physical LocusConnect access remains unconfirmed. Simulation-only evaluation is the baseline; it cannot validate radio positioning accuracy or actual crowd safety.</p><p class="scope-final">DBSCAN may be explored in the final phase. It is not implemented in this visual prototype.</p></div></section></div>
+      </section>
+      <footer class="workspace-footer"><span>LocusConnect Crowd Monitor <span class="footer-divider">/</span> Group 9</span><span>Phase 1 · Design reference · No research measurements recorded</span></footer>
+    </main>
+  </div>
+</div>
+<noscript><div class="noscript">Enable JavaScript to use the interactive browser simulation. No real backend is connected.</div></noscript>
+</body>
+</html>

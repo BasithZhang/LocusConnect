@@ -1,0 +1,42 @@
+{
+  "phase": 2,
+  "status": "Local Phase 2 simulation MVP implemented and validated; ready for source/screenshot review",
+  "imported_phase1_source_commit": "aee1b355cb5e3bac899758b1bb1ee984eaff6ee4",
+  "original_manifest": "reference/phase1/SOURCE_VERSION.json",
+  "backend_implemented": true,
+  "physical_UWB_connected": false,
+  "research_experiments_executed": 0,
+  "validation": {
+    "python_tests_passed": 66,
+    "python_tests_failed": 0,
+    "browser_groups_passed": 13,
+    "browser_uncaught_errors": 0,
+    "restart_groups_passed": 3,
+    "research_cases_executed": 0,
+    "evidence": "verification/PHASE2_QA.md",
+    "fresh_task_restoration_verified": false,
+    "environment_published": false
+  },
+  "source_sha256": {
+    ".gitignore": "77ccaf47154aa935080def13aa6efb5ba696e2a2b26559e1f1e59734366542e2",
+    "README.md": "9ec95e12aaec92186899611de0f05051396d1f96218b47884fef296fa7d6b6b0",
+    "backend/__init__.py": "9a2d4f7367f1dc7327e0328769e9b5a5fc72e968da85d04f9f4172dbdd372c4e",
+    "backend/app.py": "772ee8558de01ed63bdbefd55b66c3b4b1dd88c62f4e987901f4c1ec4f5480e1",
+    "backend/model.py": "ffc7865145c6702eb4a51f8a648cdab1750bb23807e68141e897f90f34167a64",
+    "backend/simulator.py": "2d7e383750cdd6c34d5df8dc04c4e47e1877cc057c57c8f030bc72a2ab664909",
+    "checks/verify-browser.py": "870596510fe0fbed1e1068d6e040315496ce0ae8613bfd265f7bf7647e6dce27",
+    "checks/verify-restart.py": "cabc83d80f4eb6cf3f1ac80e5a267fa558452ac700d0fc882d811aca3c430126",
+    "dist/app.js": "838c50eec13ca412deb7ef82aa0abe26cc43df5105e0bc0310b290f8bb14d792",
+    "dist/index.html": "42b6e32de874f1307b58da23d360a003b4290b3c20289495ec130e598d7966fb",
+    "dist/styles.css": "ba221cac0e29aca13b93e4dea637e3e118d01d681c770cea6b8af2371363e8bd",
+    "docs/API_CONTRACT.md": "558dea617913885b87177ca12b50665f003442433233bfb1b71b34cef1d64e2e",
+    "evaluation/PLANNED_TEST_CATALOG.csv": "c30365cd5064ce1845329fd41df58b8b82d1213d9c302d37f90bfb86f548e5ad",
+    "requirements-dev.txt": "28fe95e2e743dc8e3af852d9139ac38e49d34e8f096fffe9e6847974772099d2",
+    "requirements.txt": "354bff18eca93c7cb2cb14f6f1d1d5d754faa01ec0276e7a703d5ad5244887b9",
+    "scripts/install.sh": "896ebb24b48326df7d65727adec53b67aae61506d2e9e1e79f4281bd8531a3d9",
+    "scripts/start.sh": "2488d7aa975ca3f53f8e3dc3a54977b79b63818313dd454b2a06ea9763327ad1",
+    "tests/test_api.py": "72d1b75af4f3ee6fb67b3264151b232c54d001f93122e0ea883fbfee27f0c445",
+    "tests/test_model.py": "b677f5fbd1dd236edd9dd3b7a710b7163730aaf449086fad6a37f2adb7fc5d9c"
+  },
+  "repository": "https://github.com/BasithZhang/LocusConnect"
+}

@@ -1,0 +1,35 @@
+{
+  "name": "LocusConnect Scientific Light + Navy",
+  "phase": "1 - visual prototype",
+  "colors": {
+    "background": "#F4F7FB", "surface": "#FFFFFF", "navy": "#132A46",
+    "text": "#172B45", "muted": "#66788F", "border": "#DCE5EF",
+    "blue": "#2563EB", "teal": "#0E9488", "amber": "#D97706", "coral": "#DC5A40"
+  },
+  "typography": {
+    "family": "Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif",
+    "bodyPx": 14, "pageTitleDesktopPx": 30, "panelTitlePx": 16, "kpiNumberPx": 30,
+    "secondaryPx": [10, 11, 12], "numberStyle": "tabular-nums"
+  },
+  "layout": {
+    "sidebarDesktopPx": 218, "sidebarCompactPx": 190, "topbarDesktopPx": 68,
+    "mainPaddingDesktopPx": 32, "cardRadiusPx": 12, "controlRadiusPx": 6,
+    "panelGapPx": 18, "zonePanelDesktopPx": 282, "mobileMapMinWidthPx": 640,
+    "breakpointsMaxPx": [1190, 1000, 780, 440]
+  },
+  "map": {
+    "svgViewBox": [0, 0, 960, 550], "roomOriginSvg": [60, 64],
+    "svgUnitsPerMeter": 70, "roomMeters": [12, 6],
+    "zoneAreasM2": {"A": 24, "B": 36, "C": 12},
+    "tagRadiusSvg": 17, "selectionRadiusSvg": 26,
+    "densityVisualMaximum": "5/12 participants/m²",
+    "densityFillOpacity": "0.06 + min(1, density/(5/12))*0.40"
+  },
+  "demo": {
+    "tagCount": 5, "ids": ["tag_01", "tag_02", "tag_03", "tag_04", "tag_05"],
+    "thresholdParticipantsPerM2": 0.10, "comparison": "strictly greater than; unrounded",
+    "rateHz": 2, "seed": 9, "cycleSeconds": 48, "referenceKeyframeSeconds": 24,
+    "realBackendConnected": false, "physicalHardwareConnected": false,
+    "researchExperimentsExecuted": 0
+  }
+}
