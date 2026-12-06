@@ -38,9 +38,12 @@ def test_health_static_dashboard_and_authoritative_planned_csv(client):
     {}, {"action": "bogus"}, {"action": "scenario"},
     {"action": "scenario", "scenario": "other"},
     {"action": "configure"}, {"action": "configure", "threshold": 0},
-    {"action": "configure", "threshold": 0.51}, {"action": "configure", "threshold": 0.105},
-    {"action": "configure", "threshold": "0.1"}, {"action": "configure", "threshold": True},
-    {"action": "start", "threshold": 0.1}, {"action": "reset", "unexpected": 1},
+    {"action": "configure", "threshold": 1}, {"action": "configure", "threshold": 21},
+    {"action": "configure", "threshold": 5.5}, {"action": "configure", "threshold": 0.1},
+    {"action": "configure", "threshold": "5"}, {"action": "configure", "threshold": True},
+    {"action": "configure", "threshold": None}, {"action": "configure", "threshold": [5]},
+    {"action": "configure", "threshold": 5, "scenario": "narrow"},
+    {"action": "start", "threshold": 5}, {"action": "reset", "unexpected": 1},
 ])
 def test_invalid_controls_return_422_without_mutation(client, payload):
     before = client.get("/api/state").json()
@@ -64,12 +67,13 @@ def test_control_session_resets_are_independent_from_frame_and_global_revision(c
     assert first["playback"] == "ready" and first["frame_id"] == 0
     paused = client.post("/api/control", json={"action": "pause"}).json()
     assert paused["playback"] == "paused" and paused["frame_id"] == 0
-    configured = client.post("/api/control", json={"action": "configure", "threshold": 0.15}).json()
+    configured = client.post("/api/control", json={"action": "configure", "threshold": 7}).json()
+    assert configured["threshold"] == 7 and configured["events"] == []
     scenario = client.post("/api/control", json={"action": "scenario", "scenario": "narrow"}).json()
     reset = client.post("/api/control", json={"action": "reset"}).json()
     assert len({snapshot["session_id"] for snapshot in (first, configured, scenario, reset)}) == 4
     assert first["revision"] < paused["revision"] < configured["revision"] < scenario["revision"] < reset["revision"]
-    assert reset["scenario"] == "narrow" and reset["threshold"] == 0.15
+    assert reset["scenario"] == "narrow" and reset["threshold"] == 7
     assert reset["playback"] == "ready" and not reset["running"]
     assert reset["frame_id"] == reset["elapsed"] == 0 and reset["events"] == []
 
@@ -114,3 +118,22 @@ def test_websocket_initial_state_2hz_data_and_paused_heartbeats(client):
                 break
         assert resumed["frame_id"] > paused["frame_id"]
         assert resumed["session_id"] == paused["session_id"]
+
+
+@pytest.mark.parametrize("value,expected", [(2, 2), (20, 20), (5, 5), (12.0, 12)])
+def test_threshold_endpoints_and_whole_numbers_are_accepted_over_http(client, value, expected):
+    state = client.post("/api/control", json={"action": "configure", "threshold": value})
+    assert state.status_code == 200, state.text
+    body = state.json()
+    assert body["threshold"] == expected and isinstance(body["threshold"], int)
+    assert body["events"] == [] and body["frame_id"] == 0
+    assert all(cell["threshold"] == expected for cell in body["cells"])
+
+
+def test_state_is_a_one_metre_grid_without_zones(client):
+    state = client.get("/api/state").json()
+    assert "zones" not in state and state["cell_m"] == 1 and state["room"] == {"width": 12, "height": 6}
+    assert state["threshold"] == 5 and state["walls"] == []
+    assert sum(cell["occupancy"] for cell in state["cells"]) == state["assigned_count"] == 5
+    assert state["peak_cell"] == state["cells"][0]["id"] and state["peak"] == state["cells"][0]["occupancy"]
+    assert all(point["cell"] == f"{int(point['x'])},{int(point['y'])}" for point in state["tags"])

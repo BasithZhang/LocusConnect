@@ -1,6 +1,6 @@
 {
-  "started_at": "2026-10-18T08:36:59.274109+00:00",
-  "base_url": "http://127.0.0.1:8000",
+  "started_at": "2026-11-07T03:16:58.419935+00:00",
+  "base_url": "http://127.0.0.1:8001",
   "research_experiments_executed": 0,
   "passed": [
     "Live server, real WebSocket, five received markers, and no browser simulator",
@@ -18,20 +18,20 @@
     "Zero uncaught page errors"
   ],
   "screenshots": [
-    "verification/screenshots/configuration-desktop.png",
-    "verification/screenshots/live-dispersed-desktop.png",
-    "verification/screenshots/live-convergence-desktop.png",
-    "verification/screenshots/live-narrow-desktop.png",
-    "verification/screenshots/experiments-desktop.png",
-    "verification/screenshots/stale-desktop.png",
-    "verification/screenshots/disconnected-desktop.png",
-    "verification/screenshots/live-mobile.png",
-    "verification/screenshots/experiments-mobile.png",
-    "verification/screenshots/configuration-mobile.png",
-    "verification/screenshots/unavailable-mobile.png"
+    "verification\\screenshots\\configuration-desktop.png",
+    "verification\\screenshots\\live-dispersed-desktop.png",
+    "verification\\screenshots\\live-convergence-desktop.png",
+    "verification\\screenshots\\live-narrow-desktop.png",
+    "verification\\screenshots\\experiments-desktop.png",
+    "verification\\screenshots\\stale-desktop.png",
+    "verification\\screenshots\\disconnected-desktop.png",
+    "verification\\screenshots\\live-mobile.png",
+    "verification\\screenshots\\experiments-mobile.png",
+    "verification\\screenshots\\configuration-mobile.png",
+    "verification\\screenshots\\unavailable-mobile.png"
   ],
   "page_errors": [],
   "failed": null,
-  "browser_version": "154.0.8037.57",
-  "completed_at": "2026-10-18T08:38:28.328112+00:00"
+  "browser_version": "151.0.7922.34",
+  "completed_at": "2026-11-07T03:18:33.744945+00:00"
 }

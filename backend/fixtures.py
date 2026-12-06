@@ -9,18 +9,17 @@ runtime, rather than this module, supplies actual source/receipt timestamps.
 from copy import deepcopy
 import csv
 import json
-from math import hypot, isclose
+from math import hypot
 from pathlib import Path
 from random import Random
 
-from .model import IDS, ZONES, analyze, finite_number
+from .model import DEFAULT_THRESHOLD, IDS, analyze, finite_number
 
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES_PATH = ROOT / "evaluation" / "fixtures.json"
 CATALOG_PATH = ROOT / "evaluation" / "PLANNED_TEST_CATALOG.csv"
 CASE_IDS = tuple(f"{prefix}{number:02d}" for prefix in ("N", "C") for number in range(1, 11))
-ZONE_IDS = tuple(zone["id"] for zone in ZONES)
 
 
 def _require(condition, message):
@@ -61,8 +60,9 @@ def load_fixtures(path=None, catalog_path=None):
     """
     with Path(path or FIXTURES_PATH).open(encoding="utf-8") as handle:
         data = json.load(handle)
-    _keys(data, ("schema_version", "sample_interval_s", "cases"), "root")
-    _require(_integer(data["schema_version"]) and data["schema_version"] == 1, "schema version")
+    _keys(data, ("schema_version", "sample_interval_s", "cell_m", "cases"), "root")
+    _require(_integer(data["schema_version"]) and data["schema_version"] == 2, "schema version (2: 1 m cells)")
+    _require(data["cell_m"] == 1, "1 m x 1 m cells")
     _require(finite_number(data["sample_interval_s"]) and data["sample_interval_s"] == 0.5,
              "2 Hz sample interval")
     _require(isinstance(data["cases"], list) and len(data["cases"]) == 20, "exactly 20 cases")
@@ -78,9 +78,9 @@ def load_fixtures(path=None, catalog_path=None):
         _keys(case, ("case_id", "description", "threshold", "reference_class", "observation_frame_id",
                      "noise", "delay", "frames", "crossings"), identity)
         _require(case["description"] == catalog["planned_condition"], f"{identity} catalog description")
-        _require(finite_number(case["threshold"]) and case["threshold"] == 0.1
-                 and case["threshold"] == float(catalog["threshold_participants_per_m2"]),
-                 f"{identity} catalog threshold")
+        _require(_integer(case["threshold"]) and case["threshold"] == DEFAULT_THRESHOLD
+                 and case["threshold"] == int(catalog["threshold_people_per_cell"]),
+                 f"{identity} catalog threshold (people per 1 m2 cell)")
         _require(case["reference_class"] in ("Normal", "Congested")
                  and case["reference_class"] == catalog["planned_reference_class"],
                  f"{identity} catalog reference class")
@@ -95,7 +95,7 @@ def load_fixtures(path=None, catalog_path=None):
         expected_crossings = []
         for frame_id, frame in enumerate(case["frames"]):
             label = f"{identity} frame {frame_id}"
-            _keys(frame, ("frame_id", "elapsed", "ground_truth", "reference_occupancy", "reference_outside"),
+            _keys(frame, ("frame_id", "elapsed", "ground_truth", "reference_cells", "reference_outside"),
                   label)
             _require(_integer(frame["frame_id"]) and frame["frame_id"] == frame_id, f"{label} ID")
             _require(finite_number(frame["elapsed"]) and frame["elapsed"] == frame_id * 0.5,
@@ -109,30 +109,30 @@ def load_fixtures(path=None, catalog_path=None):
                 _require(0 <= point["x"] <= 12 and 0 <= point["y"] <= 6,
                          f"{label} room or exact room-edge coordinates")
             _require(tuple(point["id"] for point in points) == IDS, f"{label} ordered distinct identities")
-            _keys(frame["reference_occupancy"], ZONE_IDS, f"{label} occupancy")
-            _require(all(_integer(count) and 0 <= count <= 5
-                         for count in frame["reference_occupancy"].values()), f"{label} integer counts")
+            reference = frame["reference_cells"]
+            _require(isinstance(reference, dict) and all(isinstance(cell, str) for cell in reference),
+                     f"{label} cell map")
+            _require(all(_integer(count) and 1 <= count <= 5 for count in reference.values()),
+                     f"{label} integer counts")
             _require(_integer(frame["reference_outside"]) and 0 <= frame["reference_outside"] <= 5,
                      f"{label} integer outside count")
-            _require(sum(frame["reference_occupancy"].values()) + frame["reference_outside"] == 5,
-                     f"{label} tag conservation")
+            _require(sum(reference.values()) + frame["reference_outside"] == 5, f"{label} tag conservation")
 
             # No alternate classifier: use exactly the production fog to check
             # separately authored expectations, never to create those references.
             result = analyze(points, case["threshold"])
-            occupancy = {zone["id"]: zone["occupancy"] for zone in result["zones"]}
-            _require(occupancy == frame["reference_occupancy"] and result["outside"] == frame["reference_outside"]
+            occupancy = {cell["id"]: cell["occupancy"] for cell in result["cells"]}
+            _require(occupancy == reference and result["outside"] == frame["reference_outside"]
                      and result["invalid"] == 0, f"{label} clean reference disagrees with geometry")
-            exceeded = {zone["id"] for zone in result["zones"] if zone["exceeded"]}
+            exceeded = {cell["id"] for cell in result["cells"] if cell["exceeded"]}
             if frame_id == 0:
                 _require(not exceeded, f"{identity} must begin below threshold")
             if identity.startswith("N"):
                 _require(not exceeded, f"{identity} normal clean trajectory")
             if previous_exceeded is not None:
-                for zone in ZONE_IDS:
-                    if zone in exceeded and zone not in previous_exceeded:
-                        expected_crossings.append({"zone": zone, "frame_id": frame_id,
-                                                   "window_end_frame_id": min(frame_id + 2, 8)})
+                for cell in sorted(exceeded - previous_exceeded):
+                    expected_crossings.append({"cell": cell, "frame_id": frame_id,
+                                               "window_end_frame_id": min(frame_id + 2, 8)})
             if previous_points is not None:
                 _require(all(hypot(point["x"] - previous["x"], point["y"] - previous["y"]) <= 0.5
                              for point, previous in zip(points, previous_points)),
@@ -140,19 +140,16 @@ def load_fixtures(path=None, catalog_path=None):
             previous_points, previous_exceeded = points, exceeded
 
         final = case["frames"][case["observation_frame_id"]]
-        _require(final["reference_occupancy"] == {zone: int(catalog[f"clean_occupancy_{zone}"])
-                                                  for zone in ZONE_IDS}
+        _require(result["peak"] == int(catalog["clean_fullest_count"])
+                 and result["peak_cell"] == catalog["clean_fullest_cell"]
                  and final["reference_outside"] == int(catalog["clean_outside"]),
-                 f"{identity} final catalog occupancy/outside")
-        for zone in result["zones"]:
-            _require(isclose(zone["density"], float(catalog[f'clean_density_{zone["id"]}']),
-                             rel_tol=1e-14, abs_tol=1e-14), f"{identity} final catalog density")
+                 f"{identity} final catalog fullest cell/outside")
         _require(("Congested" if result["exceeded"] else "Normal") == case["reference_class"],
                  f"{identity} final reference class")
         _require(isinstance(case["crossings"], list), f"{identity} crossing list")
         for crossing in case["crossings"]:
-            _keys(crossing, ("zone", "frame_id", "window_end_frame_id"), f"{identity} crossing")
-            _require(isinstance(crossing["zone"], str) and crossing["zone"] in ZONE_IDS
+            _keys(crossing, ("cell", "frame_id", "window_end_frame_id"), f"{identity} crossing")
+            _require(isinstance(crossing["cell"], str)
                      and _integer(crossing["frame_id"]) and _integer(crossing["window_end_frame_id"]),
                      f"{identity} crossing types")
         _require(case["crossings"] == expected_crossings, f"{identity} complete crossing windows")

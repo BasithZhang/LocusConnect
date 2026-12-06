@@ -82,20 +82,29 @@ def run(base_url, output):
         server.on_message(receive)
 
     def counts(page, expected):
-        for zone, count in zip('ABC', expected):
-            expect(page.locator('#occupancy-' + zone)).to_have_text(str(count))
+        """expected: the fullest cell and its count, e.g. ('3,2', 5); the KPI and the cell list must show it."""
+        cell, count = expected
+        x, y = cell.split(',')
+        expect(page.locator('#kpi-peak-zone')).to_contain_text(f'Cell ({x}, {y})')
+        expect(page.locator('#kpi-peak')).to_contain_text(str(count))
+        expect(page.locator('#cell-list .cell-card').first).to_have_attribute('data-cell', cell)
+        expect(page.locator('#cell-list .cell-card').first.locator('.cell-occupancy')).to_have_text(str(count))
 
     def matches_snapshot(page):
         snapshot = relay['snapshot']
         assert snapshot is not None
         assert page.locator('#frame-id').inner_text() == str(snapshot['frame_id'])
-        for zone in snapshot['zones']:
-            expect(page.locator('#occupancy-' + zone['id'])).to_have_text(str(zone['occupancy']))
-            expect(page.locator('#density-' + zone['id'])).to_have_text(display_density(zone['density']))
+        shades = {node.get_attribute('data-cell'): node for node in page.locator('#cell-layer rect').all()}
+        assert set(shades) == {cell['id'] for cell in snapshot['cells']}
+        for cell in snapshot['cells']:
+            shade = shades[cell['id']]
+            assert shade.get_attribute('x') == str(60 + cell['x'] * 70) and shade.get_attribute('y') == str(64 + cell['y'] * 70)
+            assert ('is-exceeded' in shade.get_attribute('class')) == cell['exceeded']
+        expect(page.locator('#kpi-exceeded')).to_contain_text(str(snapshot['exceeded']))
         visible = page.locator('#tag-markers .tag-point:visible')
-        assert visible.count() == sum(tag['zone'] in 'ABC' for tag in snapshot['tags'])
+        assert visible.count() == sum(tag['cell'] not in ('outside', 'invalid') for tag in snapshot['tags'])
         for tag in snapshot['tags']:
-            if tag['zone'] not in 'ABC':
+            if tag['cell'] in ('outside', 'invalid'):
                 continue
             marker = page.locator('.tag-point').filter(has=page.locator('title', has_text=tag['id']))
             assert marker.count() == 1
@@ -122,7 +131,7 @@ def run(base_url, output):
             expect(page.locator('#start-button')).to_be_enabled()
             page.locator('#reset-button').click()
             expect(page.locator('#elapsed-time')).to_have_text('00:00.0')
-            counts(page, [2, 2, 1])
+            counts(page, ('5,1', 1))
             expect(page.locator('#tag-markers .tag-point:visible')).to_have_count(5)
             assert page.locator('script[src="model.js"]').count() == 0
             no_overflow(page)
@@ -130,22 +139,22 @@ def run(base_url, output):
 
             # Native form validation and applied backend reset, not a JS model.
             page.locator('[data-page="configuration"]').click()
-            page.locator('#threshold-input').fill('0.151')
+            page.locator('#threshold-input').fill('4.5')
             page.locator('#threshold-submit').click()
             expect(page.locator('#threshold-input')).to_have_attribute('aria-invalid', 'true')
-            page.locator('#threshold-input').fill('0.15')
+            page.locator('#threshold-input').fill('4')
             page.locator('#threshold-submit').click()
-            expect(page.locator('#threshold-feedback')).to_contain_text('Applied 0.15')
-            assert page.request.get(base_url + '/api/state').json()['threshold'] == 0.15
-            page.locator('#threshold-input').fill('0.10')
+            expect(page.locator('#threshold-feedback')).to_contain_text('Applied 4 persons/m²')
+            assert page.request.get(base_url + '/api/state').json()['threshold'] == 4
+            page.locator('#threshold-input').fill('5')
             page.locator('#threshold-submit').click()
-            expect(page.locator('#threshold-feedback')).to_contain_text('Applied 0.10')
+            expect(page.locator('#threshold-feedback')).to_contain_text('Applied 5 persons/m²')
             no_overflow(page)
             screenshot(page, 'configuration-desktop.png')
             passed('Threshold form rejects invalid step and applies/reset through Python')
             page.locator('[data-page="live"]').click()
 
-            for scenario, expected in [('dispersed', [2, 2, 1]), ('convergence', [3, 2, 0]), ('narrow', [1, 1, 3])]:
+            for scenario, expected in [('dispersed', ('5,1', 1)), ('convergence', ('3,2', 5)), ('narrow', ('11,2', 5))]:
                 if page.locator('#scenario-select').input_value() == scenario:
                     page.locator('#reset-button').click()
                 else:
@@ -173,12 +182,14 @@ def run(base_url, output):
                 assert before == (after['frame_id'], after['event_time'], after['received_at'])
                 expect(page.locator('#freshness')).to_contain_text('Paused')
                 if scenario == 'convergence':
-                    expect(page.locator('#density-A')).to_have_text('0.13')
-                    expect(page.locator('#active-alert')).to_contain_text('Zone A')
-                    assert any(e['zone'] == 'A' and e['kind'] == 'EXCEEDED' for e in after['events'])
+                    expect(page.locator('#active-alert')).to_contain_text('Cell (3, 2) holds 5')
+                    assert any(e['cell'] == '3,2' and e['kind'] == 'EXCEEDED' for e in after['events'])
                 elif scenario == 'narrow':
-                    expect(page.locator('#density-C')).to_have_text('0.25')
-                    expect(page.locator('#active-alert')).to_contain_text('Zone C')
+                    expect(page.locator('#active-alert')).to_contain_text('Cell (11, 2) holds 5')
+                    assert any(e['cell'] == '11,2' and e['kind'] == 'EXCEEDED' for e in after['events'])
+                else:
+                    expect(page.locator('#active-alert')).to_contain_text('No 1 m² cell holds 5 or more people')
+                    assert after['events'] == []
                 screenshot(page, 'live-' + scenario + '-desktop.png')
                 passed(scenario + ' real 24s replay/keyframe, rendering equals backend, pause preserves source timestamps')
 
@@ -189,7 +200,7 @@ def run(base_url, output):
             page.locator('#reset-button').click()
             expect(page.locator('#elapsed-time')).to_have_text('00:00.0')
             expect(page.locator('#event-counter')).to_have_text('0 events')
-            counts(page, [2, 2, 1])
+            counts(page, ('5,1', 1))
             marker = page.locator('.tag-point:visible').nth(2)
             marker.focus()
             marker.press('Enter')

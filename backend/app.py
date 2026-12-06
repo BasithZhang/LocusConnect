@@ -15,20 +15,89 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .evaluation import EvaluationConflict, EvaluationRunner, uuid_string
 from .simulator import FRAME_INTERVAL, Session, validate_threshold
+from .venue import SPEEDS, TICK_S, VENUE_DIR, VenueRun, VenueSession, run_ids, size_job, start_size_job
 
 
 ROOT = Path(__file__).resolve().parent.parent
+STUDIO_PORT = 8765
+
+
+def venue_sim_dir():
+    """venue-sim checkout: LOCUSCONNECT_VENUE_SIM, else ../Simulation/venue-sim next to this project."""
+    import os
+    return Path(os.environ.get("LOCUSCONNECT_VENUE_SIM") or ROOT.parent / "Simulation" / "venue-sim")
+
+
+def ensure_studio(timeout_s=25):
+    """Start the Studio (venue-sim/studio.py --no-browser) unless it already listens on 127.0.0.1:STUDIO_PORT."""
+    import os
+    import socket
+    import subprocess
+    import sys
+    import time
+
+    def up():
+        with socket.socket() as s:
+            s.settimeout(0.3)
+            return s.connect_ex(("127.0.0.1", STUDIO_PORT)) == 0
+    url = f"http://127.0.0.1:{STUDIO_PORT}/"
+    if up():
+        return {"url": url, "started": False}
+    vs = venue_sim_dir()
+    py = vs / (".venv/Scripts/python.exe" if os.name == "nt" else ".venv/bin/python")
+    if not (vs / "studio.py").exists() or not py.exists():
+        raise RuntimeError(f"venue-sim not found at {vs} (set LOCUSCONNECT_VENUE_SIM). Start its studio.bat manually.")
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    subprocess.Popen([str(py), "studio.py", "--no-browser", "--port", str(STUDIO_PORT)], cwd=vs,
+                     env={**os.environ, "PYTHONUTF8": "1"}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, creationflags=flags if sys.platform == "win32" else 0)
+    end = time.monotonic() + timeout_s
+    while time.monotonic() < end:
+        if up():
+            return {"url": url, "started": True}
+        time.sleep(0.4)
+    raise RuntimeError("The Studio did not start in time. Run venue-sim\\studio.bat manually.")
 
 
 class Control(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
 
-    action: Literal["start", "pause", "reset", "scenario", "configure"]
-    scenario: Literal["dispersed", "convergence", "narrow"] | None = None
+    action: Literal["start", "pause", "reset", "scenario", "configure", "speed", "people", "cell_size", "fog_input"]
+    scenario: Literal["dispersed", "convergence", "narrow",
+                      "corridor_dispersed", "corridor_convergence", "corridor_narrow",
+                      "jps_dispersed", "jps_convergence", "jps_narrow",
+                      "jps_corridor_dispersed", "jps_corridor_convergence", "jps_corridor_narrow",
+                      "jps_mixed", "jps_corridor_mixed"] | None = None
     threshold: float | int | None = None
+    speed: Literal[1, 2, 5, 10] | None = None
+    people: int | None = None                      # 1-99, checked by the session
+    cell_size: float | int | None = None
+    fog_input: Literal["uwb", "truth"] | None = None
 
     @model_validator(mode="after")
     def valid_payload(self):
+        if self.action == "speed":
+            if self.speed is None or self.scenario is not None or self.threshold is not None or self.people is not None:
+                raise ValueError("Speed action requires only a speed value (1, 2, 5 or 10).")
+            return self
+        if self.action == "people":
+            if self.people is None or self.scenario is not None or self.threshold is not None or self.speed is not None \
+                    or self.cell_size is not None:
+                raise ValueError("People action requires only a people value (1-99).")
+            return self
+        if self.action == "fog_input":
+            if self.fog_input is None or any(v is not None for v in (self.scenario, self.threshold, self.speed,
+                                                                      self.people, self.cell_size)):
+                raise ValueError("Fog input action requires only fog_input ('uwb' or 'truth').")
+            return self
+        if self.fog_input is not None:
+            raise ValueError("Only the fog_input action accepts fog_input.")
+        if self.action == "cell_size":
+            if self.cell_size is None or any(v is not None for v in (self.scenario, self.threshold, self.speed, self.people)):
+                raise ValueError("Cell size action requires only a cell_size value (0.5, 1, 1.5 or 2 m).")
+            return self
+        if self.speed is not None or self.people is not None or self.cell_size is not None:
+            raise ValueError("Only the speed / people / cell_size actions accept those values.")
         if self.action == "scenario":
             if self.scenario is None or self.threshold is not None:
                 raise ValueError("Scenario action requires only a scenario value.")
@@ -39,6 +108,59 @@ class Control(BaseModel):
         elif self.scenario is not None or self.threshold is not None:
             raise ValueError("This action does not accept scenario or threshold values.")
         return self
+
+
+class VenueControl(BaseModel):
+    """Venue Simulation page (venue-sim runs). Separate from the lab session and its evaluation."""
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+    action: Literal["load", "start", "pause", "reset", "speed", "seek", "threshold", "layers", "loop",
+                    "alert_mode", "cell_n", "cell_size", "fog_input"]
+    run: str | None = None
+    speed: int | None = None
+    t: float | int | None = None
+    threshold: float | int | None = None
+    layers: dict[str, bool] | None = None
+    loop: bool | Literal["off", "repeat", "continuous"] | None = None
+    alert_mode: Literal["zones", "grid"] | None = None
+    cell_n: int | None = None
+    cell_size: float | int | None = None
+    fog_input: Literal["uwb", "truth"] | None = None
+
+    @model_validator(mode="after")
+    def valid_payload(self):
+        need = {"load": "run", "speed": "speed", "seek": "t", "threshold": "threshold", "layers": "layers", "loop": "loop",
+                "alert_mode": "alert_mode", "cell_n": "cell_n", "cell_size": "cell_size", "fog_input": "fog_input"}
+        given = [k for k in ("run", "speed", "t", "threshold", "layers", "loop", "alert_mode", "cell_n", "cell_size",
+                             "fog_input")
+                 if getattr(self, k) is not None]
+        expected = [need[self.action]] if self.action in need else []
+        if given != expected:
+            raise ValueError(f"Action '{self.action}' takes {expected or 'no values'}.")
+        if self.action == "speed" and self.speed not in SPEEDS:
+            raise ValueError(f"Speed must be one of {SPEEDS}.")
+        return self
+
+
+class VenueSizeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    run: str
+    people: int
+
+
+class CompanionReport(BaseModel):
+    """A located report from the attendee app: a booth rating, an issue, or a help request."""
+    model_config = ConfigDict(extra="forbid")
+    run: str = Field(min_length=1, max_length=120)
+    kind: Literal["rating", "issue", "help", "view", "save", "queue", "order", "redeem"]
+    t: float = Field(ge=0, le=86_400)                 # simulated time of the report
+    x: float = Field(ge=-100_000, le=100_000)
+    y: float = Field(ge=-100_000, le=100_000)
+    visitor: str = Field(default="", max_length=20)
+    booth: str = Field(default="", max_length=60)
+    stars: int | None = Field(default=None, ge=1, le=5)
+    topic: str = Field(default="", max_length=40)
+    text: str = Field(default="", max_length=280)
 
 
 class ViewerRequest(BaseModel):
@@ -71,8 +193,8 @@ class RenderAck(ViewerRequest):
     frame_id: int = Field(ge=0)
     revision: int = Field(ge=0)
     render_token: str
-    active_zones: list[Literal["A", "B", "C"]] = Field(max_length=3)
-    event_ids: list[str] = Field(max_length=3)
+    active_cells: list[str] = Field(max_length=72)      # "ix,iy" of the 72 cells of the 12 x 6 m lab
+    event_ids: list[str] = Field(max_length=72)
 
 
 def create_app(evaluation_dir=None):
@@ -80,27 +202,50 @@ def create_app(evaluation_dir=None):
     lock = asyncio.Lock()
     evaluation = EvaluationRunner(session, lock, evaluation_dir)
 
+    venue = VenueSession()
+    venue_lock = asyncio.Lock()
+
     async def producer():
         while True:
-            await asyncio.sleep(FRAME_INTERVAL)
+            # faster playback = shorter interval, so every frame (and every threshold crossing) is still processed;
+            # the controlled evaluation does not use this loop
+            await asyncio.sleep(FRAME_INTERVAL / session.speed)
             async with lock:
                 if not evaluation.active:
+                    session.poll_generation()       # a JuPedSim run of the chosen crowd size has just been simulated
                     session.tick()
+
+    async def venue_producer():
+        # The venue replay pauses and locks while the lab's controlled evaluation measures alert latency.
+        while True:
+            await asyncio.sleep(TICK_S)
+            async with venue_lock:
+                if evaluation.active:
+                    if venue.running:
+                        venue.pause()
+                    venue.locked = True
+                    continue
+                venue.locked = False
+                venue.tick()
 
     @asynccontextmanager
     async def lifespan(application):
         task = asyncio.create_task(producer(), name="locusconnect-source")
+        venue_task = asyncio.create_task(venue_producer(), name="locusconnect-venue")
         try:
             yield
         finally:
             await evaluation.shutdown()
-            task.cancel()
-            with suppress(asyncio.CancelledError):
-                await task
+            for t in (task, venue_task):
+                t.cancel()
+            for t in (task, venue_task):
+                with suppress(asyncio.CancelledError):
+                    await t
 
     application = FastAPI(title="LocusConnect local simulation", lifespan=lifespan)
     application.state.session = session
     application.state.evaluation = evaluation
+    application.state.venue = venue
 
     @application.exception_handler(RequestValidationError)
     async def invalid_control(request: Request, error: RequestValidationError):
@@ -129,8 +274,25 @@ def create_app(evaluation_dir=None):
                 session.pause()
             elif command.action == "reset":
                 session.reset()
+            elif command.action == "speed":
+                session.set_speed(command.speed)
+            elif command.action == "fog_input":
+                session.set_fog_input(command.fog_input)
+            elif command.action == "cell_size":
+                try:
+                    session.set_cell_size(command.cell_size)
+                except ValueError as error:
+                    raise HTTPException(status_code=422, detail=str(error)) from error
+            elif command.action == "people":
+                try:
+                    session.set_people(command.people)
+                except ValueError as error:
+                    raise HTTPException(status_code=422, detail=str(error)) from error
             elif command.action == "scenario":
-                session.set_scenario(command.scenario)
+                try:
+                    session.set_scenario(command.scenario)
+                except ValueError as error:          # e.g. venue-sim replay data not exported
+                    raise HTTPException(status_code=422, detail=str(error)) from error
             else:
                 session.configure(command.threshold)
             return session.snapshot()
@@ -183,6 +345,277 @@ def create_app(evaluation_dir=None):
             raise HTTPException(status_code=404, detail="Evaluation artifact not found.")
         return FileResponse(path, filename=name, media_type="application/x-ndjson" if name.endswith(".jsonl") else "application/json")
 
+    # --- Venue Simulation (venue-sim runs; see backend/venue.py)
+    @application.get("/api/noise-study")
+    async def noise_study():
+        """Noise and cell-size study (scripts/noise_study.py): Gaussian noise levels x cell sizes vs exact positions."""
+        path = ROOT / "evaluation" / "noise_study.json"
+        if not path.exists():
+            raise HTTPException(status_code=404, detail="Run scripts/noise_study.py first.")
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    # --- Crowd Companion (attendee app) and the organizer's live view: data/venues/<run>/live.json
+    companion_dir = ROOT / "data" / "companion"
+
+    @application.get("/api/app-tips-study")
+    async def app_tips_study():
+        """Do crowd-aware app tips lower crowding? (scripts/app_tips_study.py)"""
+        path = ROOT / "evaluation" / "app_tips_study.json"
+        if not path.exists():
+            raise HTTPException(status_code=404, detail="Run scripts/app_tips_study.py first.")
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    @application.get("/api/companion/runs")
+    async def companion_runs():
+        out = []
+        for run_id in run_ids():
+            if (VENUE_DIR / run_id / "live.json").exists():
+                meta = VenueRun.meta_of(run_id)
+                out.append({"id": run_id, "location": meta.get("location") or meta.get("venue") or run_id,
+                            "behaviour": meta.get("behaviour") or meta.get("title") or run_id,
+                            "crowd_size": meta.get("crowd_size") or "Normal", "people": meta.get("people")})
+        return sorted(out, key=lambda r: (r["location"], r["behaviour"], r["people"] or 0))
+
+    @application.get("/api/companion/data")
+    async def companion_data(run: str):
+        if run not in run_ids() or not (VENUE_DIR / run / "live.json").exists():
+            raise HTTPException(status_code=404, detail="No live data for this run. Run scripts/venue_live.py.")
+        return FileResponse(VENUE_DIR / run / "live.json", media_type="application/json")
+
+    def _reports(run):
+        path = companion_dir / f"{run}.jsonl"
+        if not path.exists():
+            return []
+        rows = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            with suppress(ValueError):
+                rows.append(json.loads(line))
+        return rows
+
+    @application.post("/api/companion/report")
+    async def companion_report(report: CompanionReport):
+        if report.run not in run_ids():
+            raise HTTPException(status_code=404, detail="Unknown venue run.")
+        if report.kind == "rating" and (report.stars is None or not report.booth):
+            raise HTTPException(status_code=422, detail="A rating needs a booth and 1-5 stars.")
+        if report.kind in ("view", "save", "queue", "order", "redeem") and not report.booth:
+            raise HTTPException(status_code=422, detail=f"A {report.kind} needs a booth.")
+        companion_dir.mkdir(parents=True, exist_ok=True)
+        from datetime import datetime, timezone
+        row = {**report.model_dump(), "id": __import__("uuid").uuid4().hex, "received": datetime.now(timezone.utc).isoformat()}
+        with (companion_dir / f"{report.run}.jsonl").open("a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        return row
+
+    @application.get("/api/companion/reports")
+    async def companion_reports(run: str):
+        """Every report for a run (newest first) and per-booth ratings, for the organizer and exhibitor views."""
+        rows = sorted(_reports(run), key=lambda r: r.get("received", ""), reverse=True)
+        ratings = {}
+        for r in rows:
+            if r.get("kind") == "rating" and r.get("booth"):
+                ratings.setdefault(r["booth"], []).append(r["stars"])
+        actions = {}                          # app engagement per booth (exhibitor portal)
+        for r in rows:
+            if r.get("kind") in ("view", "save", "queue", "order", "redeem") and r.get("booth"):
+                a = actions.setdefault(r["booth"], {"view": 0, "save": 0, "queue": 0, "order": 0, "redeem": 0})
+                a[r["kind"]] += 1
+        return {"reports": rows[:500], "actions": actions,
+                "ratings": {b: {"n": len(v), "mean": round(sum(v) / len(v), 2)} for b, v in ratings.items()}}
+
+    @application.delete("/api/companion/reports")
+    async def companion_reports_clear(run: str):
+        path = companion_dir / f"{run}.jsonl"
+        if path.exists():
+            path.unlink()
+        return {"cleared": True}
+
+    @application.get("/api/venue/insights/runs")
+    async def venue_insight_runs():
+        """Runs with booth / gate / zone insights (scripts/venue_insights.py writes data/venues/<run>/insights.json)."""
+        out = []
+        for run_id in run_ids():
+            if (VENUE_DIR / run_id / "insights.json").exists():
+                meta = VenueRun.meta_of(run_id)
+                out.append({"id": run_id, "location": meta.get("location") or meta.get("venue") or run_id,
+                            "behaviour": meta.get("behaviour") or meta.get("title") or run_id,
+                            "crowd_size": meta.get("crowd_size") or "Normal", "people": meta.get("people")})
+        return sorted(out, key=lambda r: (r["location"], r["behaviour"], r["people"] or 0))
+
+    @application.get("/api/venue/insights")
+    async def venue_insights(run: str):
+        """Booth, sponsor, gate and zone insights for one run (Insights page)."""
+        if run not in run_ids():
+            raise HTTPException(status_code=404, detail="Unknown venue run.")
+        path = VENUE_DIR / run / "insights.json"
+        if not path.exists():
+            raise HTTPException(status_code=404, detail="No insights for this run yet. Run scripts/venue_insights.py.")
+        return FileResponse(path, media_type="application/json")
+
+    @application.get("/api/venue/size-job")
+    async def venue_size_job():
+        """Progress of the custom crowd size being simulated (status idle | running | done | failed)."""
+        return size_job()
+
+    @application.post("/api/venue/size-job")
+    async def venue_size_start(request: VenueSizeRequest):
+        try:
+            return start_size_job(request.run, request.people)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+
+    @application.get("/api/venue/runs")
+    async def venue_runs():
+        out = []
+        for run_id in run_ids():
+            meta = VenueRun.meta_of(run_id)
+            out.append({"id": run_id, "title": meta.get("title"), "venue": meta.get("venue"),
+                        "location": meta.get("location") or meta.get("venue") or run_id,
+                        "behaviour": meta.get("behaviour") or meta.get("title") or run_id,
+                        "crowd_size": meta.get("crowd_size") or "Normal",
+                        "people": meta.get("people"), "duration_s": meta.get("duration_s"),
+                        "anchors": meta.get("anchors"), "description": meta.get("description", "")})
+        size_order = {"Light": 0, "Normal": 1, "Packed": 2}
+        return sorted(out, key=lambda r: (r["location"], r["behaviour"], size_order.get(r["crowd_size"], 9), r["people"] or 0))
+
+    @application.get("/api/venue/map")
+    async def venue_map():
+        async with venue_lock:
+            if venue.run is None:
+                raise HTTPException(status_code=404, detail="No venue run exported. See venue-sim/export_venue.py.")
+            return {"run": venue.run.id, "meta": venue.run.meta, **venue.run.map,
+                    "org_zones": [{"id": z["id"], "name": z["name"], "kind": z["kind"], "area_m2": z["area"],
+                                   "rings": z["raw"]} for z in venue.run.org]}
+
+    @application.get("/api/venue/basemap")
+    async def venue_basemap(run: str, style: str = "street"):
+        # Map design exported with the run (map tiles resampled to the venue's local metres); served as a local file.
+        if run not in run_ids():
+            raise HTTPException(status_code=404, detail="Unknown venue run.")
+        styles = {b["id"]: b["file"] for b in (VenueRun.get(run).map.get("basemaps") or [])}
+        path = VENUE_DIR / run / styles[style] if style in styles else None
+        if path is None or not path.exists():
+            raise HTTPException(status_code=404, detail="No such map design exported for this run.")
+        return FileResponse(path, media_type="image/jpeg")
+
+    @application.get("/api/venue/positions")
+    async def venue_positions(source: Literal["fixes", "readings", "truth"] = "fixes", t: float | None = None):
+        """Positions at simulated time t (default: the current replay time), for analysis modules (e.g. DBSCAN).
+        fixes: what the fog node uses (each tag's newest arrived reading, <= 1 s old); readings: every raw UWB reading
+        that arrived in (t - 1 s, t]; truth: exact simulated positions (evaluation only)."""
+        async with venue_lock:
+            if venue.run is None:
+                raise HTTPException(status_code=404, detail="No venue run loaded.")
+            try:
+                return venue.positions(source, venue.t if t is None else t)
+            except ValueError as error:
+                raise HTTPException(status_code=422, detail=str(error)) from error
+
+    @application.post("/api/studio/open")
+    async def studio_open():
+        """Start venue-sim's Studio (planning tool, port 8765) if it is not running, and return its address."""
+        try:
+            return await asyncio.to_thread(ensure_studio)
+        except RuntimeError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+
+    @application.get("/api/venue/plan")
+    async def venue_plan():
+        async with venue_lock:
+            run_id = venue.run.id if venue.run else None
+        path = VENUE_DIR / run_id / "plan.json" if run_id else None
+        if path is None or not path.exists():
+            raise HTTPException(status_code=404, detail="No plan exported for this run (venue-sim/export_venue.py).")
+        return {"run": run_id, **json.loads(path.read_text(encoding="utf-8"))}
+
+    @application.get("/api/venue/state")
+    async def venue_state():
+        async with venue_lock:
+            return venue.snapshot()
+
+    @application.post("/api/venue/control")
+    async def venue_control(command: VenueControl):
+        async with venue_lock:
+            if venue.locked or evaluation.active:
+                raise HTTPException(status_code=409, detail="Venue controls are locked during the lab evaluation.")
+            try:
+                if command.action == "load":
+                    venue.load(command.run)
+                elif command.action in ("start", "pause", "reset"):
+                    getattr(venue, command.action)()
+                elif command.action == "speed":
+                    venue.set_speed(command.speed)
+                elif command.action == "seek":
+                    venue.seek(command.t)
+                elif command.action == "threshold":
+                    venue.configure(command.threshold)
+                elif command.action == "loop":
+                    venue.set_loop(command.loop)
+                elif command.action == "alert_mode":
+                    venue.set_alert_mode(command.alert_mode)
+                elif command.action == "cell_n":
+                    venue.set_cell_n(command.cell_n)
+                elif command.action == "cell_size":
+                    venue.set_cell_size(command.cell_size)
+                elif command.action == "fog_input":
+                    venue.set_fog_input(command.fog_input)
+                else:
+                    venue.set_layers(command.layers)
+            except ValueError as error:
+                raise HTTPException(status_code=422, detail=str(error)) from error
+            return venue.snapshot()
+
+    @application.websocket("/ws/venue")
+    async def venue_stream(websocket: WebSocket):
+        await websocket.accept()
+        try:
+            while True:
+                async with venue_lock:
+                    snapshot = venue.snapshot()
+                await asyncio.wait_for(websocket.send_json(snapshot), timeout=2)
+                await asyncio.sleep(TICK_S)
+        except (WebSocketDisconnect, RuntimeError, asyncio.TimeoutError):
+            pass
+
+    @application.websocket("/ws/venue/positions")
+    async def venue_positions_stream(websocket: WebSocket):
+        """Real-time positions for teammates' algorithms (density, DBSCAN, ...): one message per fog tick (4 per second)
+        while the replay runs. ?source=fixes (default: what the fog node uses), truth (evaluation only) or both."""
+        source = websocket.query_params.get("source", "fixes")
+        await websocket.accept()
+        if source not in ("fixes", "truth", "both"):
+            await websocket.close(code=1008, reason="source must be fixes, truth or both")
+            return
+        last = None
+        try:
+            while True:
+                async with venue_lock:
+                    key = (venue.run.id if venue.run else None, venue.t, venue.loops)
+                    msg = None
+                    if venue.run is not None and key != last:
+                        msg = {"type": "venue_positions", "run": venue.run.id, "t": round(venue.t, 2),
+                               "running": venue.running, "coords": "local metres, x east, y north (map.json bounds)"}
+                        for src in (("fixes", "truth") if source == "both" else (source,)):
+                            msg[src] = venue.positions(src, venue.t)["positions"]
+                        last = key
+                if msg is not None:
+                    await asyncio.wait_for(websocket.send_json(msg), timeout=2)
+                await asyncio.sleep(TICK_S)
+        except (WebSocketDisconnect, RuntimeError, asyncio.TimeoutError):
+            pass
+
+    @application.get("/api/scenario-results")
+    async def scenario_results():
+        """Per Live Monitor scenario: fog result vs exact positions (accuracy, recall, false alerts, alerts raised)."""
+        from .results import all_results
+        return await asyncio.to_thread(all_results)
+
+    @application.get("/api/validation")
+    async def jps_validation():
+        """Controlled validation of the JuPedSim runs: fog fed true positions vs fog fed the UWB model."""
+        from .results import validation
+        return await asyncio.to_thread(validation)
+
     @application.get("/api/catalog")
     async def catalog():
         with (ROOT / "evaluation" / "PLANNED_TEST_CATALOG.csv").open(newline="", encoding="utf-8") as file:
@@ -207,7 +640,7 @@ def create_app(evaluation_dir=None):
         async def publish():
             await send_snapshot()
             while True:
-                await asyncio.sleep(FRAME_INTERVAL)
+                await asyncio.sleep(FRAME_INTERVAL / (1 if evaluation.active else session.speed))   # smooth when faster
                 await send_snapshot()
 
         async def receive_until_disconnect():
@@ -251,6 +684,15 @@ def create_app(evaluation_dir=None):
             for task in (publisher, receiver):
                 with suppress(asyncio.CancelledError, WebSocketDisconnect, RuntimeError, asyncio.TimeoutError):
                     await task
+
+    @application.middleware("http")
+    async def no_stale_dashboard(request, call_next):
+        response = await call_next(request)
+        if not request.url.path.startswith("/api/") and request.url.path.rsplit(".", 1)[-1] in ("html", "js", "css", "/"):
+            response.headers["Cache-Control"] = "no-cache"          # revalidate: updates show on a normal reload
+        elif request.url.path == "/":
+            response.headers["Cache-Control"] = "no-cache"
+        return response
 
     application.mount("/", StaticFiles(directory=ROOT / "dist", html=True), name="dashboard")
     return application

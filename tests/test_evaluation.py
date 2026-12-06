@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from backend.app import create_app
-from backend.evaluation import (EvaluationConflict, EvaluationRunner, active_event_ids,
+from backend.evaluation import (EvaluationConflict, EvaluationRunner, active_cells, active_event_ids,
                                 canonical_json, metrics_for)
 from backend.fixtures import load_fixtures, observations
 from backend.model import analyze
@@ -38,7 +38,7 @@ def ack_payload(snapshot, viewer):
             "case_id": snapshot["evaluation"]["case_id"],
             **{key: snapshot[key] for key in ("instance_id", "session_id", "frame_id", "revision")},
             "render_token": snapshot["evaluation"]["render_token"],
-            "active_zones": sorted(zone["id"] for zone in snapshot["zones"] if zone["exceeded"]),
+            "active_cells": active_cells(snapshot),
             "event_ids": active_event_ids(snapshot)}
 
 
@@ -58,7 +58,7 @@ def prepared_runner(tmp_path):
     for packet in observations(case):
         frame = SourceFrame(packet["frame_id"], packet["elapsed"], "source", packet["ground_truth"], packet["observed"])
         if frame.frame_id == 0:
-            runner.session.begin_evaluation(frame, .1)
+            runner.session.begin_evaluation(frame, 5)
         else:
             runner.session.process_evaluation(frame)
         runner.current["frames"].append({"frame_id": frame.frame_id})
@@ -91,16 +91,18 @@ def test_ack_requires_successfully_published_exact_selected_socket_and_first_rec
     assert "render_token" not in runner.snapshot(viewer, object())["evaluation"]
     snapshot = runner.snapshot(viewer, connection)
     payload = ack_payload(snapshot, viewer)
+    assert payload["active_cells"] == ["3,2"] and len(payload["event_ids"]) == 1   # C01 ends with five in cell 3,2
     with pytest.raises(EvaluationConflict):
         runner.acknowledge(payload)
     runner.published(payload["render_token"])
     for key, value in (("viewer_id", str(uuid4())), ("run_id", str(uuid4())), ("case_id", "N01"),
                        ("instance_id", str(uuid4())), ("session_id", str(uuid4())), ("frame_id", 2),
                        ("revision", 0), ("render_token", str(uuid4())),
-                       ("active_zones", []), ("event_ids", [])):
+                       ("active_cells", []), ("active_cells", ["3,3"]), ("active_cells", ["3,2", "3,3"]),
+                       ("event_ids", []), ("event_ids", [str(uuid4())])):
         with pytest.raises(EvaluationConflict):
             runner.acknowledge({**payload, key: value})
-    for key in ("active_zones", "event_ids"):
+    for key in ("active_cells", "event_ids"):
         with pytest.raises(EvaluationConflict):
             runner.acknowledge({**payload, key: payload[key] * 2})
     first = runner.acknowledge(payload)
@@ -117,27 +119,31 @@ def test_ack_requires_successfully_published_exact_selected_socket_and_first_rec
 
 
 def test_active_event_ids_excludes_cleared_history_and_previous_onset():
-    snapshot = {"zones": [{"id": "A", "exceeded": True}, {"id": "B", "exceeded": False}],
-                "events": [{"id": "old", "zone": "A", "kind": "EXCEEDED"},
-                           {"id": "clear", "zone": "A", "kind": "CLEARED"},
-                           {"id": "new", "zone": "A", "kind": "EXCEEDED"},
-                           {"id": "inactive", "zone": "B", "kind": "EXCEEDED"}]}
-    assert active_event_ids(snapshot) == ["new"]
+    snapshot = {"cells": [{"id": "3,2", "exceeded": True}, {"id": "4,2", "exceeded": False},
+                          {"id": "11,5", "exceeded": True}],
+                "events": [{"id": "old", "cell": "3,2", "kind": "EXCEEDED"},
+                           {"id": "clear", "cell": "3,2", "kind": "CLEARED"},
+                           {"id": "new", "cell": "3,2", "kind": "EXCEEDED"},
+                           {"id": "inactive", "cell": "4,2", "kind": "EXCEEDED"},
+                           {"id": "corner", "cell": "11,5", "kind": "EXCEEDED"},
+                           {"id": "cleared-elsewhere", "cell": "0,0", "kind": "CLEARED"}]}
+    assert active_cells(snapshot) == ["11,5", "3,2"]
+    assert active_event_ids(snapshot) == ["corner", "new"]
 
 
 def current_case():
-    case = load_fixtures()["cases"][10]  # Independently known C01: A first exceeds on frame 5.
+    case = load_fixtures()["cases"][10]  # Independently known C01: cell 3,2 first holds five on frame 6.
     session = Session()
     frames = []
     for packet in observations(case):
         source = SourceFrame(packet["frame_id"], packet["elapsed"], "source", packet["ground_truth"], packet["observed"])
         if source.frame_id == 0:
-            session.begin_evaluation(source, .1)
+            session.begin_evaluation(source, 5)
         else:
             session.process_evaluation(source)
         state = session.snapshot()
         frames.append({"frame_id": source.frame_id, "received_monotonic": source.elapsed,
-                       "zones": state["zones"], "outside": state["outside"]})
+                       "cells": state["cells"], "outside": state["outside"]})
     return {"case": case, "frames": frames, "events": session.events, "acks": []}
 
 
@@ -146,29 +152,33 @@ def test_crossing_deadline_uses_receipt_clock_and_retains_failure_denominator(tm
     runner = EvaluationRunner(Session(), asyncio.Lock(), tmp_path)
     current = current_case()
     event = current["events"][0]
-    assert event["zone"] == "A" and event["frame_id"] == 5
+    assert event["cell"] == "3,2" and event["frame_id"] == 6 and event["kind"] == "EXCEEDED"
+    assert [(e["cell"], e["kind"]) for e in current["events"]] == [("3,2", "EXCEEDED")]   # one transition only
     if latency is not None:
-        current["acks"] = [{"event_ids": [event["id"]], "active_zones": ["A"],
-                            "received_monotonic": 2.5 + latency}]
+        current["acks"] = [{"event_ids": [event["id"]], "active_cells": ["3,2"],
+                            "received_monotonic": 3.0 + latency}]
     case, crossings = runner._case_results(current)
-    assert case["observed_occupancy"] == {"A": 3, "B": 2, "C": 0}
-    assert case["density_mae"] == 0 and case["density_pairs"] == 27
+    assert case["observed_cells"] == {"3,2": 5}
+    assert case["observed_peak"] == 5 and case["observed_peak_cell"] == "3,2" and case["observed_outside"] == 0
+    # every cell occupied in the observed or clean frame: 5+5+5+5+3+2+1+1+1 cell-frames
+    assert case["density_pairs"] == sum(len(frame["reference_cells"]) for frame in current["case"]["frames"]) == 28
+    assert case["density_mae"] == 0
     assert case["noise_free_mismatches"] == 0 and case["confusion"] == "TP"
     assert len(crossings) == case["crossings_total"] == 1
     assert crossings[0]["outcome"] == outcome
     assert crossings[0]["latency_s"] == pytest.approx(latency) if latency is not None else crossings[0]["latency_s"] is None
 
 
-@pytest.mark.parametrize("event_frame", [4, 8])
+@pytest.mark.parametrize("event_frame", [5, 9])
 def test_early_or_out_of_window_events_cannot_count_as_detection(tmp_path, event_frame):
     runner = EvaluationRunner(Session(), asyncio.Lock(), tmp_path)
     current = current_case()
     event = current["events"][0]
     event["frame_id"] = event_frame
-    current["acks"] = [{"event_ids": [event["id"]], "active_zones": ["A"], "received_monotonic": 3}]
+    current["acks"] = [{"event_ids": [event["id"]], "active_cells": ["3,2"], "received_monotonic": 3.5}]
     _, crossings = runner._case_results(current)
     assert crossings[0]["outcome"] == "missing" and crossings[0]["event_id"] is None
-    if event_frame == 4:
+    if event_frame == 5:
         assert crossings[0]["early_preexisting_event_ids"] == [event["id"]]
 
 
@@ -176,16 +186,28 @@ def test_earliest_one_to_one_observed_onset_and_negative_or_inactive_ack_rejecte
     runner = EvaluationRunner(Session(), asyncio.Lock(), tmp_path)
     current = current_case()
     first = current["events"][0]
-    second = {**first, "id": "later", "frame_id": 6}
-    current["events"].append(second)
-    current["acks"] = [{"event_ids": [second["id"]], "active_zones": ["A"], "received_monotonic": 3},
-                       {"event_ids": [first["id"]], "active_zones": [], "received_monotonic": 3},
-                       {"event_ids": [first["id"]], "active_zones": ["A"], "received_monotonic": 2}]
+    second = {**first, "id": "later", "frame_id": 7}
+    other_cell = {**first, "id": "elsewhere", "cell": "3,3", "frame_id": 6}
+    current["events"] += [second, other_cell]
+    current["acks"] = [{"event_ids": [second["id"]], "active_cells": ["3,2"], "received_monotonic": 3.5},
+                       {"event_ids": [first["id"]], "active_cells": [], "received_monotonic": 3.5},
+                       {"event_ids": [first["id"]], "active_cells": ["3,3"], "received_monotonic": 3.5},
+                       {"event_ids": [first["id"]], "active_cells": ["3,2"], "received_monotonic": 2.5}]
     _, crossings = runner._case_results(current)
     assert crossings[0]["event_id"] == first["id"] and crossings[0]["outcome"] == "missing"
     current["case"]["crossings"].append(deepcopy(current["case"]["crossings"][0]))
     _, crossings = runner._case_results(current)
     assert [crossing["event_id"] for crossing in crossings] == [first["id"], "later"]
+
+
+def expected_density_pairs():
+    """Cell-frame pairs of the full study: every cell occupied in the observed or the clean frame."""
+    total = 0
+    for case in load_fixtures()["cases"]:
+        for packet, frame in zip(observations(case), case["frames"]):
+            observed = {cell["id"] for cell in analyze(packet["observed"], case["threshold"])["cells"]}
+            total += len(observed | set(frame["reference_cells"]))
+    return total
 
 
 def test_complete_instrumented_engineering_run_persists_and_recovers_latest(tmp_path):
@@ -209,12 +231,23 @@ def test_complete_instrumented_engineering_run_persists_and_recovers_latest(tmp_
         await runner.task
         assert runner.status()["status"] == "completed"
         assert runner.latest["metrics"]["case_count"] == 20
-        assert runner.latest["metrics"]["density_pairs"] == 540
+        assert runner.latest["metrics"]["density_pairs"] == expected_density_pairs()
         assert runner.latest["metrics"]["noise_free_mismatches"] == 0
         assert runner.latest["metrics"]["TP"] == runner.latest["metrics"]["TN"] == 10
         assert runner.latest["metrics"]["FP"] == runner.latest["metrics"]["FN"] == 0
         assert runner.latest["metrics"]["crossings_total"] == 10
         assert runner.latest["metrics"]["alerts_within_2s"] + runner.latest["metrics"]["alerts_missing"] == 10
+        fixtures = {case["case_id"]: case for case in load_fixtures()["cases"]}
+        for row in runner.latest["cases"]:
+            final = fixtures[row["case_id"]]["frames"][8]
+            if fixtures[row["case_id"]]["noise"]["distribution"] == "none":
+                assert row["observed_cells"] == final["reference_cells"] and row["density_mae"] == 0
+                assert row["observed_outside"] == final["reference_outside"]
+            assert (row["observed_peak"] >= 5) == (row["reference_class"] == "Congested")
+            if row["reference_class"] == "Congested":
+                assert row["observed_peak_cell"] == next(iter(final["reference_cells"]))
+        assert {c["cell"] for c in runner.latest["crossings"]} == {c["cell"] for case in fixtures.values()
+                                                                   for c in case["crossings"]}
         assert runner.session.snapshot()["playback"] == "ready" and runner.session.frame_id == 0
         assert runner.context is None
         run_id = status["run_id"]
@@ -311,3 +344,28 @@ def test_api_requires_live_viewer_locks_controls_cancels_and_whitelists_artifact
             assert client.get(f"/api/evaluation/runs/{run_id}/artifacts/run.json").status_code == 404
             assert client.get(f"/api/evaluation/runs/{run_id}/artifacts/%2e%2e%2frun.json").status_code == 404
             assert client.get("/api/evaluation/runs/not-a-uuid").status_code == 404
+
+
+def test_noise_free_outside_and_cell_count_mismatches_are_counted(tmp_path):
+    runner = EvaluationRunner(Session(), asyncio.Lock(), tmp_path)
+    current = current_case()
+    current["frames"][3] = {**current["frames"][3], "outside": 1}             # fog reported somebody outside
+    cells = deepcopy(current["frames"][8]["cells"])
+    cells[0]["occupancy"] = 4                                                # and one person short in cell 3,2
+    current["frames"][8] = {**current["frames"][8], "cells": cells}
+    case, _ = runner._case_results(current)
+    assert case["noise_free_mismatches"] == 2
+    assert case["density_pairs"] == 28 and case["density_mae"] == pytest.approx(1 / 28)
+
+
+def test_render_ack_api_bounds_active_cells_to_the_72_room_cells(tmp_path):
+    with TestClient(create_app(tmp_path)) as client:
+        payload = {"viewer_id": str(uuid4()), "run_id": str(uuid4()), "case_id": "C01", "instance_id": str(uuid4()),
+                   "session_id": str(uuid4()), "frame_id": 0, "revision": 0, "render_token": str(uuid4()),
+                   "event_ids": []}
+        too_many = [f"{ix},{iy}" for ix in range(12) for iy in range(6)] + ["0,0"]
+        assert client.post("/api/evaluation/ack", json={**payload, "active_cells": too_many}).status_code == 422
+        assert client.post("/api/evaluation/ack", json={**payload, "active_cells": [3]}).status_code == 422
+        assert client.post("/api/evaluation/ack", json={**payload, "active_zones": ["A"]}).status_code == 422
+        # well-formed but no run is accepting acknowledgements
+        assert client.post("/api/evaluation/ack", json={**payload, "active_cells": too_many[:72]}).status_code == 409

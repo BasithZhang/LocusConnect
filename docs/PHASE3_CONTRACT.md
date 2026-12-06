@@ -1,5 +1,7 @@
 # Phase 3 bounded evaluation contract
 
+> **Update (cell grid rule):** zones A / B / C and the 0.01–0.50 density threshold described below were replaced by square grid cells (default 1 m, alert at >= 5 people per cell). See [CELL_GRID_RULE.md](CELL_GRID_RULE.md). The rest of this document is kept as the original specification.
+
 Continue the existing app and Python fog. Preserve all 66 Phase2 tests, three pages, map geometry, default demo controls and loopback-only single worker. No DBSCAN, hardware, auth, cloud, or new website. Engineering tests and research runs stay distinct. Never invent metrics; targets may fail.
 
 ## Fixtures (fixtures agent owns)

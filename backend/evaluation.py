@@ -23,7 +23,6 @@ from .simulator import FRAME_INTERVAL, SourceFrame, utc_now
 
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACTS = {"manifest.json", "frames.jsonl", "cases.json", "crossings.json", "metrics.json", "fixtures.json"}
-AREAS = {"A": 24, "B": 36, "C": 12}
 
 
 class EvaluationConflict(ValueError):
@@ -51,14 +50,18 @@ def uuid_string(value):
         return False
 
 
+def active_cells(snapshot):
+    return sorted(cell["id"] for cell in snapshot["cells"] if cell["exceeded"])
+
+
 def active_event_ids(snapshot):
-    """Only the current onset per active zone can be acknowledged as visible."""
-    active = {zone["id"] for zone in snapshot["zones"] if zone["exceeded"]}
+    """Only the current onset per active 1 m2 cell can be acknowledged as visible."""
+    active = set(active_cells(snapshot))
     latest = {}
     for event in snapshot["events"]:
-        latest[event["zone"]] = event
-    return sorted(event["id"] for zone, event in latest.items()
-                  if zone in active and event["kind"] == "EXCEEDED")
+        latest[event["cell"]] = event
+    return sorted(event["id"] for cell, event in latest.items()
+                  if cell in active and event["kind"] == "EXCEEDED")
 
 
 def metrics_for(cases, crossings):
@@ -151,7 +154,7 @@ class EvaluationRunner:
                     **{key: snapshot[key] for key in ("instance_id", "session_id", "frame_id", "revision")},
                     "run_id": self.run["run_id"], "case_id": self.context["case_id"],
                     "render_token": token,
-                    "active_zones": sorted(zone["id"] for zone in snapshot["zones"] if zone["exceeded"]),
+                    "active_cells": active_cells(snapshot),
                     "event_ids": active_event_ids(snapshot), "published": False,
                     "prepared_monotonic": self.clock(), "ack": None,
                 }
@@ -180,10 +183,10 @@ class EvaluationRunner:
                 raise EvaluationConflict("Acknowledgement identity does not match its published snapshot.")
         if proof["case_id"] != self.current["case"]["case_id"]:
             raise EvaluationConflict("This case has closed; saved outcomes cannot be revised.")
-        for field in ("active_zones", "event_ids"):
+        for field in ("active_cells", "event_ids"):
             values = payload[field]
             if len(values) != len(set(values)) or sorted(values) != proof[field]:
-                raise EvaluationConflict("Rendered zones or current onset events do not match the snapshot.")
+                raise EvaluationConflict("Rendered cells or current onset events do not match the snapshot.")
         if proof["ack"] is not None:
             return {"accepted": True, "duplicate": True, "received_at": proof["ack"]["received_at"]}
         evidence = {**{key: value for key, value in payload.items()},
@@ -225,7 +228,7 @@ class EvaluationRunner:
         self._write_progress()
         self._status = {"status": "running", "run_id": run_id, "case_id": None, "case_index": 0,
                         "total_cases": 20, "completed_cases": 0}
-        self._restore_demo = (self.session.scenario, self.session.threshold, self.session.seed)
+        self._restore_demo = (self.session.scenario, self.session.threshold, self.session.seed, self.session.cell_m)
         self.session.pause()
         self._task_started = False
         self._termination = None
@@ -268,8 +271,9 @@ class EvaluationRunner:
             async with self.lock:
                 self.context, self.current = None, None
                 self.tokens = {}
-                scenario, threshold, seed = self._restore_demo
+                scenario, threshold, seed, cell_m = self._restore_demo
                 self.session.scenario, self.session.threshold, self.session.seed = scenario, threshold, seed
+                self.session.cell_m = cell_m
                 self.session.reset()
 
     async def _execute_case(self, case, index):
@@ -304,7 +308,7 @@ class EvaluationRunner:
                          "received_at": state["received_at"], "received_monotonic": received_mono,
                          "processed_at": state["processed_at"], "processed_monotonic": self.clock(),
                          "instance_id": state["instance_id"], "session_id": state["session_id"],
-                         "revision": state["revision"], "zones": state["zones"], "outside": state["outside"],
+                         "revision": state["revision"], "cells": state["cells"], "outside": state["outside"],
                          "invalid": state["invalid"], "events": state["events"]}
                 self.current["frames"].append(trace)
                 self._trace(trace)
@@ -325,20 +329,22 @@ class EvaluationRunner:
     def _case_results(self, current):
         case, frames = current["case"], current["frames"]
         observation = next(frame for frame in frames if frame["frame_id"] == case["observation_frame_id"])
-        observed_class = "Congested" if any(zone["exceeded"] for zone in observation["zones"]) else "Normal"
+        observed_class = "Congested" if any(cell["exceeded"] for cell in observation["cells"]) else "Normal"
         confusion = ("T" if observed_class == case["reference_class"] else "F") + ("P" if observed_class == "Congested" else "N")
         density_error, pairs, mismatches = 0.0, 0, 0
         clean = case["noise"]["distribution"] == "none"
         reference = {frame["frame_id"]: frame for frame in case["frames"]}
         for frame in frames:
-            truth = reference[frame["frame_id"]]
-            for zone in frame["zones"]:
-                expected = truth["reference_occupancy"][zone["id"]] / AREAS[zone["id"]]
-                density_error += abs(zone["density"] - expected)
+            truth = reference[frame["frame_id"]]["reference_cells"]
+            observed = {cell["id"]: cell["occupancy"] for cell in frame["cells"]}
+            # every cell occupied in the observation or the clean reference; a 1 m2 cell's density = its count
+            for cell in sorted(set(truth) | set(observed)):
+                error = abs(observed.get(cell, 0) - truth.get(cell, 0))
+                density_error += error
                 pairs += 1
-                if clean and (zone["occupancy"] != truth["reference_occupancy"][zone["id"]] or zone["density"] != expected):
+                if clean and error:
                     mismatches += 1
-            if clean and frame["outside"] != truth["reference_outside"]:
+            if clean and frame["outside"] != reference[frame["frame_id"]]["reference_outside"]:
                 mismatches += 1
         crossing_results = []
         used_events = set()
@@ -346,18 +352,18 @@ class EvaluationRunner:
         for crossing in case["crossings"]:
             origin = by_frame[crossing["frame_id"]]["received_monotonic"]
             candidates = [event for event in current["events"]
-                          if event["kind"] == "EXCEEDED" and event["zone"] == crossing["zone"]
+                          if event["kind"] == "EXCEEDED" and event["cell"] == crossing["cell"]
                           and crossing["frame_id"] <= event["frame_id"] <= crossing["window_end_frame_id"]
                           and event["id"] not in used_events]
             event = min(candidates, key=lambda item: item["frame_id"]) if candidates else None
             if event:
                 used_events.add(event["id"])
             acks = [ack for ack in current["acks"] if event and event["id"] in ack["event_ids"]
-                    and crossing["zone"] in ack["active_zones"] and ack["received_monotonic"] >= origin]
+                    and crossing["cell"] in ack["active_cells"] and ack["received_monotonic"] >= origin]
             ack = min(acks, key=lambda item: item["received_monotonic"]) if acks else None
             latency = ack["received_monotonic"] - origin if ack else None
             early = [item["id"] for item in current["events"] if item["kind"] == "EXCEEDED"
-                     and item["zone"] == crossing["zone"] and item["frame_id"] < crossing["frame_id"]]
+                     and item["cell"] == crossing["cell"] and item["frame_id"] < crossing["frame_id"]]
             crossing_results.append({"case_id": case["case_id"], **crossing,
                                      "origin_received_monotonic": origin,
                                      "event_id": event["id"] if event else None,
@@ -369,7 +375,9 @@ class EvaluationRunner:
                                      "early_preexisting_event_ids": early})
         result = {"case_id": case["case_id"], "reference_class": case["reference_class"], "observed_class": observed_class,
                   "confusion": confusion,
-                  "observed_occupancy": {zone["id"]: zone["occupancy"] for zone in observation["zones"]},
+                  "observed_cells": {cell["id"]: cell["occupancy"] for cell in observation["cells"]},
+                  "observed_peak": observation["cells"][0]["occupancy"] if observation["cells"] else 0,
+                  "observed_peak_cell": observation["cells"][0]["id"] if observation["cells"] else None,
                   "observed_outside": observation["outside"], "density_mae": density_error / pairs if pairs else None,
                   "density_pairs": pairs, "noise_free_mismatches": mismatches,
                   "crossings_total": len(crossing_results),
@@ -417,7 +425,7 @@ class EvaluationRunner:
     def _manifest(self, fixtures, fixture_bytes):
         paths = sorted([*(ROOT / "backend").glob("*.py"),
                         *(path for path in (ROOT / "dist").rglob("*") if path.is_file())])
-        sources = {str(path.relative_to(ROOT)): sha256_file(path) for path in paths}
+        sources = {path.relative_to(ROOT).as_posix(): sha256_file(path) for path in paths}   # same keys on Windows
         def git(*args):
             try:
                 return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=True, timeout=5).stdout.strip()
@@ -434,11 +442,11 @@ class EvaluationRunner:
                 "source_sha256": hashlib.sha256(canonical_json(sources).encode()).hexdigest(), "source_files_sha256": sources,
                 "git_parent_commit": git("rev-parse", "HEAD"), "git_dirty": bool(dirty) if dirty is not None else None,
                 "parameters": {"sample_interval_s": FRAME_INTERVAL, "ack_deadline_s": 2.0, "ack_grace_s": 2.5,
-                               "density_pairs": "all declared observed zone-frame pairs", "classification_frame": "fixture observation_frame_id",
-                               "noise_free_mismatches": "zone-frame occupancy/density plus frame outside-count mismatches, noise=none only",
+                               "density_pairs": "every 1 m2 cell occupied in the observed or clean frame (cell-frame pairs)", "classification_frame": "fixture observation_frame_id",
+                               "noise_free_mismatches": "cell-frame count mismatches plus frame outside-count mismatches, noise=none only",
                                "crossing_denominator": "all fixture clean EXCEEDED crossings; failures retained",
                                "classification_target": 0.90, "alert_success_target": 0.90,
-                               "undefined_rate": None, "threshold_comparison": "density > threshold",
+                               "undefined_rate": None, "threshold_comparison": "people in a 1 m x 1 m cell >= threshold (5)",
                                "fixture_schema_version": fixtures["schema_version"]}}
 
     @staticmethod

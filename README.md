@@ -1,5 +1,9 @@
 # LocusConnect Crowd Monitor — Phase 3
 
+> **Update (cell grid rule):** zones A / B / C and the 0.01–0.50 density threshold described below were replaced by square grid cells (default 1 m, alert at >= 5 people per cell). See [CELL_GRID_RULE.md](docs/CELL_GRID_RULE.md). The rest of this document is kept as the original specification.
+
+> **Update (crowd analytics):** Crowd Insights, Live Operations, the Crowd Companion attendee app and the Exhibitor Portal run on the simulated venue runs. See [CROWD_ANALYTICS.md](docs/CROWD_ANALYTICS.md).
+
 Prototipe lokal Group 9: **simulator Python → fog processor Python → dashboard**. Phase 2 menyediakan lima tag, tiga zona, tiga preset demonstrasi, dan kontrol realtime. Phase 3 menambahkan **20 fixture eksperimen yang dapat diulang**, runner melalui fog yang sama, hasil terukur, serta acknowledgement browser untuk respons alert. Tiga halaman, geometri SVG, dan Scientific Light + Navy tetap dipertahankan.
 
 Ini studi simulasi lima tag dengan threshold eksperimental, bukan validasi radio UWB atau sertifikasi keselamatan kerumunan. Tidak membutuhkan hardware, akun, database, maupun kredensial. Hasil hanya tampil sesudah run sungguhan selesai; target boleh tidak tercapai dan tidak di-hardcode sebagai keberhasilan.

@@ -2,14 +2,33 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const NS = 'http://www.w3.org/2000/svg';
-  // These are display labels for the fixed room, never a position or density model.
-  const zones = [{ id: 'A', area: 24 }, { id: 'B', area: 36 }, { id: 'C', area: 12 }];
-  const scenarioDetails = {
-    dispersed: 'Participants move within their initial zones. 48 s repeatable cycle.',
-    convergence: 'Participants converge into Zone A, then return. Reference keyframe: 24 s. 48 s repeatable cycle.',
-    narrow: 'Three participants gather in the narrow Zone C, then return. Reference keyframe: 24 s. 48 s repeatable cycle.'
+  // Display geometry only: the fog node (Python) assigns cells, counts people and decides alerts.
+  const M_PX = 70, ORIGIN_X = 60, ORIGIN_Y = 64;
+  const fmtM = v => String(Math.round(v * 100) / 100);
+  const cellM = () => (state && state.cell_m) || 1;
+  // 1 m cells are named by their indices = their corner in metres; other sizes by their metre range
+  const cellName = id => {
+    const [x, y] = String(id).split(',').map(Number), m = cellM();
+    return m === 1 ? 'Cell (' + x + ', ' + y + ')' : 'Cell x ' + fmtM(x * m) + '–' + fmtM((x + 1) * m) + ' m, y ' + fmtM(y * m) + '–' + fmtM((y + 1) * m) + ' m';
   };
-  const pages = { live: 'Live Monitor', experiments: 'Experiments & Results', configuration: 'Configuration' };
+  const cellArea = () => fmtM(cellM() * cellM()) + ' m²';
+  const scenarioDetails = {
+    dispersed: 'Scripted, exact positions: five people stay spread over the lab; no 1 m² cell ever holds more than 1. Normal case: no alert. 48 s repeatable cycle.',
+    convergence: 'Scripted, exact positions: from about 6 s all five walk into cell (3, 2) and stand together (5 people in 1 m² → alert from about 16 s), then walk back. 48 s repeatable cycle.',
+    narrow: 'Scripted, exact positions: all five queue into cell (11, 2) against the east wall (5 people in 1 m² → alert), then walk back. 48 s repeatable cycle.',
+    jps_dispersed: 'JuPedSim run (venue-sim): people wander and keep apart. The fog node counts people per 1 m² cell from simulated UWB readings (4 corner anchors); the true positions are kept separately. Plays once (60 s); Reset replays it.',
+    jps_convergence: 'JuPedSim run (venue-sim): everyone walks into cell (3, 2) and stands there about 30 s, so the true count reaches 5. Fog input: simulated UWB readings (noise ≈ 0.5 m, body blocking, delay), which scatter the group over neighbouring cells. Plays once (60 s).',
+    jps_narrow: 'JuPedSim run (venue-sim): everyone queues into cell (11, 2) at the east wall for about 30 s. Fog input: simulated UWB readings. Plays once (60 s); Reset replays it.',
+    corridor_dispersed: 'Scripted, corridor room: one person in each corridor arm, exact positions (no UWB). Normal case: no alert. Cells under the partitions can never hold anyone.',
+    corridor_convergence: 'Scripted, corridor room: people from all four arms meet in the intersection cell (7, 3): 5 people in 1 m² → alert. Exact positions (no UWB).',
+    corridor_narrow: 'Scripted, corridor room: everyone walks into the dead end of the east corridor, cell (11, 2): 5 people in 1 m² → alert. Exact positions (no UWB).',
+    jps_corridor_dispersed: 'JuPedSim run in the corridor room: one person in each corridor arm, everyone stays in their own part (normal case). Walls block UWB links. Plays once (60 s).',
+    jps_corridor_convergence: 'JuPedSim run in the corridor room: people from all four arms meet in the intersection cell (7, 3) and stay about 30 s. Fog input: simulated UWB readings. Plays once (60 s).',
+    jps_corridor_narrow: 'JuPedSim run in the corridor room: everyone walks into the dead end of the east corridor, cell (11, 2), for about 30 s. Fog input: simulated UWB readings. Plays once (60 s).',
+    jps_mixed: 'JuPedSim run, open lab with an entrance in the north wall (x 2–4 m), a narrow exit in the south wall (x 8.6–9.4 m) and an attraction in the middle of the room: about 35 % gather around the attraction for 40–70 s, 15 % browse, the rest come in through the north door — some stop at the attraction 15–35 s, some pass straight through — and queue out through the narrow exit. People outside the room are shown as outside. Fog input: simulated UWB readings. Plays once (90 s).',
+    jps_corridor_mixed: 'JuPedSim run, corridor room: people come in at the end of the north arm and leave at the end of the south arm, crossing the intersection; others stand or browse in the corridors. Fog input: simulated UWB readings. Plays once (90 s).'
+  };
+  const pages = { live: 'Live Monitor', experiments: 'Experiments & Results', configuration: 'Configuration', venue: 'Venue Simulation', insights: 'Crowd Insights', operations: 'Live Operations', companion: 'Crowd Companion', portal: 'Exhibitor Portal' };
   let state = null;
   let streamInstanceId = null;
   const retiredInstances = new Set();
@@ -56,7 +75,7 @@
     return String(minutes).padStart(2, '0') + ':' + seconds;
   };
   function showPage() {
-    const requested = location.hash.slice(1);
+    const requested = location.hash.slice(1).split('?')[0];
     const page = pages[requested] ? requested : 'live';
     for (const key of Object.keys(pages)) $('page-' + key).hidden = key !== page;
     document.querySelectorAll('[data-page]').forEach(link => {
@@ -95,14 +114,6 @@
     markerNodes.set(tag.id, nodes);
     return nodes;
   }
-  for (const zone of zones) {
-    const card = document.createElement('article');
-    card.className = 'zone-card'; card.id = 'zone-' + zone.id;
-    card.innerHTML = '<div class="zone-title"><strong>Zone ' + zone.id + '</strong><span class="zone-area">' + zone.area + ' m²</span></div>' +
-      '<div class="zone-values"><span><b id="occupancy-' + zone.id + '">—</b> participants</span><span class="zone-density"><span id="density-' + zone.id + '">—</span><small>/m²</small></span></div>' +
-      '<div class="zone-meter" aria-hidden="true"><span id="meter-' + zone.id + '"></span></div><div class="zone-status" id="status-' + zone.id + '">Awaiting backend</div>';
-    $('zone-cards').append(card);
-  }
   function streamStatus() {
     const now = performance.now();
     const heartbeatStale = lastHeartbeatAt === null || now - lastHeartbeatAt > 2000;
@@ -125,33 +136,34 @@
     const coords = Number.isFinite(tag.x) && Number.isFinite(tag.y)
       ? 'x ' + number(tag.x) + ' m · y ' + number(tag.y) + ' m'
       : 'Coordinates unavailable';
-    const where = tag.zone === 'invalid' ? 'Invalid position · not plotted'
-      : tag.zone === 'outside' ? 'Outside monitoring floor · not plotted' : 'Zone ' + tag.zone;
+    const where = tag.cell === 'invalid' ? 'Invalid position · not plotted'
+      : tag.cell === 'outside' ? 'Outside monitoring floor · not plotted' : cellName(tag.cell);
     $('tag-detail').textContent = prefix + tag.id + ' · ' + coords + ' · ' + where;
   }
   function renderEvents() {
     if (!state) return;
     const events = state.events;
     const historical = streamStatus().historical;
-    const key = JSON.stringify([state.session_id, state.threshold, state.zones.map(zone => zone.exceeded), events, historical]);
+    const key = JSON.stringify([state.session_id, state.threshold, state.cells.filter(cell => cell.exceeded).map(cell => cell.id), events, historical]);
     if (lastEventKey === key) return;
     lastEventKey = key;
     $('event-counter').textContent = events.length + (events.length === 1 ? ' event' : ' events');
-    const active = state.zones.filter(zone => zone.exceeded);
-    // The visible summary represents only each active zone's current onset.
+    const active = state.cells.filter(cell => cell.exceeded);
+    // The visible summary represents only each active cell's current onset.
     // Retained, cleared history must never be acknowledged as a current alert.
-    const onsetIds = active.map(zone => [...events].reverse().find(event => event.zone === zone.id))
+    const onsetIds = active.map(cell => [...events].reverse().find(event => event.cell === cell.id))
       .filter(event => event && event.kind === 'EXCEEDED').map(event => event.id);
-    $('active-alert').dataset.zoneIds = JSON.stringify(active.map(zone => zone.id));
+    $('active-alert').dataset.cellIds = JSON.stringify(active.map(cell => cell.id).sort());
     $('active-alert').dataset.eventIds = JSON.stringify(onsetIds);
     $('active-alert').classList.toggle('has-alert', active.length > 0);
-    const headline = active.length ? 'Threshold exceeded · Zone' + (active.length > 1 ? 's ' : ' ') + active.map(zone => zone.id).join(', ') : 'No zones exceed the threshold';
-    $('active-alert').innerHTML = '<span class="alert-symbol" aria-hidden="true">' + (active.length ? '△' : '○') + '</span><div><strong>' + escape(headline) + '</strong><p>' + (historical ? 'Last received frame' : 'Received simulation frame') + ' · D ' + (active.length ? '&gt;' : '≤') + ' ' + number(state.threshold) + ' participants/m²</p></div>';
+    const headline = active.length ? 'Threshold reached · ' + active.map(cell => cellName(cell.id) + ' holds ' + cell.occupancy).join(', ')
+      : 'No ' + cellArea() + ' cell holds ' + (state.cell_need || state.threshold) + ' or more people';
+    $('active-alert').innerHTML = '<span class="alert-symbol" aria-hidden="true">' + (active.length ? '△' : '○') + '</span><div><strong>' + escape(headline) + '</strong><p>' + (historical ? 'Last received frame' : 'Received simulation frame') + ' · rule: ≥ ' + escape(state.threshold) + ' persons/m² = ' + escape(state.cell_need || state.threshold) + ' people in one ' + cellArea() + ' cell</p></div>';
     if (!events.length) {
-      $('event-log').innerHTML = '<div class="empty-events"><strong>No transitions recorded</strong><p>Start Convergence or Narrow Passage to observe backend threshold events.</p></div>';
+      $('event-log').innerHTML = '<div class="empty-events"><strong>No transitions recorded</strong><p>Start Convergence or Narrow passage: an event appears when a ' + cellArea() + ' cell reaches ' + escape(state.cell_need || state.threshold) + ' people.</p></div>';
       return;
     }
-    $('event-log').innerHTML = events.slice(-8).reverse().map(event => '<div class="event-row ' + (event.kind === 'EXCEEDED' ? 'exceeded' : 'cleared') + '" data-event-id="' + escape(event.id) + '"><time title="' + escape(event.event_time) + '">' + formatTime(event.elapsed) + '</time><strong>Zone ' + escape(event.zone) + ' · ' + (event.kind === 'EXCEEDED' ? 'Threshold exceeded' : 'Threshold cleared') + '</strong><span>' + number(event.density) + '/m²</span></div>').join('');
+    $('event-log').innerHTML = events.slice(-8).reverse().map(event => '<div class="event-row ' + (event.kind === 'EXCEEDED' ? 'exceeded' : 'cleared') + '" data-event-id="' + escape(event.id) + '"><time title="' + escape(event.event_time) + '">' + formatTime(event.elapsed) + '</time><strong>' + escape(cellName(event.cell)) + ' · ' + (event.kind === 'EXCEEDED' ? 'Threshold reached' : 'Threshold cleared') + '</strong><span>' + escape(event.occupancy) + ' people</span></div>').join('');
   }
   function renderConnection() {
     const status = streamStatus();
@@ -168,7 +180,7 @@
       if (status.historical) {
         $('connection-notice').innerHTML = '<strong>' + (status.stale ? 'Stale backend stream.' : 'Backend disconnected.') + '</strong> Values below are the last received frame; current positions and alerts are unknown. Controls require a fresh connection. Physical UWB is not connected.';
       } else if (connected && state) {
-        $('connection-notice').innerHTML = '<strong>Local simulation connected.</strong> Python generates positions; the fog node calculates zones, density, and alerts. Physical UWB is not connected.';
+        $('connection-notice').innerHTML = '<strong>Local simulation connected.</strong> Python generates positions; the fog node counts people per 1 m² cell and raises the alerts. Physical UWB is not connected.';
       } else {
         $('connection-notice').innerHTML = '<strong>Waiting for the local fog node.</strong> No source frame has arrived. Reconnection is automatic. Physical UWB is not connected.';
       }
@@ -191,6 +203,7 @@
     $('reset-button').disabled = pending || evaluationActive || !status.usable;
     $('scenario-select').disabled = pending || evaluationActive || !status.usable;
     $('threshold-input').disabled = pending || evaluationActive || !status.usable;
+    $('lab-cell-size').disabled = pending || evaluationActive || !status.usable;
     $('threshold-submit').disabled = pending || evaluationActive || !status.usable;
     $('control-feedback').textContent = evaluationActive ? 'Controlled evaluation owns the source. Demo controls unlock when it finishes or is cancelled.' : pending ? 'Waiting for backend confirmation…' : controlMessage;
     $('control-feedback').classList.toggle('is-error', controlError && !pending);
@@ -209,8 +222,47 @@
     if (value) element.setAttribute('datetime', value);
     else element.removeAttribute('datetime');
   }
+  // Occupied cells only: shade by count (teal), red when the fog node says the cell reached the threshold.
+  function renderCells() {
+    const layer = $('cell-layer'), labels = $('cell-labels');
+    const CELL_PX = M_PX * cellM();
+    const grid = document.getElementById('meter-grid');
+    if (grid && grid.getAttribute('width') !== String(CELL_PX)) {
+      grid.setAttribute('width', CELL_PX); grid.setAttribute('height', CELL_PX);
+      grid.querySelector('path').setAttribute('d', 'M' + CELL_PX + ' 0H0V' + CELL_PX);
+    }
+    const n = Math.ceil(12 / cellM() - 1e-9) * Math.ceil(6 / cellM() - 1e-9), need = state.cell_need || state.threshold;
+    $('kpi-grid').innerHTML = n + '<small>cells of ' + cellArea() + '</small>';
+    $('kpi-grid-foot').textContent = '12 m × 6 m floor · ' + fmtM(cellM()) + ' m × ' + fmtM(cellM()) + ' m cells';
+    $('kpi-peak-label').textContent = 'Fullest ' + cellArea() + ' cell';
+    $('map-sub').textContent = 'People per ' + fmtM(cellM()) + ' m × ' + fmtM(cellM()) + ' m cell · 12 m × 6 m';
+    $('map-footnote').textContent = 'Top-left origin · each square is one ' + fmtM(cellM()) + ' m × ' + fmtM(cellM()) + ' m cell · Select a tag to inspect its position';
+    $('legend-threshold').textContent = 'Cell at the threshold (≥ ' + need + ' people)';
+    $('cell-panel-sub').textContent = 'People per ' + cellArea() + ' cell · alert at ' + need + ' people (' + state.threshold + ' persons/m²)';
+    $('threshold-unit').textContent = '(persons/m² · now ' + need + ' people per ' + cellArea() + ' cell)';
+    if (document.activeElement !== $('lab-cell-size')) $('lab-cell-size').value = String(cellM());
+    const rects = [], texts = [];
+    for (const cell of state.cells) {
+      const x = ORIGIN_X + cell.x * CELL_PX, y = ORIGIN_Y + cell.y * CELL_PX;
+      const share = Math.min(1, cell.occupancy / cell.needed);
+      rects.push(makeSvg('rect', { class: 'cell-shade' + (cell.exceeded ? ' is-exceeded' : ''), x, y, width: CELL_PX, height: CELL_PX,
+        fill: cell.exceeded ? '#DC5A40' : '#0E9488', 'fill-opacity': String(cell.exceeded ? 0.55 : 0.08 + 0.42 * share), 'data-cell': cell.id }));
+      const t = makeSvg('text', { x: x + CELL_PX - 5, y: y + CELL_PX - 6, 'text-anchor': 'end', class: 'cell-count' + (cell.exceeded ? ' is-exceeded' : '') });
+      t.textContent = cell.occupancy;
+      texts.push(t);
+    }
+    layer.replaceChildren(...rects);
+    labels.replaceChildren(...texts);
+    const top = state.cells.slice(0, 6);
+    $('cell-list').innerHTML = top.length ? top.map(cell => '<article class="zone-card cell-card' + (cell.exceeded ? ' is-exceeded' : '') + '" data-cell="' + escape(cell.id) + '">' +
+      '<div class="zone-title"><strong>' + escape(cellName(cell.id)) + '</strong><span class="zone-area">' + cellArea() + '</span></div>' +
+      '<div class="zone-values"><span><b class="cell-occupancy">' + escape(cell.occupancy) + '</b> ' + (cell.occupancy === 1 ? 'person' : 'people') + '</span><span class="zone-density"><span>' + escape(fmtM(cell.density)) + '</span><small>/m²</small></span></div>' +
+      '<div class="zone-meter" aria-hidden="true"><span style="width:' + Math.min(100, cell.occupancy / cell.needed * 100) + '%"></span></div>' +
+      '<div class="zone-status"><i class="status-dot" aria-hidden="true"></i>' + (cell.exceeded ? 'Threshold reached (≥ ' + escape(cell.needed) + ' people)' : (cell.needed - cell.occupancy) + ' below the threshold') + '</div></article>').join('')
+      : '<p class="cell-empty">No one on the monitored floor.</p>';
+  }
   function acceptSnapshot(next, fromStream) {
-    if (!next || next.type !== 'state' || typeof next.instance_id !== 'string' || !next.instance_id || !Number.isSafeInteger(next.revision) || !Array.isArray(next.tags) || !Array.isArray(next.zones) || !Array.isArray(next.events)) return;
+    if (!next || next.type !== 'state' || typeof next.instance_id !== 'string' || !next.instance_id || !Number.isSafeInteger(next.revision) || !Array.isArray(next.tags) || !Array.isArray(next.cells) || !Array.isArray(next.events)) return;
     if (fromStream && next.instance_id !== streamInstanceId) {
       if (retiredInstances.has(next.instance_id)) return;
       if (streamInstanceId !== null) retiredInstances.add(streamInstanceId);
@@ -231,9 +283,11 @@
       lastDataAt = now;
       lastFrameKey = frameKey;
     }
-    const thresholdChanged = !state || state.threshold !== next.threshold;
+    const thresholdChanged = !state || state.threshold !== next.threshold || state.cell_m !== next.cell_m;
     const previousEvaluationRun = state?.evaluation?.run_id;
     state = next;
+    // Read-only hook for live-extras.js (anchors, truth vs UWB, density chart); it never changes state.
+    window.dispatchEvent(new CustomEvent('locus:state', { detail: next }));
     if (next.evaluation?.active) {
       evaluationStatus = { ...evaluationStatus, status: 'running', ...next.evaluation,
         completed_cases: Math.max(0, next.evaluation.case_index - 1) };
@@ -241,29 +295,17 @@
     } else if (fromStream && previousEvaluationRun) {
       refreshEvaluation();
     }
-    $('kpi-tags').innerHTML = escape(state.tracked_count) + '<small>/ 5</small>';
-    $('kpi-peak').innerHTML = number(state.peak) + '<small>participants/m²</small>';
-    const peaks = state.zones.filter(zone => zone.density === state.peak).map(zone => zone.id);
-    $('kpi-peak-zone').textContent = 'Zone' + (peaks.length > 1 ? 's ' : ' ') + peaks.join(' & ');
-    $('kpi-exceeded').innerHTML = escape(state.exceeded) + '<small>/ 3</small>';
+    $('kpi-tags').innerHTML = escape(state.tracked_count) + '<small>/ ' + escape(state.people || 5) + '</small>';
+    $('kpi-peak').innerHTML = escape(state.peak) + '<small>' + (state.peak === 1 ? 'person' : 'people') + '</small>';
+    $('kpi-peak-zone').textContent = state.peak_cell ? cellName(state.peak_cell) + ' · ' + fmtM(state.peak / (cellM() * cellM())) + ' persons/m²' : 'Nobody on the floor';
+    $('kpi-exceeded').innerHTML = escape(state.exceeded) + '<small>' + (state.exceeded === 1 ? 'cell' : 'cells') + '</small>';
     $('kpi-alert-card').classList.toggle('is-exceeded', state.exceeded > 0);
-    $('kpi-threshold').textContent = 'Experimental rule: D > ' + number(state.threshold);
-    $('threshold-label').textContent = 'D > ' + number(state.threshold) + ' participants/m²';
-    $('assigned-count').textContent = state.assigned_count + ' / 5';
+    $('kpi-threshold').textContent = 'Rule: ≥ ' + state.threshold + ' persons/m² = ' + (state.cell_need || state.threshold) + ' people in one ' + cellArea() + ' cell';
+    $('threshold-label').textContent = '≥ ' + state.threshold + ' persons/m² · ' + (state.cell_need || state.threshold) + ' people per ' + cellArea() + ' cell';
+    $('assigned-count').textContent = state.assigned_count + ' / ' + (state.people || 5);
     $('outside-count').textContent = state.outside;
     $('invalid-count').textContent = state.invalid;
-    for (const zone of state.zones) {
-      if (!zones.some(known => known.id === zone.id)) continue;
-      $('occupancy-' + zone.id).textContent = zone.occupancy;
-      $('density-' + zone.id).textContent = number(zone.density);
-      $('map-density-' + zone.id).textContent = number(zone.density) + '/m²';
-      $('zone-' + zone.id).classList.toggle('is-exceeded', zone.exceeded);
-      $('status-' + zone.id).innerHTML = '<i class="status-dot" aria-hidden="true"></i>' + (zone.exceeded ? 'Threshold exceeded' : 'Below experimental threshold');
-      // Presentation scales only: density and exceeded status arrive from Python.
-      $('meter-' + zone.id).style.width = Math.min(100, Math.max(0, zone.density / (5 / 12) * 100)) + '%';
-      $('shade-' + zone.id).setAttribute('fill', zone.exceeded ? '#DC5A40' : '#0E9488');
-      $('shade-' + zone.id).setAttribute('fill-opacity', String(0.06 + Math.min(1, Math.max(0, zone.density / (5 / 12))) * 0.40));
-    }
+    renderCells();
     for (const nodes of markerNodes.values()) {
       nodes.group.hidden = true;
       nodes.group.style.display = 'none';
@@ -271,14 +313,14 @@
     }
     for (const tag of state.tags) {
       const nodes = ensureMarker(tag);
-      const visible = zones.some(zone => zone.id === tag.zone) && Number.isFinite(tag.x) && Number.isFinite(tag.y);
+      const visible = tag.cell !== 'outside' && tag.cell !== 'invalid' && Number.isFinite(tag.x) && Number.isFinite(tag.y);
       nodes.group.hidden = !visible;
       nodes.group.style.display = visible ? '' : 'none';
       nodes.group.setAttribute('tabindex', visible ? '0' : '-1');
       if (!visible) continue;
       nodes.group.setAttribute('transform', 'translate(' + (60 + tag.x * 70).toFixed(2) + ' ' + (64 + tag.y * 70).toFixed(2) + ')');
-      nodes.group.setAttribute('aria-label', tag.id + ', Zone ' + tag.zone + ', x ' + number(tag.x) + ' meters, y ' + number(tag.y) + ' meters');
-      nodes.title.textContent = tag.id + ' · Zone ' + tag.zone + ' · (' + number(tag.x) + ', ' + number(tag.y) + ') m';
+      nodes.group.setAttribute('aria-label', tag.id + ', ' + cellName(tag.cell) + ', x ' + number(tag.x) + ' meters, y ' + number(tag.y) + ' meters');
+      nodes.title.textContent = tag.id + ' · ' + cellName(tag.cell) + ' · (' + number(tag.x) + ', ' + number(tag.y) + ') m';
     }
     $('elapsed-time').textContent = formatTime(state.elapsed);
     $('start-button').innerHTML = '<svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 3 13 8 4 13Z" fill="currentColor" stroke="none"/></svg> ' + (state.playback === 'paused' ? 'Resume' : 'Start');
@@ -286,15 +328,21 @@
     $('scenario-select').value = state.scenario;
     $('scenario-description').textContent = state.evaluation?.active
       ? 'Controlled case ' + state.evaluation.case_id + ' · exact fixture observations through the Python fog. Keep the threshold events panel visible.'
-      : scenarioDetails[state.scenario] || 'Backend simulation scenario.';
+      : (scenarioDetails[state.scenario] || 'Backend simulation scenario.') + ((state.people || 5) > 5 && !String(state.scenario).startsWith('jps_')
+        ? ' Running with ' + state.people + ' people: everyone starts in a different cell' + (/dispersed/.test(state.scenario) ? ' and stays there.' : '; they pack 5 to a cell into the ' + Math.ceil(state.people / 5) + ' cells around the gathering spot.')
+        : String(state.scenario).startsWith('jps_') ? ' Running the ' + state.people + '-person JuPedSim run.' : '')
+        + (String(state.scenario).startsWith('jps_') && state.fog_input === 'truth' ? ' Fog input: the exact simulated positions (no UWB noise).' : '');
     if (thresholdChanged) {
-      $('threshold-input').value = number(state.threshold);
-      $('threshold-feedback').textContent = 'Current backend threshold: ' + number(state.threshold) + ' participants/m².';
+      $('threshold-input').value = String(state.threshold);
+      $('threshold-feedback').textContent = 'Current backend threshold: ' + state.threshold + ' persons/m² (' + (state.cell_need || state.threshold) + ' people per ' + cellArea() + ' cell).';
       $('threshold-feedback').classList.remove('is-error');
       $('threshold-input').removeAttribute('aria-invalid');
     }
-    $('source-label').textContent = state.evaluation?.active ? 'Controlled evaluation fixture' : 'Python position simulator';
-    $('source-settings').textContent = state.evaluation?.active ? '2 Hz evaluation frames · declared noise / delay only' : '2 Hz source frames · seed ' + state.seed;
+    const replay = String(state.scenario || '').startsWith('jps_');
+    $('source-label').textContent = state.evaluation?.active ? 'Controlled evaluation fixture'
+      : replay ? 'venue-sim replay (JuPedSim + UWB model)' : 'Python position simulator';
+    $('source-settings').textContent = state.evaluation?.active ? '2 Hz evaluation frames · declared noise / delay only'
+      : replay ? '2 Hz recorded frames · fog receives UWB readings' : '2 Hz source frames · seed ' + state.seed;
     $('frame-id').textContent = state.frame_id;
     timestamp('event-time', state.event_time);
     timestamp('received-at', state.received_at);
@@ -358,18 +406,18 @@
           selectedViewer !== viewerId || !viewerReady || !streamStatus().usable ||
           evaluationFrameKey(state) !== key || state.evaluation.render_token !== token ||
           $('page-live').dataset.renderedFrame !== key || !alertPanelVisible()) return;
-      let activeZones, eventIds;
+      let activeCells, eventIds;
       try {
         // Read the state represented by the actual alert DOM, not a later API result.
-        activeZones = JSON.parse($('active-alert').dataset.zoneIds);
+        activeCells = JSON.parse($('active-alert').dataset.cellIds);
         eventIds = JSON.parse($('active-alert').dataset.eventIds);
       } catch (_) { return; }
-      if (!Array.isArray(activeZones) || !Array.isArray(eventIds)) return;
+      if (!Array.isArray(activeCells) || !Array.isArray(eventIds)) return;
       acknowledgedFrames.add(key);
       requestJSON('/api/evaluation/ack', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ viewer_id: selectedViewer, run_id: context.run_id, case_id: context.case_id,
           instance_id: snapshot.instance_id, session_id: snapshot.session_id, frame_id: snapshot.frame_id,
-          revision: snapshot.revision, render_token: token, active_zones: activeZones, event_ids: eventIds })
+          revision: snapshot.revision, render_token: token, active_cells: activeCells, event_ids: eventIds })
       }).catch(error => {
         evaluationAckMessage = 'A render acknowledgement was not confirmed; saved outcomes determine any miss or delay. ' + error.message;
         renderEvaluationControls();
@@ -408,12 +456,12 @@
     $('test-catalog').innerHTML = catalogRows.map(row => {
       const result = measured.get(row.case_id);
       const observed = result ? '<strong class="case-measured">' + escape(result.observed_class) + ' · ' + escape(result.confusion) + '</strong>' +
-        '<small>A / B / C: ' + ['A', 'B', 'C'].map(zone => escape(result.observed_occupancy?.[zone] ?? '—')).join(' / ') +
+        '<small>Fullest cell: ' + (result.observed_peak_cell ? escape(cellName(result.observed_peak_cell)) + ' = ' + escape(result.observed_peak) : 'none') +
         ' · outside ' + escape(result.observed_outside) + '<br>MAE ' + number(result.density_mae, 4) +
         ' · alerts ≤2 s ' + escape(result.alerts_within_2s) + ' / ' + escape(result.crossings_total) + '</small>'
         : '<span class="not-run">Not run yet</span>';
       return '<tr><td>' + escape(row.case_id) + '</td><td>' + escape(row.planned_condition) + '</td><td>' +
-        [row.clean_occupancy_A, row.clean_occupancy_B, row.clean_occupancy_C].map(escape).join(' / ') + '</td><td>' +
+        escape(cellName(row.clean_fullest_cell)) + ' = ' + escape(row.clean_fullest_count) + '</td><td>' +
         escape(row.clean_outside) + '</td><td><span class="reference-class">' + escape(row.planned_reference_class) +
         '</span></td><td>' + observed + '</td></tr>';
     }).join('');
@@ -432,7 +480,7 @@
       $('metric-accuracy').textContent = 'Not run yet · n = 0 cases';
       $('metric-recall-detail').textContent = 'Not run yet · TP + FN = 0';
       $('metric-false-alert-detail').textContent = 'Not run yet · FP + TN = 0';
-      $('metric-density-detail').textContent = 'Not run yet · participants/m²';
+      $('metric-density-detail').textContent = 'Not run yet · people per 1 m² cell';
       $('metric-alert-detail').textContent = 'Not run yet · 0 crossing events';
       $('metric-confusion-value').innerHTML = 'TP — &nbsp; FP —<br>TN — &nbsp; FN —';
       $('metric-confusion-detail').textContent = 'Not run yet · no observed labels';
@@ -450,7 +498,7 @@
     $('metric-false-alert-value').textContent = percentage(metrics.false_alert_rate);
     $('metric-false-alert-detail').textContent = 'FP ' + metrics.FP + ' / (FP + TN = ' + (metrics.FP + metrics.TN) + ')';
     $('metric-density-value').textContent = Number.isFinite(metrics.density_mae) ? number(metrics.density_mae, 4) : 'N/A';
-    $('metric-density-detail').textContent = metrics.density_pairs + ' zone-frame pairs · participants/m²';
+    $('metric-density-detail').textContent = metrics.density_pairs + ' cell-frame pairs · people per 1 m² cell';
     $('metric-alert-value').textContent = percentage(metrics.alert_success_rate);
     $('metric-alert-detail').textContent = metrics.alerts_within_2s + ' / ' + metrics.crossings_total + ' crossings ≤2 s · ' + metrics.alerts_late + ' late · ' + metrics.alerts_missing + ' missing';
     $('metric-confusion-value').innerHTML = 'TP ' + escape(metrics.TP) + ' &nbsp; FP ' + escape(metrics.FP) + '<br>TN ' + escape(metrics.TN) + ' &nbsp; FN ' + escape(metrics.FN);
@@ -542,7 +590,8 @@
         throw new Error('The backend restarted before this response arrived. Check the received state and retry.');
       }
       acceptSnapshot(next, false);
-      controlMessage = action === 'configure' ? 'Threshold applied. Backend time and events reset.'
+      controlMessage = action === 'cell_size' ? 'Grid changed to ' + fmtM(extra.cell_size) + ' m cells: a cell now alerts at ' + state.cell_need + ' people (' + state.threshold + ' persons/m²). Events reset.'
+        : action === 'configure' ? 'Threshold applied. Backend time and events reset.'
         : action === 'scenario' ? 'Scenario applied. Backend time and events reset.'
         : action === 'reset' ? 'Backend time and events reset.'
         : action === 'pause' ? 'Backend paused.' : 'Backend playback started.';
@@ -614,19 +663,26 @@
   $('evaluation-start').addEventListener('click', startEvaluation);
   $('evaluation-cancel').addEventListener('click', cancelEvaluation);
   $('scenario-select').addEventListener('change', event => control('scenario', { scenario: event.target.value }));
+  $('lab-cell-size').addEventListener('change', event => {
+    const m = Number(event.target.value);
+    if (!Number.isFinite(m) || m < 0.25 || m > 6) {
+      controlMessage = 'Cell size must be 0.25–6 m.'; controlError = true; event.target.value = String(cellM()); renderConnection(); return;
+    }
+    control('cell_size', { cell_size: m });
+  });
   $('threshold-form').addEventListener('submit', async event => {
     event.preventDefault();
     const input = $('threshold-input');
     const feedback = $('threshold-feedback');
     const value = Number(input.value);
-    if (input.value.trim() === '' || !Number.isFinite(value) || value < 0.01 || value > 0.50 || !input.validity.valid) {
-      feedback.textContent = 'Enter 0.01–0.50, in steps of 0.01 participants/m².';
+    if (input.value.trim() === '' || !Number.isInteger(value) || value < 2 || value > 20 || !input.validity.valid) {
+      feedback.textContent = 'Enter a whole number of persons/m² from 2 to 20.';
       feedback.classList.add('is-error'); input.setAttribute('aria-invalid', 'true'); return;
     }
     const applied = await control('configure', { threshold: value });
-    feedback.textContent = applied ? 'Applied ' + number(value) + ' participants/m². Backend time and events reset.' : controlMessage || 'A fresh backend connection is required.';
+    feedback.textContent = applied ? 'Applied ' + value + ' persons/m² (' + state.cell_need + ' people per ' + cellArea() + ' cell). Backend time and events reset.' : controlMessage || 'A fresh backend connection is required.';
     feedback.classList.toggle('is-error', !applied);
-    if (applied) { input.removeAttribute('aria-invalid'); input.value = number(value); }
+    if (applied) { input.removeAttribute('aria-invalid'); input.value = String(value); }
   });
   window.addEventListener('hashchange', () => {
     showPage();
