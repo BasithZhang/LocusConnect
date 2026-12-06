@@ -1,16 +1,96 @@
-# LocusConnect Crowd Monitor — Phase 3
+# LocusConnect Crowd Monitor
 
-> **Update (cell grid rule):** zones A / B / C and the 0.01–0.50 density threshold described below were replaced by square grid cells (default 1 m, alert at >= 5 people per cell). See [CELL_GRID_RULE.md](docs/CELL_GRID_RULE.md). The rest of this document is kept as the original specification.
+LocusConnect is a fog-computing crowd monitor by Group 9 (NYCU, Fall 2026). Simulated UWB tag positions go to a local
+Python fog node, which counts people per grid cell (or per named zone), raises crowding alerts and streams the result
+to a browser dashboard. Everything runs on one machine with simulated data: no UWB hardware, accounts, cloud services
+or database are needed.
 
-> **Update (crowd analytics):** Crowd Insights, Live Operations, the Crowd Companion attendee app and the Exhibitor Portal run on the simulated venue runs. See [CROWD_ANALYTICS.md](docs/CROWD_ANALYTICS.md).
+The pipeline is **simulator / JuPedSim replay (+ UWB measurement model) → fog node (FastAPI, `backend/`) → dashboard
+(`dist/`, plain HTML/JS, no build step)**.
 
-Prototipe lokal Group 9: **simulator Python → fog processor Python → dashboard**. Phase 2 menyediakan lima tag, tiga zona, tiga preset demonstrasi, dan kontrol realtime. Phase 3 menambahkan **20 fixture eksperimen yang dapat diulang**, runner melalui fog yang sama, hasil terukur, serta acknowledgement browser untuk respons alert. Tiga halaman, geometri SVG, dan Scientific Light + Navy tetap dipertahankan.
+## Dashboard pages
 
-Ini studi simulasi lima tag dengan threshold eksperimental, bukan validasi radio UWB atau sertifikasi keselamatan kerumunan. Tidak membutuhkan hardware, akun, database, maupun kredensial. Hasil hanya tampil sesudah run sungguhan selesai; target boleh tidak tercapai dan tidak di-hardcode sebagai keberhasilan.
+| Section | Page | What it does |
+| --- | --- | --- |
+| Research workspace | **Live Monitor** (`#live`) | 12 × 6 m lab, open room or corridor + intersection. Scripted exact paths or JuPedSim + UWB replays (dispersed / convergence / narrow passage), 1–99 people, typed cell size, UWB anchors, true-position overlay, density-over-time chart, threshold events. |
+| | **Experiments & Results** (`#experiments`) | The controlled 20-case evaluation (below), per-scenario results, and the noise and cell-size study. |
+| | **Configuration** (`#configuration`) | Density threshold (persons/m², default 5) and run settings. |
+| Event planning | **Venue Simulation** (`#venue`) | Planned events (NYCU campus festival, Hsinchu City God Temple alleys and others) with thousands of simulated people and UWB anchors. Location / behaviour / crowd-size menus, Plan tab (layout, anchors, expected coverage), Live run tab (replay 1×/5×/10×, loop or continuous mode), offline map designs, organizer zones, missed-crowding check against ground truth. |
+| | **Crowd Insights** (`#insights`) | Booth footfall, engagement and visit length, spot tiers, visitor journeys, show effect, gate flow, post-event zone report. |
+| During the event | **Live Operations** (`#operations`) | Control-room view: risk per zone (density, crowd pressure, modelled heat and sound), sensors, 2–5 min forecast, attendee reports. |
+| | **Crowd Companion** (`#companion`) | Attendee phone app: you-are-here map, calm and shortest routes, nearby booths and waits, alerts, meeting point, help and reports. |
+| | Exhibitor Portal (`#portal?run=…&booth=…`) | One booth's numbers against the venue median. |
 
-## Instalasi dan server
+## Crowding rule
 
-Diuji pada Linux dengan Python 3.12. Prasyarat Python 3.12+ dan `venv`; registry PyPI diperlukan saat instalasi pertama. Dependensi langsung/transitif dikunci dalam `requirements.txt` dan `requirements-dev.txt`.
+The fog node divides the area into square cells (default 1 m) and counts the people in each. A cell alerts when its
+density reaches the threshold (default **5 persons/m²**, so 5 people in a 1 m cell, 20 in a 2 m cell); cells cut short
+by a wall use their real area. Only positions the fog node has actually received are counted, and a tag without a
+recent reading is never guessed. One EXCEEDED / CLEARED event is raised per state change. The Venue page can also
+alert per named organizer zone. Details: [docs/CELL_GRID_RULE.md](docs/CELL_GRID_RULE.md).
+
+## Running it
+
+**Windows:** double-click `start_windows.bat`. The first run creates `.venv` and installs `requirements.txt`; it then
+opens http://127.0.0.1:8000.
+
+**Linux / macOS:**
+
+```sh
+./scripts/install.sh
+./scripts/start.sh
+```
+
+The server binds to 127.0.0.1:8000 with a single worker (`LOCUSCONNECT_PORT` selects another port). Opening
+`dist/index.html` as a file does not run the backend.
+
+## Simulation data (not in git)
+
+The Live Monitor's scripted runs and the 20-case evaluation work from a fresh clone. The JuPedSim replays and the
+venue pages read generated data in `data/jupedsim/` and `data/venues/<run>/` (about 780 MB), which is not committed.
+Generate it with the companion **venue-sim** project (expected at `../Simulation/venue-sim`, or set
+`LOCUSCONNECT_VENUE_SIM`): run `export_to_dashboard.bat` there, then restart the dashboard. The insight, live-operation
+and study files are produced by `scripts/venue_insights.py`, `scripts/venue_live.py`, `scripts/noise_study.py` and
+`scripts/app_tips_study.py` (see the docs below).
+
+## Tests
+
+```sh
+.venv/bin/python -m pytest -q          # Windows: .venv\Scripts\python.exe -m pytest -q
+```
+
+366 tests pass, with or without the `data/` folder. Browser checks are in `checks/` (Playwright + Chromium).
+
+## Documentation
+
+- [docs/VENUE_SIM_REPLAY.md](docs/VENUE_SIM_REPLAY.md): Venue Simulation page, JuPedSim replays, corridor room, per-scenario results
+- [docs/CELL_GRID_RULE.md](docs/CELL_GRID_RULE.md): the grid-cell crowding rule and its API
+- [docs/CROWD_ANALYTICS.md](docs/CROWD_ANALYTICS.md): Insights, Live Operations, Companion, Exhibitor Portal, and their assumptions
+- [docs/POSITIONS_API.md](docs/POSITIONS_API.md): getting readings, fixes and ground-truth positions for calculations
+- [docs/API_CONTRACT.md](docs/API_CONTRACT.md), [docs/PHASE3_CONTRACT.md](docs/PHASE3_CONTRACT.md): the original lab API and Phase 3 contract
+
+## Scope
+
+This is a simulation study with experimental thresholds. It is not a validation of UWB radio accuracy or a crowd-safety
+certification. Environmental values (heat, sound, air) are modelled, not measured. Not included: UWB hardware, public
+deployment, authentication, cloud database, or tracking of real participants.
+
+---
+
+# Phase 3 controlled study (original specification)
+
+> The sections below are the original Phase 2/3 specification of the lab prototype. They describe the earlier rule of
+> three zones A / B / C with a 0.01–0.50 threshold; the evaluation has since been regenerated for the grid-cell rule
+> (1 m cells, threshold 5, `scripts/make_fixtures.py`), and the zone-rule run is kept as
+> `evaluation/latest_zone_rule_v1.json`. See [docs/CELL_GRID_RULE.md](docs/CELL_GRID_RULE.md).
+
+Local prototype by Group 9: **Python simulator → Python fog processor → dashboard**. Phase 2 provides five tags, three zones, three demonstration presets and real-time controls. Phase 3 adds **20 repeatable experiment fixtures**, a runner that goes through the same fog processor, measured results, and browser acknowledgements for alert response. The three pages, the SVG geometry and the Scientific Light + Navy style are kept.
+
+This is a five-tag simulation study with an experimental threshold, not a validation of UWB radio or a crowd-safety certification. It needs no hardware, accounts, database or credentials. Results appear only after a real run has finished; targets may be missed and are never hard-coded as successes.
+
+### Installation and server
+
+Tested on Linux with Python 3.12. Requires Python 3.12+ and `venv`; the PyPI registry is needed for the first installation. Direct and transitive dependencies are pinned in `requirements.txt` and `requirements-dev.txt`.
 
 ```sh
 cd /workspace/LocusConnect
@@ -18,58 +98,58 @@ cd /workspace/LocusConnect
 ./scripts/start.sh
 ```
 
-Gunakan browser lokal pada port **8000**. Server bind ke **127.0.0.1**, satu worker; semua browser berbagi satu sesi. `LOCUSCONNECT_PORT=8001 ./scripts/start.sh` memilih port lain. Jangan gunakan banyak worker karena masing-masing memiliki state/runner berbeda. Tidak ada npm build, CDN, font eksternal, database, atau proses frontend terpisah. Membuka HTML sebagai berkas atau memakai static server saja tidak menjalankan backend.
+Open a local browser on port **8000**. The server binds to **127.0.0.1** with a single worker; all browsers share one session. `LOCUSCONNECT_PORT=8001 ./scripts/start.sh` picks another port. Do not use multiple workers, since each would have its own state and runner. There is no npm build, CDN, external font, database or separate frontend process. Opening the HTML as a file or serving it with a static server does not run the backend.
 
-Cek kesiapan: `curl --fail http://127.0.0.1:8000/api/health`, lalu `/api/state`. UI harus menerima WebSocket dan menampilkan Connected sebelum kontrol digunakan. Restart memulai demo Dispersed, waktu0, threshold0.10, belum berjalan; hasil eksperimen yang sudah selesai tetap dimuat dari disk.
+Readiness check: `curl --fail http://127.0.0.1:8000/api/health`, then `/api/state`. The UI must accept the WebSocket and show Connected before the controls are used. A restart starts the Dispersed demo at time 0, threshold 0.10, not running; completed experiment results are still loaded from disk.
 
-Untuk runtime saja di mesin lain: `python3 -m venv .venv`, lalu `.venv/bin/python -m pip install -r requirements.txt`. Chromium dan Playwright hanya diperlukan untuk menjalankan evaluasi browser/QA otomatis. Lingkungan cloud ini menyediakan Chromium; di Linux lain pasang Chromium melalui package manager OS. `scripts/install.sh` memasang dependensi pengembangan termasuk Playwright.
+For the runtime only on another machine: `python3 -m venv .venv`, then `.venv/bin/python -m pip install -r requirements.txt`. Chromium and Playwright are only needed to run the automated browser evaluation and QA. This cloud environment provides Chromium; on other Linux systems install Chromium through the OS package manager. `scripts/install.sh` installs the development dependencies, including Playwright.
 
-## Demonstrasi Phase 2
+### Phase 2 demonstration
 
-1. Dispersed → Start → Pause sekitar24s: A/B/C **2/2/1**.
-2. Convergence sekitar24s: **3/2/0**; A=0.125, ditampilkan **0.13 participants/m²**, threshold terlampaui.
-3. Narrow Passage sekitar24s: **1/1/3**; C=**0.25 participants/m²**.
-4. Start/Pause/Resume/Reset mengontrol sumber Python. Pergantian skenario/threshold mereset waktu dan riwayat; threshold bertahan ketika Reset/ubah skenario. Klik marker atau Tab+Enter/Space untuk inspeksi posisi.
+1. Dispersed → Start → Pause at about 24 s: A/B/C **2/2/1**.
+2. Convergence at about 24 s: **3/2/0**; A = 0.125, shown as **0.13 participants/m²**, threshold exceeded.
+3. Narrow Passage at about 24 s: **1/1/3**; C = **0.25 participants/m²**.
+4. Start/Pause/Resume/Reset control the Python source. Changing the scenario or threshold resets the time and history; the threshold persists across Reset and scenario changes. Click a marker, or use Tab + Enter/Space, to inspect a position.
 
-Preset bersih, seed9, 2Hz, siklus48s. Pause membekukan frame sumber; heartbeat tetap berjalan. Stale berarti >2s tanpa frame saat running atau tanpa heartbeat. Disconnected berbeda dari Paused; nilai lama diberi label historis. Demo tidak pernah mengisi hasil penelitian.
+Clean presets, seed 9, 2 Hz, 48 s cycle. Pause freezes the source frames; the heartbeat keeps running. Stale means more than 2 s without a frame while running, or without a heartbeat. Disconnected is different from Paused; old values are labelled as historical. The demo never fills in research results.
 
-## Menjalankan studi 20 kasus
+### Running the 20-case study
 
-Pada **Experiments & Results**, klik **Run controlled evaluation**. Browser terdaftar ini menjadi pengamat yang diukur. UI beralih ke Live dan memosisikan panel Threshold events di viewport. Pertahankan tab dan panel tersebut terlihat selama sekitar **135detik**; berpindah halaman, scroll menjauh, background tab, atau putus koneksi dapat menyebabkan alert tidak diakui dan dihitung gagal. Kontrol demo dikunci selama studi. Cancel menyimpan bukti parsial sebagai cancelled, bukan studi selesai.
+On **Experiments & Results**, click **Run controlled evaluation**. This registered browser becomes the measured observer. The UI switches to Live and positions the Threshold events panel in the viewport. Keep the tab and that panel visible for about **135 seconds**; switching pages, scrolling away, a background tab or a lost connection can leave alerts unacknowledged, and they count as failures. The demo controls are locked during the study. Cancel saves the partial evidence as cancelled, not as a completed study.
 
-Runner browser otomatis memakai UI/protokol yang sama pada server yang sedang berjalan:
+The automated browser runner uses the same UI and protocol against the running server:
 
 ```sh
 .venv/bin/python scripts/run-evaluation.py --base-url http://127.0.0.1:8000
 ```
 
-Tambahkan `--headed` di mesin dengan display untuk melihat browser. Script tidak menyusun ACK palsu atau mempercepat jam sumber; source berjalan 2Hz. Ia menyimpan laporan/screenshot browser ke `verification/phase3/`. Script memeriksa struktur dan konsistensi hasil, **tidak memaksakan target tercapai**.
+Add `--headed` on a machine with a display to watch the browser. The script does not fabricate ACKs or speed up the source clock; the source runs at 2 Hz. It saves browser reports and screenshots to `verification/phase3/`. The script checks the structure and consistency of the results and **does not force the targets to pass**.
 
-Fixture ada di `evaluation/fixtures.json`: N01–N10 dan C01–C10, 9frame perkasus selama4detik, total180frame. Setiap frame memuat lima koordinat ground truth, okupansi referensi/outside, dan waktu nominal. Titik observasi klasifikasi adalah frame8. Sepuluh crossing bersih memiliki frame/window eksplisit. CSV awal tetap rencana referensi; hasil eksekusi disimpan terpisah, sehingga playback tidak mengubah CSV.
+The fixtures are in `evaluation/fixtures.json`: N01–N10 and C01–C10, 9 frames per case over 4 seconds, 180 frames in total. Each frame contains five ground-truth coordinates, the reference occupancy/outside counts and a nominal time. The classification observation point is frame 8. The ten clean crossings have explicit frames and windows. The original CSV remains the reference plan; executed results are stored separately, so playback does not change the CSV.
 
-- Noise hanya N09/C09: Gaussian independen x/y pertag/frame, sigma0.05m, seed109/909. Tidak di-clip agar outside tetap terlaporkan.
-- Delay hanya N10/C10: uniform0.10–0.35s, seed110/910, lebih kecil dari interval0.5s sehingga tidak terjadi reorder. Waktu UTC sumber dan penerimaan dicatat nyata.
-- Parameter dibekukan sebelum run, tidak dicari/diubah agar target lulus. Semua kasus lain noise/delay none. Ground truth dan observed terpisah; fog hanya menerima observed.
+- Noise only in N09/C09: independent Gaussian on x/y per tag and frame, sigma 0.05 m, seeds 109/909. Not clipped, so outside positions are still reported.
+- Delay only in N10/C10: uniform 0.10–0.35 s, seeds 110/910, smaller than the 0.5 s interval so no reordering occurs. Real source and receive UTC times are recorded.
+- Parameters are frozen before the run and are not searched or tuned to make the targets pass. All other cases have no noise or delay. Ground truth and observed data are kept separate; the fog only receives observed data.
 
-Hasil immutable perrun ada di `evaluation/runs/<UUID>/`: fixture salinan, manifest provenance/hash, `frames.jsonl` (sumber, observed, fog, publikasi, ACK), cases, crossings, metrics, dan ringkasan run. `evaluation/latest.json` hanya menunjuk run lengkap20kasus. Run terputus dibuktikan sebagai failed/incomplete saat startup berikutnya. `LOCUSCONNECT_EVALUATION_DIR` memilih direktori hasil lain untuk pengujian kosong/terisolasi; fixture sumber tetap dari repositori.
+Immutable per-run results are in `evaluation/runs/<UUID>/`: a copy of the fixtures, a provenance/hash manifest, `frames.jsonl` (source, observed, fog, publication, ACK), cases, crossings, metrics and a run summary. `evaluation/latest.json` only points to a complete 20-case run. An interrupted run is recorded as failed/incomplete at the next startup. `LOCUSCONNECT_EVALUATION_DIR` selects another results directory for empty or isolated testing; the source fixtures still come from the repository.
 
-Halaman Experiments memuat hasil terakhir yang **benar-benar selesai**, termasuk runID, hash, denominator dan tautan artefak. Jika belum ada run lengkap, tampil Not run yet. Run baru yang sedang berjalan/dibatalkan tidak menggantikan hasil lengkap sebelumnya. Seluruh trace hanya data sintetis anonim; tidak ada penyimpanan trajektori peserta fisik.
+The Experiments page loads the last **actually completed** result, including the run ID, hash, denominators and artifact links. If there is no complete run yet, it shows Not run yet. A new run that is in progress or cancelled does not replace an earlier complete result. All traces are anonymous synthetic data only; no trajectories of physical participants are stored.
 
-## Metrik dan waktu alert
+### Metrics and alert timing
 
-Klasifikasi kasus: positive jika salah satu zona melampaui threshold pada frame observasi. Accuracy=(TP+TN)/20, recall=TP/(TP+FN), false-alert rate=FP/(FP+TN). Density MAE adalah rata-rata error absolut pada semua540 pasangan zona-frame; laporan menyebut denominator. Mismatch noise-free dibandingkan referensi eksplisit; noise/delay tidak digabung menjadi klaim akurasi radio.
+Case classification: positive if any zone exceeds the threshold at the observation frame. Accuracy = (TP + TN) / 20, recall = TP / (TP + FN), false-alert rate = FP / (FP + TN). Density MAE is the mean absolute error over all 540 zone-frame pairs; the report states the denominator. Noise-free mismatches are compared against an explicit reference; noise and delay are not combined into a claim about radio accuracy.
 
-Denominator respons alert adalah **semua10 crossing ground truth**, terpisah dari20kasus. Untuk tiap crossing, cocokkan satu event EXCEEDED observed di window yang dinyatakan, lalu ACK dari viewer terpilih untuk onset yang masih aktif. Alert terlalu awal/preexisting tidak diberi kredit sebagai onset baru. Onset hilang/ACK hilang tetap gagal; ACK >2s adalah late dan tetap gagal. Ringkasan latensi mencantumkan jumlah sampel yang diakui, sementara pass-rate tetap memakai seluruh crossing.
+The alert-response denominator is **all 10 ground-truth crossings**, separate from the 20 cases. For each crossing, one observed EXCEEDED event is matched within the stated window, followed by an ACK from the selected viewer for an onset that is still active. Early or pre-existing alerts get no credit as a new onset. A missing onset or missing ACK is a failure; an ACK after more than 2 s is late and is also a failure. The latency summary lists the number of acknowledged samples, while the pass rate still uses all crossings.
 
-Waktu mulai = penerimaan update crossing di backend; waktu akhir = penerimaan ACK di backend, keduanya memakai jam monotonic server yang sama. Browser mengirim ACK sesudah DOM alert diperbarui dan dua `requestAnimationFrame`, hanya ketika Live, dokumen dan panel alert terlihat di viewport, state masih sama dan koneksi fresh. Token terikat snapshot yang benar-benar dikirim ke socket terpilih; duplicate/forged/stale/other-viewer ACK ditolak atau idempotent. **Ini proxy render terlihat, bukan pengukuran pasti physical paint atau persepsi manusia.** Target HW3: accuracy≥90%, ≥90% crossing terakui dalam≤2s; hasil aktual dilaporkan meskipun lebih rendah.
+Start time = when the backend receives the crossing update; end time = when the backend receives the ACK, both on the same monotonic server clock. The browser sends the ACK after the alert DOM has been updated and two `requestAnimationFrame` calls, and only when Live, the document and the alert panel are visible in the viewport, the state is unchanged and the connection is fresh. The token is bound to the snapshot actually sent to the selected socket; duplicate, forged, stale or other-viewer ACKs are rejected or idempotent. **This is a proxy for a visible render, not an exact measurement of physical paint or human perception.** HW3 targets: accuracy ≥ 90%, ≥ 90% of crossings acknowledged within ≤ 2 s; actual results are reported even when lower.
 
-## Geometri dan kontrol
+### Geometry and controls
 
-Ruang `[0,12)×[0,6)`m, origin kiri atas, y ke bawah. A `[0,4)`=24m²; B `[4,10)`=36m²; C `[10,12)`=12m². x4→B, x10→C, x12 atau y6→outside. Tepat tag_01…tag_05; koordinat invalid/missing dilaporkan invalid tanpa fallback rekaan. Python menghitung okupansi/density/status **strict `density > threshold` tanpa pembulatan**; browser menampilkan dua desimal. Threshold demo0.01–0.50 langkah0.01; fixture studi selalu0.10.
+Space `[0,12)×[0,6)` m, origin at the top left, y pointing down. A `[0,4)` = 24 m²; B `[4,10)` = 36 m²; C `[10,12)` = 12 m². x = 4 → B, x = 10 → C, x = 12 or y = 6 → outside. Exactly tag_01 … tag_05; invalid or missing coordinates are reported as invalid with no made-up fallback. Python computes occupancy, density and status with **strict `density > threshold` and no rounding**; the browser shows two decimals. Demo threshold 0.01–0.50 in steps of 0.01; the study fixtures always use 0.10.
 
-Satu event EXCEEDED/CLEARED pertransisi, maksimum100 dalam demo, delapan terbaru tampil. Reset/reconfiguration menjadikan frame awal baseline tanpa event gerakan. `instance_id` membedakan restart, `session_id` membedakan reset, revision mengurutkan state. `event_time`, `received_at`, `processed_at`, `emitted_at` adalah timestamp UTC; freshness browser memakai umur kedatangan monotonic sendiri.
+One EXCEEDED/CLEARED event per transition, at most 100 in the demo, with the latest eight shown. Reset or reconfiguration makes the first frame the baseline, with no movement events. `instance_id` distinguishes restarts, `session_id` distinguishes resets, and the revision orders states. `event_time`, `received_at`, `processed_at` and `emitted_at` are UTC timestamps; browser freshness uses its own monotonic arrival age.
 
-## Validasi dan bukti
+### Validation and evidence
 
 ```sh
 .venv/bin/python -m pytest -q
@@ -77,17 +157,17 @@ Satu event EXCEEDED/CLEARED pertransisi, maksimum100 dalam demo, delapan terbaru
 node --check dist/app.js
 ```
 
-Regresi browser Phase2 memeriksa keadaan belum dievaluasi. Gunakan server dengan `LOCUSCONNECT_EVALUATION_DIR` menunjuk direktori kosong di luar hasil penelitian (jangan menghapus hasil yang sudah ada), kemudian:
+The Phase 2 browser regression checks the not-yet-evaluated state. Run a server with `LOCUSCONNECT_EVALUATION_DIR` pointing to an empty directory outside the research results (do not delete existing results), then:
 
 ```sh
 .venv/bin/python checks/verify-browser.py --base-url http://127.0.0.1:8000
 .venv/bin/python checks/verify-restart.py
 ```
 
-Run tercatat `4f383311-bd33-48cf-a7cd-5b2ddcb3b358`: accuracy20/20, alert10/10 dalam2s, density MAE0.0023662551440329217 pada540 pasangan zona-frame. Ini hasil pada20fixture/seed yang dinyatakan, bukan generalisasi kinerja. Verifikasi ulang artefak: `.venv/bin/python checks/verify-study.py evaluation/runs/4f383311-bd33-48cf-a7cd-5b2ddcb3b358`.
+Recorded run `4f383311-bd33-48cf-a7cd-5b2ddcb3b358`: accuracy 20/20, alerts 10/10 within 2 s, density MAE 0.0023662551440329217 over 540 zone-frame pairs. This is a result on the 20 stated fixtures and seeds, not a general performance claim. To re-verify the artifacts: `.venv/bin/python checks/verify-study.py evaluation/runs/4f383311-bd33-48cf-a7cd-5b2ddcb3b358`.
 
-Source/hasil Phase3: [verification/PHASE3_QA.md](verification/PHASE3_QA.md). Kontrak: [docs/PHASE3_CONTRACT.md](docs/PHASE3_CONTRACT.md). Audit Phase2: [requirements/PHASE2_INDEPENDENT_AUDIT.md](requirements/PHASE2_INDEPENDENT_AUDIT.md). Bukti lama tetap di `verification/PHASE2_QA.md`, `reference/phase1/`; metadata historis bukan hasil evaluasi baru. Tidak ada persetujuan dosen/tim atau keberhasilan final yang diasumsikan.
+Phase 3 source and results: [verification/PHASE3_QA.md](verification/PHASE3_QA.md). Contract: [docs/PHASE3_CONTRACT.md](docs/PHASE3_CONTRACT.md). Phase 2 audit: [requirements/PHASE2_INDEPENDENT_AUDIT.md](requirements/PHASE2_INDEPENDENT_AUDIT.md). Older evidence remains in `verification/PHASE2_QA.md` and `reference/phase1/`; historical metadata is not a new evaluation result. No instructor or team approval, or final success, is assumed.
 
-Source GitHub dan snapshot cloud terpisah. Setiap tugas cloud sudah terisolasi; gunakan checkout yang tersedia tanpa Git worktree kecuali diminta. Dependensi/filesystem dapat disnapshot, proses server harus dijalankan lagi. Publikasi/restorasi lingkungan cloud belum dibuktikan oleh push source; lihat `verification/ENVIRONMENT_SETUP.md`.
+The GitHub source and the cloud snapshot are separate. Each cloud task is already isolated; use the available checkout without a Git worktree unless asked. Dependencies and the filesystem can be snapshotted, but the server process must be started again. Publishing or restoring the cloud environment is not proven by pushing the source; see `verification/ENVIRONMENT_SETUP.md`.
 
-Belum termasuk DBSCAN, hardware UWB, radio accuracy, deployment publik, auth, cloud DB, surveilans peserta fisik, atau sertifikasi keselamatan. Tidak diperlukan untuk studi simulasi inti ini.
+Not yet included: DBSCAN, UWB hardware, radio accuracy, public deployment, auth, a cloud database, surveillance of physical participants, or safety certification. None of these are needed for this core simulation study.
