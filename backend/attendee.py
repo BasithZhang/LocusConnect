@@ -28,6 +28,7 @@ CLOCK_TOLERANCE_S = 5.0  # sender time further than this from arrival -> use arr
 TAG_SHOW_S = 10.0      # a tag with no fix is still listed (x/y None) this long
 TAG_FORGET_S = 60.0    # then forgotten (unless presence still holds it at a booth)
 SOURCE_SHOW_S = 30.0   # source_status lists sources heard from within this window
+MAX_SOURCES = 32       # distinct (source, kind) pairs remembered for that list; the oldest is dropped
 TRAIL_KEEP_S = 30 * 60.0
 DWELL_DT_MAX = 1.0     # longest time one tick may add to a dwell cell
 FOLLOW_GRID_EVERY_S = 1.0
@@ -188,7 +189,7 @@ class DemoHub:
     # ---------------------------------------------------------- input
 
     def ingest(self, msg: IngestMessage, arrival: float) -> None:
-        self._seen[(msg.source, msg.kind)] = arrival
+        self._note_source(msg, arrival)
         if not self._used(msg.kind):
             return
         st = self._st
@@ -273,6 +274,14 @@ class DemoHub:
                 del st.latest[tag]
         st.pending += events
         return events
+
+    def _note_source(self, msg: IngestMessage, arrival: float) -> None:
+        seen = self._seen
+        seen[(msg.source, msg.kind)] = arrival
+        for key in [k for k, t in seen.items() if arrival - t > SOURCE_SHOW_S]:
+            del seen[key]
+        while len(seen) > MAX_SOURCES:
+            del seen[min(seen, key=seen.get)]
 
     def source_status(self, now: float) -> list[dict]:
         return [{"source": s, "kind": k, "last_age": round(max(0.0, now - t), 3), "used": self._used(k)}

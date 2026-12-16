@@ -197,7 +197,11 @@ async def run_live(sim: LiveSim, url: str) -> None:
                         except (TypeError, ValueError):
                             continue
                         if isinstance(msg, dict) and "cmd" in msg:
-                            sim.command(msg)
+                            try:
+                                sim.command(msg)
+                            except Exception as error:  # noqa: BLE001 - one bad command must not end the crowd
+                                print(f"live-sim: command {msg.get('cmd')!r} failed: {error!r}", file=sys.stderr,
+                                      flush=True)
             except (OSError, asyncio.TimeoutError, websockets.exceptions.WebSocketException) as error:
                 print(f"live-sim: {type(error).__name__}: {error}; retrying", file=sys.stderr, flush=True)
             state["ws"] = None
@@ -208,7 +212,11 @@ async def run_live(sim: LiveSim, url: str) -> None:
     try:
         while True:
             next_t += SEND_DT
-            messages = sim.advance(time.time())
+            try:
+                messages = sim.advance(time.time())
+            except Exception as error:  # noqa: BLE001 - log and keep the crowd going
+                print(f"live-sim: advance failed: {error!r}", file=sys.stderr, flush=True)
+                messages = []
             ws = state["ws"]
             if ws is not None:
                 try:

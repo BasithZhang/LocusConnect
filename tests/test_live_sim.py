@@ -202,3 +202,27 @@ def _crowd_prefixed(prefix):
     pytest.importorskip("jupedsim")
     from backend.live_crowd import LiveCrowd
     return LiveCrowd(load_venue(), people=8, seed=3, tag_prefix=prefix)
+
+
+def test_run_live_survives_exceptions():
+    """E6: an exception from advance() or a command is logged; the loop keeps stepping."""
+    import asyncio
+
+    import scripts.live_sim as live_sim
+
+    class Boom:
+        calls = 0
+
+        def advance(self, now):
+            Boom.calls += 1
+            raise RuntimeError("jupedsim exploded")
+
+        def take_reviews(self):
+            return []
+
+    async def go():
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(live_sim.run_live(Boom(), "ws://127.0.0.1:9/ws/positions/ingest"), timeout=1.3)
+
+    asyncio.run(go())
+    assert Boom.calls >= 3

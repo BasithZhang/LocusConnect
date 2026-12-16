@@ -23,6 +23,10 @@ def _new_id() -> str:
     return uuid.uuid4().hex
 
 
+_REVIEW_KEYS = {"id", "tag", "kind", "booth_id", "stars", "text", "t"}
+_PHOTO_KEYS = {"id", "tag", "kind", "booth_id", "t"}
+
+
 class ModeStore:
     def __init__(self, dir: Path):
         self.dir = Path(dir)
@@ -64,8 +68,9 @@ class ModeStore:
             except (KeyError, TypeError, ValueError):
                 continue
             self._visits[(v.tag, v.booth_id, v.start)] = v
-        self._reviews = [r for r in self._read("reviews.jsonl") if "id" in r]
-        self._photos = [r for r in self._read("photos.jsonl") if "id" in r]
+        # a record missing a key the snapshot reads would make every frame raise: skip it like a torn line
+        self._reviews = [r for r in self._read("reviews.jsonl") if _REVIEW_KEYS <= r.keys()]
+        self._photos = [r for r in self._read("photos.jsonl") if _PHOTO_KEYS <= r.keys()]
         self._hidden = {str(r["id"]) for r in self._read("hidden.jsonl") if "id" in r}
 
     # ---------- visits ----------

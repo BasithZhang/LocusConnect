@@ -368,3 +368,27 @@ def test_people_and_reset_queue_commands(hub):
             hub.set_people(bad)
     hub.reset()
     assert hub.commands == [{"cmd": "people", "n": 40}, {"cmd": "reset"}]
+
+
+def test_store_skips_records_missing_keys(tmp_path):
+    """E4: a valid-JSON line without the keys the snapshot reads is skipped, like a torn line."""
+    d = tmp_path / "realtime"
+    s = ModeStore(d)
+    good = s.add_review("T1", "actual", "edgemind", 4, "nice", 100.0)
+    (d / "reviews.jsonl").open("a", encoding="utf-8").write('{"id": "x1", "tag": "T1"}\n{"id": "x2"}\n')
+    (d / "photos.jsonl").open("a", encoding="utf-8").write('{"id": "p1"}\n')
+    s2 = ModeStore(d)
+    assert [r["id"] for r in s2.reviews()] == [good["id"]]
+    assert s2.photos() == []
+
+
+def test_sources_are_pruned_and_capped(hub):
+    """E5: the source list forgets sources silent for 30 s and remembers at most 32."""
+    hub.ingest(msg("actual", [("T1", 1.0, 1.0, None)], source="old"), 1000.0)
+    hub.ingest(msg("actual", [("T1", 1.0, 1.0, None)], source="new"), 1100.0)
+    assert list(hub._seen) == [("new", "actual")]
+    for i in range(100):
+        hub.ingest(msg("actual", [("T1", 1.0, 1.0, None)], source=f"s{i}"), 1100.0 + i * 0.1)
+    assert len(hub._seen) == 32
+    assert ("s99", "actual") in hub._seen and ("s0", "actual") not in hub._seen
+    assert len(hub.source_status(1110.0)) == 32
