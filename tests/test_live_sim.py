@@ -138,8 +138,9 @@ def test_set_people_and_reset():
     assert 1 <= len(tags) <= 3
     crowd.set_people(1)
     for _ in range(600):
-        tags = [t for t, _, _ in crowd.step(0.2)]
-    assert len(tags) <= 1
+        crowd.step(0.2)
+    # someone leaving is replaced at the door (the count is of people who are not leaving)
+    assert len([a for a in crowd.agents() if a.phase != "leave"]) <= 1
 
 
 def test_dry_run_cli_outputs_messages():

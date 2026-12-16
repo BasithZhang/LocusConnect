@@ -32,6 +32,7 @@ WAYPOINT_REACHED = 0.4
 STUCK_S = 6.0            # no progress this long -> pick another point
 STAY_S = (20.0, 120.0)
 BOOTHS_PER_PERSON = (2, 5)
+ENTRY_DEPTHS = (CLEARANCE + 0.05, 0.8, 1.2, 1.6)  # arrival spots, metres inside the door wall
 BROWSE_PROB = 0.25       # chance of a short wander between two booths
 PEOPLE_MIN, PEOPLE_MAX = 1, 60
 DEFAULT_MODEL = "cfsm"
@@ -235,14 +236,28 @@ class LiveCrowd:
                     gap = cr.arrival_gap(self.rng)
                 self._next_arrival = self.time + gap
 
-    def _arrive(self) -> bool:
+    def _entry_spot(self) -> tuple[float, float] | None:
+        """First free, walkable spot just inside the door: across its width, a few depths in.
+
+        No random draws, so a blocked retry costs none and the run stays deterministic."""
         d0, d1 = self.venue.door
-        spot = (self.rng.uniform(d0 + CLEARANCE, d1 - CLEARANCE), CLEARANCE + 0.05)
+        xs = [d0 + CLEARANCE + (d1 - d0 - 2 * CLEARANCE) * k / 4 for k in range(5)]
+        for y in ENTRY_DEPTHS:
+            for x in xs:
+                spot = (x, y)
+                if (self.safe.contains(Point(spot))
+                        and not any(_in_area(b, x, y) for b in self._booths.values())
+                        and self._is_free(spot, ignore=None)):
+                    return spot
+        return None
+
+    def _arrive(self) -> bool:
+        spot = self._entry_spot()
+        if spot is None:
+            return False
         tag = f"{self.tag_prefix}{self._counter + 1:03d}"
         p = _Person(tag=tag, aid=None, walk=cr.walk_speed(self.rng), radius=cr.radius(self.rng),
                     patience=cr.patience(self.rng), plan=self._choose_booths(), offset=cr.jitter_offset(self.rng))
-        if not self._is_free(spot, ignore=None, radius=p.radius):
-            return False
         try:
             p.aid = self._add_agent(spot, p)
         except RuntimeError:
