@@ -39,11 +39,15 @@ another machine needs the server started on `0.0.0.0` (see `start_windows.bat`).
 - **Clock:** `t` (sender epoch seconds) only orders positions from one tag, so
   a delayed older one does not replace a newer one. If `|t - server time|` is
   over **5 s** it is ignored and the arrival time is used, so a kit with a wrong
-  clock still works. You can leave `t` out.
+  clock still works. A `t` in the future is clamped to the arrival time. You can
+  leave `t` out.
 - **Mode routing:** in Simulation mode only `simulated`/`truth` are used. In
   Real-time mode `actual` is used when the **Actual** toggle on the monitor is
-  on. Positions of an unused kind are still accepted (HTTP 200) but ignored; the
+  on, and `simulated`/`truth` when the **Simulated** toggle is on. Positions of an unused kind are still accepted (HTTP 200) but ignored; the
   monitor's source list shows them as "not used".
+- **Source list:** a source stays on the monitor's status list for **30 s**
+  after its last message, then drops off.
+- **Alignment** (below) applies to every kind from that source.
 - **Bad data:** one bad message is rejected as a whole and changes nothing.
 
 ## Replies and errors
@@ -56,8 +60,10 @@ another machine needs the server started on `0.0.0.0` (see `start_windows.bat`).
 
 On the WebSocket the server may also send **commands** (`{"cmd": "reset"}`,
 `{"cmd": "people", "n": 25}`, `{"cmd": "place", ...}`). They are for the
-simulator. A plain position sender should ignore every frame that has `cmd`
-(and may ignore `accepted` too).
+simulator. A plain position sender should ignore every frame that has `cmd`.
+It may also ignore `accepted` and `error` frames and never read the socket: the
+server keeps reading your frames anyway, and only holds the newest few replies
+for you (older ones are dropped, never commands).
 
 ## Alignment (kit coordinates to room coordinates)
 
@@ -91,8 +97,8 @@ points T1, T2, T3 and the reported ones R1, R2, R3.
    and is then wrong everywhere else.)
 2. `scale` = |T2 - T1| / |R2 - R1|.
 3. `rotation_deg` = `atan2` of (T2 - T1), minus `atan2` of (R2 - R1), in
-   degrees (using the negated R if you flipped).
-4. `dx, dy` = T1 minus the result of scaling R1 and rotating it by
+   degrees (using the negated R1 and R2 if `flip_y`).
+4. `dx, dy` = T1 minus the result of scaling R1 (the negated R1 if `flip_y`) and rotating it by
    `rotation_deg` (this matches the order in `apply`: scale, flip, rotate,
    translate).
 5. Check: put the full alignment on R3 (the third spot). It should land on T3
