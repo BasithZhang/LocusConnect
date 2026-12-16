@@ -1,12 +1,23 @@
 @echo off
 rem LocusConnect dashboard on Windows: http://127.0.0.1:8000  (first run creates .venv and installs packages)
 cd /d "%~dp0"
+
+rem Only this computer can open the dashboard by default. To let phones on the same Wi-Fi connect (the attendee
+rem demo's phone page), remove "rem" from the next line and open http://<this PC's Wi-Fi IP>:8000/ on the phone.
+rem set LOCUSCONNECT_HOST=0.0.0.0
+if not defined LOCUSCONNECT_HOST set LOCUSCONNECT_HOST=127.0.0.1
+if not defined LOCUSCONNECT_PORT set LOCUSCONNECT_PORT=8000
+
 if not exist .venv\Scripts\python.exe (
   python -m venv .venv || goto :fail
   .venv\Scripts\python.exe -m pip install -r requirements.txt || goto :fail
 )
-start "" http://127.0.0.1:8000/
-.venv\Scripts\python.exe -m uvicorn backend.app:app --host 127.0.0.1 --port 8000 --workers 1
+rem Optional: JuPedSim for the attendee demo's live crowd simulator. The dashboard works without it.
+.venv\Scripts\python.exe -c "import jupedsim" 2>nul || (
+  .venv\Scripts\python.exe -m pip install -r requirements-sim.txt || echo Note: requirements-sim.txt did not install, so the attendee demo has no simulated crowd. Everything else works.
+)
+start "" http://127.0.0.1:%LOCUSCONNECT_PORT%/
+.venv\Scripts\python.exe -m uvicorn backend.app:app --host %LOCUSCONNECT_HOST% --port %LOCUSCONNECT_PORT% --workers 1
 exit /b 0
 :fail
 echo Setup failed - see the messages above.

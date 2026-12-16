@@ -10,6 +10,9 @@ Messages hold at most 500 positions. The socket's {"accepted": n} / {"error": ..
 messages with a "cmd" key are obeyed: place {tag, x, y}, people {n}, reset. About 30 % of finished booth visits
 (stood >= 20 s) post a canned review to POST /api/demo/review; the hub decides (409 = it saw no visit; ignored).
 
+--exit-on-stdin-eof: exit as soon as stdin closes. The fog node (backend/sim_process.py) starts the simulator with a
+stdin pipe and this flag, so the simulator never outlives it; a run from a terminal leaves it off.
+
 --dry-run SECONDS: no network; simulate that many seconds as fast as possible and print the messages as JSON lines.
 """
 from __future__ import annotations
@@ -18,8 +21,10 @@ import argparse
 import asyncio
 import json
 import math
+import os
 import random
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -222,6 +227,24 @@ async def run_live(sim: LiveSim, url: str) -> None:
         reader.cancel()
 
 
+def exit_on_stdin_eof(stdin=None) -> threading.Thread:
+    """Watch stdin on a daemon thread and end the process when it reaches EOF (the parent closed it or died)."""
+    stream = stdin if stdin is not None else sys.stdin
+
+    def watch() -> None:
+        try:
+            while stream.buffer.read(4096) if hasattr(stream, "buffer") else stream.read(4096):
+                pass
+        except (OSError, ValueError):
+            pass
+        print("live-sim: stdin closed; exiting", file=sys.stderr, flush=True)
+        os._exit(0)
+
+    thread = threading.Thread(target=watch, name="live-sim-stdin-watch", daemon=True)
+    thread.start()
+    return thread
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--url", default="ws://127.0.0.1:8000/ws/positions/ingest")
@@ -229,7 +252,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--venue", default="classroom_9x7")
     ap.add_argument("--dry-run", type=float, default=None, metavar="SECONDS")
+    ap.add_argument("--exit-on-stdin-eof", action="store_true",
+                    help="exit when stdin closes (used when the fog node runs the simulator)")
     args = ap.parse_args(argv)
+    if args.exit_on_stdin_eof:
+        exit_on_stdin_eof()
     sim = LiveSim(load_venue(args.venue), people=args.people, seed=args.seed)
     if args.dry_run is not None:
         dry_run(sim, args.dry_run)

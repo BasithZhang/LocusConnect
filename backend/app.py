@@ -18,6 +18,7 @@ from .attendee import DemoHub, attendee_root
 from .attendee_api import FRAME_S as DEMO_FRAME_S, register as register_attendee
 from .demo_venue import load_venue
 from .evaluation import EvaluationConflict, EvaluationRunner, uuid_string
+from .sim_process import SimProcess, default_url as default_sim_url
 from .simulator import FRAME_INTERVAL, Session, validate_threshold
 from .venue import SPEEDS, TICK_S, VENUE_DIR, VenueRun, VenueSession, run_ids, size_job, start_size_job
 
@@ -208,6 +209,7 @@ def create_app(evaluation_dir=None, attendee_dir=None):
     evaluation = EvaluationRunner(session, lock, evaluation_dir)
 
     venue = VenueSession()
+    sim = SimProcess(default_sim_url())   # the attendee demo's live crowd simulator (started in lifespan)
     venue_lock = asyncio.Lock()
 
     async def producer():
@@ -247,9 +249,11 @@ def create_app(evaluation_dir=None, attendee_dir=None):
         task = asyncio.create_task(producer(), name="locusconnect-source")
         venue_task = asyncio.create_task(venue_producer(), name="locusconnect-venue")
         demo_task = asyncio.create_task(demo_producer(), name="locusconnect-attendee-demo")
+        sim.sync(application.state.attendee)   # the live simulator runs from startup in Simulation mode
         try:
             yield
         finally:
+            sim.stop()
             await evaluation.shutdown()
             for t in (task, venue_task, demo_task):
                 t.cancel()
@@ -700,7 +704,7 @@ def create_app(evaluation_dir=None, attendee_dir=None):
                 with suppress(asyncio.CancelledError, WebSocketDisconnect, RuntimeError, asyncio.TimeoutError):
                     await task
 
-    register_attendee(application, DemoHub(load_venue(), attendee_dir or attendee_root()))
+    register_attendee(application, DemoHub(load_venue(), attendee_dir or attendee_root()), sim)
 
     @application.middleware("http")
     async def no_stale_dashboard(request, call_next):

@@ -30,14 +30,15 @@ MAX_PHOTO_B64 = (MAX_PHOTO_BYTES + 2) // 3 * 4 + 64   # base64 of 2 MB, plus roo
 _NEEDS: dict[str, set[str]] = {
     "mode": {"mode"}, "sources": {"actual", "simulated"}, "follow": {"tag"}, "reset": set(),
     "auto_reset": {"on"}, "people": {"n"}, "place": {"tag", "x", "y", "dragging"}, "clear_trails": set(),
-    "hide": {"id"},
+    "hide": {"id"}, "sim_restart": set(),
 }
 
 
 class DemoControl(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    action: Literal["mode", "sources", "follow", "reset", "auto_reset", "people", "place", "clear_trails", "hide"]
+    action: Literal["mode", "sources", "follow", "reset", "auto_reset", "people", "place", "clear_trails", "hide",
+                    "sim_restart"]
     mode: Literal["simulation", "realtime"] | None = None
     actual: bool | None = None
     simulated: bool | None = None
@@ -96,8 +97,9 @@ def _put(queue: asyncio.Queue, item: Any) -> None:
 class DemoStream:
     """Fan-out for /ws/demo snapshots and simulator commands. All methods run on the event loop."""
 
-    def __init__(self, hub: DemoHub):
+    def __init__(self, hub: DemoHub, sim: Any = None):
         self.hub = hub
+        self.sim = sim                  # backend.sim_process.SimProcess, or None
         self.clock = time.time          # tests replace this with a fake clock
         self.viewers: set[asyncio.Queue] = set()   # /ws/demo clients
         self.senders: set[asyncio.Queue] = set()   # /ws/positions/ingest sockets (live simulator, kits)
@@ -105,6 +107,10 @@ class DemoStream:
     def frame(self) -> dict:
         now = self.clock()
         self.hub.tick(now)
+        if self.sim is not None:        # poll the child every frame: a crash shows as "stopped" with its exit code
+            self.hub.sim = self.sim.status()
+            if self.hub.sim["status"] == "running":
+                self.hub.sim["people"] = self.hub.people   # people changes reach a running child as commands
         snap = self.hub.snapshot(now)
         for q in self.viewers:
             _put(q, snap)
@@ -164,8 +170,9 @@ def venue_json(hub: DemoHub) -> dict:
 
 
 def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
-    """Add the attendee-demo routes. `sim` (the live simulator process) is wired in Task 8."""
-    stream = DemoStream(hub)
+    """Add the attendee-demo routes. `sim` is the live simulator process (backend.sim_process.SimProcess) or None;
+    after every control that can change whether it should run, `sim.sync(hub)` starts or stops it."""
+    stream = DemoStream(hub, sim)
     application.state.attendee = hub
     application.state.demo_stream = stream
     application.state.attendee_sim = sim
@@ -241,12 +248,17 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
                 hub.place(c.tag, c.x, c.y, c.dragging, stream.clock())
             elif c.action == "clear_trails":
                 hub.clear_trails()
+            elif c.action == "sim_restart":
+                if sim is not None:
+                    sim.restart(hub.people)
             else:
                 hub.hide(c.id)
         except ValueError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         finally:
             stream.flush()
+            if sim is not None and c.action in ("mode", "sources", "reset"):
+                sim.sync(hub)
         return settings()
 
     @application.post("/api/demo/review")
