@@ -191,7 +191,7 @@
           '<span class="demo-conn" id="demo-conn" role="status">Connecting…</span>' +
         '</span>' +
       '</div>' +
-      '<details class="demo-srclist" id="demo-srclist" hidden><summary>Source status</summary>' +
+      '<details class="demo-srclist" id="demo-srclist"><summary>Source status</summary>' +
         '<ul id="demo-srclist-rows" aria-label="Sources heard from in the last 30 seconds"></ul></details>' +
       '<p class="demo-feedback" id="demo-feedback" role="status" aria-live="polite"></p>' +
       '<div class="demo-body">' +
@@ -431,9 +431,7 @@
     renderPhoneLink();
   }
 
-  function renderSourceList(st, rt) {
-    const box = $('demo-srclist');
-    box.hidden = !rt;
+  function renderSourceList(st) {
     const ul = $('demo-srclist-rows');
     const rows = st.length ? st.map(x => {
       const li = document.createElement('li');
@@ -470,7 +468,7 @@
     chip.className = 'demo-chip ' + (live.length ? 'is-ok' : 'is-idle');
     chip.title = st.length ? st.map(x => x.source + ' (' + x.kind + ') · ' + (fin(x.last_age) ? x.last_age.toFixed(1) + ' s ago' : '—') + (x.used ? '' : ' · not used')).join('\n') : 'Nothing is sending positions.';
 
-    renderSourceList(st, rt);
+    renderSourceList(st);
 
     const sim = s.sim || {};
     const simChip = $('demo-sim-chip');

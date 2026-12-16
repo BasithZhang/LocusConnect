@@ -76,19 +76,27 @@ by `scale`, negate y if `flip_y`, rotate by `rotation_deg` (standard rotation
 matrix `[c -s; s c]` on (x, y), about the origin), then add `dx`, `dy`. Restart the
 server after editing the file. Sources without an entry are not changed.
 
-**How to measure it.** Put a tag on two known spots in the room, for example
-the table corner at (1.0, 1.0) and a point far away like (8.0, 6.0), measured
-with a tape from the top-left corner. Read what the kit reports for each (the
-average of a few seconds).
+**How to measure it.** Put a tag on three known spots that are not in a
+line and are free floor (not on a table), for example spot 1 (1.0, 1.0), spot 2
+(8.0, 6.0) and spot 3 (8.0, 1.0), measured with a tape from the top-left corner.
+Read what the kit reports for each (average a few seconds). Call the true
+points T1, T2, T3 and the reported ones R1, R2, R3.
 
-1. `scale` = true distance between the spots / reported distance.
-2. If the kit's y runs the other way (reported x/y axes are mirrored against
-   the room), set `flip_y: true` and redo from step 1 with the flipped numbers.
-3. `rotation_deg` = angle of the true vector (spot 1 to spot 2) minus the angle
-   of the reported vector, in degrees (`atan2(dy, dx)`).
-4. Apply scale, flip and rotation to the reported spot 1, then
-   `dx, dy` = true spot 1 minus that result.
-5. Check with spot 2, then walk a tag along a wall and watch the monitor.
+1. **Mirror check.** Compute the cross product of (P2 - P1) and (P3 - P1),
+   which is `(x2-x1)*(y3-y1) - (y2-y1)*(x3-x1)`, once for T and once for R. If
+   the two have different signs, the kit is mirrored: set `flip_y: true`,
+   **negate the reported y of R1, R2 and R3**, and use those negated points
+   below. If the signs are the same, set `flip_y: false` and use R as is. (Two
+   spots cannot show this: a mirrored kit fits two points with some rotation
+   and is then wrong everywhere else.)
+2. `scale` = |T2 - T1| / |R2 - R1|.
+3. `rotation_deg` = `atan2` of (T2 - T1), minus `atan2` of (R2 - R1), in
+   degrees (using the negated R if you flipped).
+4. `dx, dy` = T1 minus the result of scaling R1 and rotating it by
+   `rotation_deg` (this matches the order in `apply`: scale, flip, rotate,
+   translate).
+5. Check: put the full alignment on R3 (the third spot). It should land on T3
+   within the kit's noise. Then walk a tag along a wall and watch the monitor.
 
 If the kit is already in metres with the same axes and only offset, just set
 `dx` and `dy` (true minus reported).
