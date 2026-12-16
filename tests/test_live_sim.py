@@ -181,3 +181,24 @@ def test_grid_time_rebases_after_a_long_stall():
     assert sim.grid_time(100.23) == pytest.approx(100.2)
     assert sim.grid_time(105.0) == 105.0   # fell > 1 s behind: re-based on the wall clock
     assert sim.grid_time(105.19) == pytest.approx(105.2)
+
+
+def test_runs_with_different_prefixes_have_disjoint_tags():
+    """I1: ids of two simulator runs never overlap, and still fit the ingest tag limit."""
+    tags = []
+    for prefix in ("Sabc-", "Sabd-"):
+        crowd = _crowd_prefixed(prefix)
+        seen = set()
+        for _ in range(300):
+            seen.update(t for t, _, _ in crowd.step(0.2))
+        assert seen and all(t.startswith(prefix) for t in seen)
+        tags.append(seen)
+    assert not tags[0] & tags[1]
+    IngestMessage.model_validate({"source": "s", "kind": "simulated", "positions": [
+        {"tag": t, "x": 1.0, "y": 1.0} for t in tags[0]]})
+
+
+def _crowd_prefixed(prefix):
+    pytest.importorskip("jupedsim")
+    from backend.live_crowd import LiveCrowd
+    return LiveCrowd(load_venue(), people=8, seed=3, tag_prefix=prefix)

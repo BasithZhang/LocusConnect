@@ -51,7 +51,9 @@ class _Person:
 
 
 class LiveCrowd:
-    def __init__(self, venue: DemoVenue, people: int = 25, seed: int | None = None, dt: float = SIM_DT):
+    def __init__(self, venue: DemoVenue, people: int = 25, seed: int | None = None, dt: float = SIM_DT,
+                 tag_prefix: str = "S"):
+        self.tag_prefix = tag_prefix  # one per simulator run, so a restarted run never reuses an earlier tag id
         self.venue = venue
         self.target = _clamp_people(people)
         self.rng = random.Random(seed)
@@ -169,7 +171,7 @@ class LiveCrowd:
         if not self._is_free(spot, ignore=None):
             return False
         self._counter += 1
-        tag = f"S{self._counter:03d}"
+        tag = f"{self.tag_prefix}{self._counter:03d}"
         p = _Person(tag=tag, aid=None, speed=self.rng.uniform(0.8, 1.25), plan=self._choose_booths())
         p.aid = self._add_agent(spot, p.speed)
         self.people[tag] = p

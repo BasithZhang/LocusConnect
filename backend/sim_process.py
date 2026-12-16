@@ -5,7 +5,7 @@ simulated source on (`sync`). The child gets a stdin pipe and `--exit-on-stdin-e
 closes and the simulator exits too, so it never outlives the fog node.
 
 LOCUSCONNECT_SIM_CMD overrides the command: a JSON list of strings, or a plain string split like a shell would;
-"{url}" and "{people}" in it are filled in. LOCUSCONNECT_SIM_CMD=off never starts a child (status "stopped",
+"{url}", "{people}" and "{prefix}" (the run's tag id prefix) in it are filled in. LOCUSCONNECT_SIM_CMD=off never starts a child (status "stopped",
 reason "disabled"); the test suite sets it. This module never imports jupedsim, it only looks for it.
 """
 from __future__ import annotations
@@ -16,6 +16,7 @@ import os
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +38,17 @@ def _split(text: str) -> list[str]:
     return [p[1:-1] if len(p) >= 2 and p[0] == p[-1] and p[0] in "\"'" else p for p in parts]
 
 
+_BASE36 = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+
+def _base36(n: int) -> str:
+    out = ""
+    while n:
+        n, r = divmod(n, 36)
+        out = _BASE36[r] + out
+    return out or "0"
+
+
 class SimProcess:
     def __init__(self, url: str, cmd: list[str] | None = None):
         self.url = url
@@ -44,6 +56,7 @@ class SimProcess:
         self.proc: subprocess.Popen | None = None
         self.people = 0
         self.error = ""          # why the last start failed (the command could not be run)
+        self._run = 0            # last run number: tag ids differ for every child, even across fog node restarts
 
     # ------------------------------------------------------------ command
 
@@ -66,14 +79,22 @@ class SimProcess:
             return value
         return _split(text)
 
-    def command(self, people: int) -> list[str] | None:
+    def next_prefix(self) -> str:
+        """A tag id prefix no earlier child used: "S" + the start time in base 36 (kept increasing) + "-".
+        Ids are at most 11 characters (the ingest limit is 32) and never look like TEST# tags."""
+        self._run = max(self._run + 1, int(time.time()))
+        return f"S{_base36(self._run)}-"
+
+    def command(self, people: int, prefix: str = "S") -> list[str] | None:
         """The command line for `people` people; None when starting is disabled."""
         template = self._override()
         if template == "off":
             return None
         if template is None:
-            return [sys.executable, str(LIVE_SIM), "--url", self.url, "--people", str(people), "--exit-on-stdin-eof"]
-        return [part.replace("{url}", self.url).replace("{people}", str(people)) for part in template]
+            return [sys.executable, str(LIVE_SIM), "--url", self.url, "--people", str(people), "--tag-prefix", prefix,
+                    "--exit-on-stdin-eof"]
+        return [part.replace("{url}", self.url).replace("{people}", str(people)).replace("{prefix}", prefix)
+                for part in template]
 
     def _blocked(self) -> dict | None:
         """Why no child can start, as a status, or None."""
@@ -98,7 +119,7 @@ class SimProcess:
             return
         self._drop()
         try:
-            self.proc = subprocess.Popen(self.command(people), stdin=subprocess.PIPE, cwd=ROOT)
+            self.proc = subprocess.Popen(self.command(people, self.next_prefix()), stdin=subprocess.PIPE, cwd=ROOT)
         except OSError as error:
             self.error = f"Could not start the simulator: {error}"
             return

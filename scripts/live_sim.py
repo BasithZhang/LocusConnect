@@ -95,9 +95,9 @@ def _chunks(source: str, kind: str, positions: list[dict]) -> list[dict]:
 class LiveSim:
     """Crowd + UWB model + the delay queue; no I/O, so it is the same for live and dry runs."""
 
-    def __init__(self, venue: DemoVenue, people: int = 25, seed: int | None = None):
+    def __init__(self, venue: DemoVenue, people: int = 25, seed: int | None = None, tag_prefix: str = "S"):
         self.venue = venue
-        self.crowd = LiveCrowd(venue, people=people, seed=seed)
+        self.crowd = LiveCrowd(venue, people=people, seed=seed, tag_prefix=tag_prefix)
         self.uwb = UwbModel(venue.anchors, seed=None if seed is None else seed + 1)
         self.rng = random.Random(None if seed is None else seed + 2)
         self.in_flight: list[Reading] = []
@@ -250,6 +250,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--url", default="ws://127.0.0.1:8000/ws/positions/ingest")
     ap.add_argument("--people", type=int, default=25)
     ap.add_argument("--seed", type=int, default=None)
+    ap.add_argument("--tag-prefix", default="S",
+                    help="start of every tag id (must start with S); the fog node gives each run its own")
     ap.add_argument("--venue", default="classroom_9x7")
     ap.add_argument("--dry-run", type=float, default=None, metavar="SECONDS")
     ap.add_argument("--exit-on-stdin-eof", action="store_true",
@@ -257,7 +259,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.exit_on_stdin_eof:
         exit_on_stdin_eof()
-    sim = LiveSim(load_venue(args.venue), people=args.people, seed=args.seed)
+    sim = LiveSim(load_venue(args.venue), people=args.people, seed=args.seed, tag_prefix=args.tag_prefix)
     if args.dry_run is not None:
         dry_run(sim, args.dry_run)
         return 0

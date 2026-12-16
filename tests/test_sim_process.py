@@ -190,3 +190,16 @@ def test_live_sim_exits_on_stdin_eof():
     finally:
         if proc.poll() is None:
             proc.kill()
+
+
+def test_every_run_gets_its_own_tag_prefix(monkeypatch):
+    """I1: a restarted simulator must not reuse tag ids (the hub keeps trails and visits by tag)."""
+    monkeypatch.delenv("LOCUSCONNECT_SIM_CMD")
+    sim = SimProcess(URL)
+    prefixes = [sim.next_prefix() for _ in range(5)]
+    assert len(set(prefixes)) == 5
+    for p in prefixes:
+        assert p.startswith("S") and not p.startswith("TEST") and len(p) + 3 <= 32
+    cmd = sim.command(3, prefixes[0])
+    assert cmd[cmd.index("--tag-prefix") + 1] == prefixes[0]
+    assert SimProcess(URL, cmd=["a", "{prefix}"]).command(1, "Sx-") == ["a", "Sx-"]
