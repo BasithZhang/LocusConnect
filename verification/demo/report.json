@@ -1,5 +1,5 @@
 {
-  "started_at": "2026-12-16T17:28:01.701431+00:00",
+  "started_at": "2026-12-16T17:55:38.993378+00:00",
   "base_url": "http://127.0.0.1:8014",
   "groups": {
     "layout": "pass",
@@ -29,6 +29,6 @@
   "browser_version": "151.0.7922.34",
   "sim_tags_after_s": 0.3,
   "place_requests_last": [],
-  "finished_at": "2026-12-16T17:29:37.840805+00:00",
+  "finished_at": "2026-12-16T17:56:52.771086+00:00",
   "all_passed": true
 }
