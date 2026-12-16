@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import os
+import time
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -29,6 +30,18 @@ TAG_FORGET_S = 60.0    # then forgotten (unless presence still holds it at a boo
 SOURCE_SHOW_S = 30.0   # source_status lists sources heard from within this window
 TRAIL_KEEP_S = 30 * 60.0
 FEED_LEN = 30
+MAX_STARS = 5
+MAX_TEXT = 280
+MAX_PHOTO_BYTES = 2 * 1024 * 1024
+JPEG_MAGIC = b"\xff\xd8\xff"
+
+
+class NotVisited(Exception):
+    """The tag has no visit to that booth in the current mode (HTTP 409)."""
+
+
+class PhotoTooLarge(Exception):
+    """Photo over 2 MB (HTTP 413)."""
 
 
 def attendee_root() -> Path:
@@ -218,8 +231,51 @@ class DemoHub:
         return [{"source": s, "kind": k, "last_age": round(max(0.0, now - t), 3), "used": self._used(k)}
                 for (s, k), t in sorted(self._seen.items()) if now - t <= SOURCE_SHOW_S]
 
+    # ---------------------------------------------------------- reviews and photos
+
+    def _visit_kind(self, tag: str, booth_id: str) -> str:
+        if not any(b.id == booth_id for b in self.venue.booths):
+            raise ValueError(f"unknown booth {booth_id!r}")
+        kind = None
+        for v in self.store.visits():  # persisted, so it also counts visits in progress and survives a restart
+            if v.tag == tag and v.booth_id == booth_id:
+                kind = v.kind
+        if kind is None:
+            raise NotVisited("Visit this booth first")
+        return kind
+
+    def review(self, tag: str, booth_id: str, stars: int, text: str, *, now: float | None = None) -> dict:
+        if type(stars) is not int or not 1 <= stars <= MAX_STARS:
+            raise ValueError("stars must be an integer from 1 to 5")
+        if not isinstance(text, str) or len(text) > MAX_TEXT:
+            raise ValueError(f"text must be a string of at most {MAX_TEXT} characters")
+        kind = self._visit_kind(tag, booth_id)
+        return self._with_url(self.store.add_review(tag, kind, booth_id, stars, text,
+                                                    time.time() if now is None else now))
+
+    def photo(self, tag: str, booth_id: str, jpeg: bytes, *, now: float | None = None) -> dict:
+        if not isinstance(jpeg, (bytes, bytearray)):
+            raise ValueError("photo must be bytes")
+        if len(jpeg) > MAX_PHOTO_BYTES:
+            raise PhotoTooLarge("Photo is larger than 2 MB")
+        if not bytes(jpeg[:3]) == JPEG_MAGIC:
+            raise ValueError("photo must be a JPEG")
+        kind = self._visit_kind(tag, booth_id)
+        return self._with_url(self.store.add_photo(tag, kind, booth_id, bytes(jpeg),
+                                                   time.time() if now is None else now))
+
+    def hide(self, item_id: str) -> None:
+        """Hide a review or photo from the feed and averages (the files stay)."""
+        self.store.hide(item_id)
+
+    @staticmethod
+    def _with_url(rec: dict) -> dict:
+        if rec.get("type") == "photo":
+            rec["url"] = f"/api/demo/photo/{rec['id']}"
+        return rec
+
     def _feed(self) -> list[dict]:
-        items = self.store.reviews() + self.store.photos()
+        items = [self._with_url(r) for r in self.store.reviews() + self.store.photos()]
         items.sort(key=lambda r: r["t"], reverse=True)
         return items[:FEED_LEN]
 
