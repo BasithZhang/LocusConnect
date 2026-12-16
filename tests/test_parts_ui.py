@@ -36,7 +36,10 @@ def server(tmp_path_factory):
         time.sleep(0.05)
     assert srv.started, "the test server did not start"
     # The first /api/validation computes the results (about 46 s cold) and blocks the server; do it once, up front.
-    urllib.request.urlopen(f"http://127.0.0.1:{port}/api/validation", timeout=180).read()
+    try:
+        urllib.request.urlopen(f"http://127.0.0.1:{port}/api/validation", timeout=180).read()
+    except OSError:  # an error status still means the server answered (no data/ gives one)
+        pass
     yield f"http://127.0.0.1:{port}"
     srv.should_exit = True
     thread.join(timeout=15)
