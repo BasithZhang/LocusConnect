@@ -1,0 +1,173 @@
+{
+ "note": "Classroom Tech Expo booths (made-up exhibitors). table and area are [x0,y0,x1,y1] in metres; for the island, area is the outer rect and the table is excluded.",
+ "booths": {
+  "edgemind": {
+   "name": "EdgeMind AI",
+   "category": "edge_ai",
+   "category_label": "Edge AI",
+   "description": "On-device vision model counting people in real time, with no cloud round trip.",
+   "demos": [
+    "10:30",
+    "13:00",
+    "15:30"
+   ],
+   "offer": "Free sticker pack",
+   "table": [
+    0.0,
+    2.0,
+    0.8,
+    3.6
+   ],
+   "area": [
+    0.8,
+    1.7,
+    1.8,
+    3.9
+   ]
+  },
+  "roboforge": {
+   "name": "RoboForge",
+   "category": "robotics",
+   "category_label": "Robotics",
+   "description": "A small robot arm sorting coloured parts, with a chance to program a pick-and-place run.",
+   "demos": [
+    "10:30",
+    "13:00",
+    "15:30"
+   ],
+   "offer": "Raffle stamp",
+   "table": [
+    0,
+    4.6,
+    0.8,
+    6.2
+   ],
+   "area": [
+    0.8,
+    4.3,
+    1.8,
+    6.5
+   ]
+  },
+  "immersa": {
+   "name": "Immersa XR",
+   "category": "ar_vr",
+   "category_label": "AR / VR",
+   "description": "Headset walkthrough of a smart campus, with live room-scale tracking.",
+   "demos": [
+    "10:30",
+    "13:00",
+    "15:30"
+   ],
+   "offer": "Try the headset, get a lanyard pin",
+   "table": [
+    2.2,
+    6.2,
+    3.8,
+    7.0
+   ],
+   "area": [
+    1.9,
+    5.2,
+    4.1,
+    6.2
+   ]
+  },
+  "chipcraft": {
+   "name": "ChipCraft Labs",
+   "category": "semiconductors",
+   "category_label": "Semiconductors",
+   "description": "Wafer samples and a chip-design game where you lay out a tiny logic circuit.",
+   "demos": [
+    "10:30",
+    "13:00",
+    "15:30"
+   ],
+   "offer": "Keychain with a real die",
+   "table": [
+    5.2,
+    6.2,
+    6.8,
+    7.0
+   ],
+   "area": [
+    4.9,
+    5.2,
+    7.1,
+    6.2
+   ]
+  },
+  "nestsense": {
+   "name": "NestSense IoT",
+   "category": "smart_home",
+   "category_label": "Smart home / IoT",
+   "description": "Sensor kit controlling lights and air quality from a phone dashboard.",
+   "demos": [
+    "10:30",
+    "13:00",
+    "15:30"
+   ],
+   "offer": "Raffle stamp",
+   "table": [
+    8.2,
+    2.0,
+    9.0,
+    3.6
+   ],
+   "area": [
+    7.2,
+    1.7,
+    8.2,
+    3.9
+   ]
+  },
+  "greencompute": {
+   "name": "GreenCompute",
+   "category": "green_tech",
+   "category_label": "Green tech",
+   "description": "A solar-powered micro data centre showing its live energy use.",
+   "demos": [
+    "10:30",
+    "13:00",
+    "15:30"
+   ],
+   "offer": "Seed packet",
+   "table": [
+    8.2,
+    4.6,
+    9.0,
+    6.2
+   ],
+   "area": [
+    7.2,
+    4.3,
+    8.2,
+    6.5
+   ]
+  },
+  "startup": {
+   "name": "Startup Alley",
+   "category": "startups",
+   "category_label": "Startups",
+   "description": "Four student startups pitching in rotation around the island.",
+   "demos": [
+    "10:30",
+    "13:00",
+    "15:30"
+   ],
+   "offer": "Vote for the best pitch",
+   "table": [
+    3.7,
+    3.2,
+    5.3,
+    4.0
+   ],
+   "area": [
+    2.7,
+    2.2,
+    6.3,
+    5.0
+   ]
+  }
+ }
+}
