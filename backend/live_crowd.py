@@ -3,7 +3,7 @@
 People come in at the door, visit 2-5 booths (popularity x a random interest), stand 20-120 s inside each booth's
 presence strip, sometimes browse in between, and leave by the door; arrivals keep the count near `people`.
 
-JuPedSim (CollisionFreeSpeedModel) does the walking on the room minus tables/desk. Each agent sits in one
+JuPedSim (model chosen by `model=`, see crowd_models.py) does the walking on the room minus tables/desk. Each agent sits in one
 direct-steering journey; this class routes on the walkable area (kept 0.3 m off walls and tables) and sets the
 agent's target to the next waypoint. Never imported by the fog node (backend/app.py): JuPedSim is optional.
 """
@@ -18,11 +18,13 @@ import shapely
 from shapely.geometry import MultiPolygon, Point, box
 from shapely.ops import nearest_points
 
+from backend import crowd_rules as cr
+from backend.crowd_metrics import AgentInfo
+from backend.crowd_models import MODELS, agent_parameters
 from backend.demo_venue import Booth, DemoVenue
 
 SIM_DT = 0.05            # JuPedSim step
 CLEARANCE = 0.3          # standing / routing points keep this far from walls and tables (agent radius 0.2)
-RADIUS = 0.2
 MIN_GAP = 0.5            # spawn / place only this far from other agents
 REACHED = 0.3            # goal reached within this distance
 WAYPOINT_REACHED = 0.4
@@ -32,14 +34,24 @@ BOOTHS_PER_PERSON = (2, 5)
 ARRIVAL_GAP_S = (1.0, 3.0)
 BROWSE_PROB = 0.25       # chance of a short wander between two booths
 PEOPLE_MIN, PEOPLE_MAX = 1, 60
+DEFAULT_MODEL = "cfsm"
+SPEED_EPS = 1e-4         # write desired_speed only when it changed by more than this
+STANDING = ("stay", "wait", "stop", "gather")
+BRAKING = ("walk", "follow", "leave")
 
 
 @dataclass
 class _Person:
     tag: str
     aid: int | None
-    speed: float
+    walk: float                      # personal walking speed
+    radius: float
+    patience: float
     plan: list[str]
+    offset: tuple[float, float] = (0.0, 0.0)
+    cmd: float = 0.0                 # speed currently sent to jupedsim
+    group: str | None = None
+    rolled: set[str] = field(default_factory=set)
     phase: str = "walk"              # walk | stay | leave
     booth: str | None = None         # booth being walked to / stood at
     goal: tuple[float, float] = (0.0, 0.0)
@@ -52,7 +64,11 @@ class _Person:
 
 class LiveCrowd:
     def __init__(self, venue: DemoVenue, people: int = 25, seed: int | None = None, dt: float = SIM_DT,
-                 tag_prefix: str = "S"):
+                 tag_prefix: str = "S", model: str = DEFAULT_MODEL):
+        if model not in MODELS:
+            raise ValueError(f"unknown model {model!r}; one of cfsm, avm, sfm, cfsm_v3")
+        self.model_name = model
+        self._spec = MODELS[model]
         self.tag_prefix = tag_prefix  # one per simulator run, so a restarted run never reuses an earlier tag id
         self.venue = venue
         self.target = _clamp_people(people)
@@ -66,7 +82,7 @@ class LiveCrowd:
         self.walkable = _largest(walk)
         self.safe = _largest(walk.buffer(-CLEARANCE))
         self.routing = jps.RoutingEngine(self.safe)
-        self.sim = jps.Simulation(model=jps.CollisionFreeSpeedModel(), geometry=self.walkable, dt=dt)
+        self.sim = jps.Simulation(model=self._spec.make(self.rng), geometry=self.walkable, dt=dt)
         self._stage = self.sim.add_direct_steering_stage()
         self._journey = self.sim.add_journey(jps.JourneyDescription([self._stage]))
         self._start_fresh()
@@ -88,6 +104,18 @@ class LiveCrowd:
                 continue
             x, y = self.sim.agent(p.aid).position
             out.append((p.tag, round(x, 3), round(y, 3)))
+        return out
+
+    def agents(self) -> list[AgentInfo]:
+        """Per-person state, in the same order as positions()."""
+        out = []
+        for p in self.people.values():
+            if p.aid is None:
+                continue
+            x, y = self.sim.agent(p.aid).position
+            out.append(AgentInfo(tag=p.tag, x=round(x, 3), y=round(y, 3), radius=p.radius, phase=p.phase,
+                                 group=p.group, booth=p.booth, goal_dist=math.dist((x, y), p.goal),
+                                 walk_speed=p.walk, cmd_speed=p.cmd))
         return out
 
     def place(self, tag: str, x: float, y: float) -> None:
@@ -136,20 +164,49 @@ class LiveCrowd:
         for p in list(self.people.values()):
             if p.aid is not None:
                 self._update(p)
+        for p in self.people.values():
+            if p.aid is not None:
+                self._control_speed(p)
         self._balance()
+
+    def _near_planned_booth(self, p: _Person, pos) -> bool:
+        ids = ([p.booth] if p.booth else []) + p.plan
+        return any(self._booths[b].area.distance_outside(*pos) <= cr.BROWSE_ZONE_M for b in ids)
+
+    def _target_speed(self, p: _Person) -> float:
+        """Situation speed before ramping: standing phases are 0, browsing near a planned booth is slower."""
+        if p.phase in STANDING:
+            return 0.0
+        return cr.situation_speed(p.walk, p.phase, self._near_planned_booth(p, self.sim.agent(p.aid).position))
+
+    def _control_speed(self, p: _Person) -> None:
+        """Ramp the agent's desired speed towards the situation speed, braking for the final goal."""
+        agent = self.sim.agent(p.aid)
+        want = self._target_speed(p)
+        if p.phase in BRAKING:
+            gap = max(0.0, math.dist(agent.position, p.goal) - REACHED)
+            want = min(want, max(cr.BRAKE_FLOOR, math.sqrt(2 * cr.DECEL * gap)))
+        if want > p.cmd:
+            cmd = min(want, p.cmd + cr.ACCEL * self.dt)
+        else:
+            cmd = max(want, p.cmd - cr.DECEL * self.dt)
+        if abs(cmd - p.cmd) > SPEED_EPS:
+            p.cmd = cmd
+            agent.model.desired_speed = cmd
 
     def _readd(self, p: _Person, spot: tuple[float, float]) -> None:
         spot = self._free_spot(spot, ignore=p.tag)
-        p.aid = self._add_agent(spot, p.speed)
+        p.aid = self._add_agent(spot, p)
         if p.phase == "stay":
             self._end_stay(p)
             self._next_leg(p)
         else:
             self._route(p, p.goal)
 
-    def _add_agent(self, spot: tuple[float, float], speed: float) -> int:
-        aid = self.sim.add_agent(jps.CollisionFreeSpeedModelAgentParameters(
-            position=spot, journey_id=self._journey, stage_id=self._stage, desired_speed=speed, radius=RADIUS))
+    def _add_agent(self, spot: tuple[float, float], p: _Person) -> int:
+        p.cmd = 0.0  # a newly added agent starts from rest; the speed controller ramps it up
+        aid = self.sim.add_agent(agent_parameters(
+            self._spec, self.rng, spot, self._journey, self._stage, p.cmd, p.radius))
         self.sim.agent(aid).target = spot
         return aid
 
@@ -172,8 +229,9 @@ class LiveCrowd:
             return False
         self._counter += 1
         tag = f"{self.tag_prefix}{self._counter:03d}"
-        p = _Person(tag=tag, aid=None, speed=self.rng.uniform(0.8, 1.25), plan=self._choose_booths())
-        p.aid = self._add_agent(spot, p.speed)
+        p = _Person(tag=tag, aid=None, walk=cr.walk_speed(self.rng), radius=cr.radius(self.rng),
+                    patience=cr.patience(self.rng), plan=self._choose_booths(), offset=cr.jitter_offset(self.rng))
+        p.aid = self._add_agent(spot, p)
         self.people[tag] = p
         self._next_leg(p, browse=False)
         return True
