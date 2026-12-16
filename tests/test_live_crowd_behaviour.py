@@ -96,3 +96,32 @@ def test_free_spot_none_when_area_full():
     x, y = crowd.sim.agent(list(crowd.people.values())[0].aid).position
     crowd.safe = Point(x, y).buffer(0.5)                    # a tiny walkable area, occupied by that person
     assert crowd._free_spot((x, y), ignore=None, radius=0.25) is None
+
+
+def test_failed_readd_does_not_freeze_the_tick(monkeypatch):
+    crowd = LiveCrowd(load_venue(), people=8, seed=11)
+    run(crowd, 40)
+    victim = next(p for p in crowd.people.values() if p.aid is not None)
+    others = [p.tag for p in crowd.people.values() if p.tag != victim.tag]
+    x, y = crowd.sim.agent(victim.aid).position
+    real_add, blocked = crowd._add_agent, {"on": True}
+
+    def flaky(*args, **kwargs):                             # jupedsim refusing the spot while a neighbour is close
+        if blocked["on"] and victim.tag in crowd._pending:
+            raise RuntimeError("Model constraint violation")
+        return real_add(*args, **kwargs)
+
+    monkeypatch.setattr(crowd, "_add_agent", flaky)
+    crowd.place(victim.tag, x, y)
+    before = {t: (px, py) for t, px, py in crowd.positions()}
+    t0 = crowd.time
+    for _ in range(100):
+        crowd.step(SIM_DT)                                  # (1) never raises
+    assert crowd.time > t0 and victim.aid is None and victim.tag in crowd._pending
+    after = {t: (px, py) for t, px, py in crowd.positions()}
+    assert any(after[t] != before[t] for t in others if t in before and t in after)  # (2) the rest keeps moving
+    assert any(a.cmd_speed > 0 for a in crowd.agents())     # speed controller still runs
+    blocked["on"] = False
+    for _ in range(5):
+        crowd.step(SIM_DT)
+    assert victim.aid is not None and victim.tag not in crowd._pending   # (3) added once the patch is lifted
