@@ -32,7 +32,6 @@ WAYPOINT_REACHED = 0.4
 STUCK_S = 6.0            # no progress this long -> pick another point
 STAY_S = (20.0, 120.0)
 BOOTHS_PER_PERSON = (2, 5)
-ARRIVAL_GAP_S = (1.0, 3.0)
 BROWSE_PROB = 0.25       # chance of a short wander between two booths
 PEOPLE_MIN, PEOPLE_MAX = 1, 60
 DEFAULT_MODEL = "cfsm"
@@ -130,7 +129,10 @@ class LiveCrowd:
         self._pending[tag] = self._snap(x, y)  # re-added at the nearest free spot as soon as there is one
 
     def set_people(self, n: int) -> None:
-        self.target = _clamp_people(n)
+        n = _clamp_people(n)
+        if n > self.target:  # a higher target is a new arrival wave
+            self._wave_end = self.time + cr.WAVE_S
+        self.target = n
 
     def reset(self) -> None:
         """Everyone out, tag counter restarts, arrivals begin again."""
@@ -152,6 +154,7 @@ class LiveCrowd:
         self._finished: list[tuple[str, str, float]] = []
         self._counter = 0
         self._next_arrival = at
+        self._wave_end = at + cr.WAVE_S
 
     def _tick(self) -> None:
         self.sim.iterate()
@@ -226,7 +229,11 @@ class LiveCrowd:
                 self._leave(p)
         elif len(active) < self.target and self.time >= self._next_arrival:
             if self._arrive():
-                self._next_arrival = self.time + self.rng.uniform(*ARRIVAL_GAP_S)
+                if self.time < self._wave_end:
+                    gap = cr.wave_gap(self.rng, self.time, self._wave_end, self.target - len(active) - 1)
+                else:
+                    gap = cr.arrival_gap(self.rng)
+                self._next_arrival = self.time + gap
 
     def _arrive(self) -> bool:
         d0, d1 = self.venue.door

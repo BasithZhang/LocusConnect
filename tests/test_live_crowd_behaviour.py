@@ -56,11 +56,11 @@ def test_same_seed_same_run_and_different_seed_differs():
 
 def test_sixty_people_within_budget():
     crowd = LiveCrowd(load_venue(), people=60, seed=9)
-    crowd.step(90.0)                                        # wave in (Task 5)
+    crowd.step(90.0)                                        # wave in
     times = []
     for _ in range(200):
         t0 = time.perf_counter(); crowd.step(SIM_DT); times.append((time.perf_counter() - t0) * 1000)
-    assert len(crowd.positions()) >= 40                     # needs Task 5 wave: raise to >= 50
+    assert len(crowd.positions()) >= 50
     assert statistics.fmean(times) <= 15.0, statistics.fmean(times)
 
 
@@ -125,3 +125,28 @@ def test_failed_readd_does_not_freeze_the_tick(monkeypatch):
     for _ in range(5):
         crowd.step(SIM_DT)
     assert victim.aid is not None and victim.tag not in crowd._pending   # (3) added once the patch is lifted
+
+
+def test_wave_brings_target_within_sixty_seconds():
+    crowd = LiveCrowd(load_venue(), people=30, seed=11); seen = set()
+    run(crowd, 60, every=lambda t, a: seen.update(x.tag for x in a))
+    assert len(seen) >= 30
+
+
+def test_raising_people_starts_a_new_wave():
+    crowd = LiveCrowd(load_venue(), people=5, seed=12); run(crowd, 70)
+    crowd.set_people(25); run(crowd, 66)
+    assert len(crowd.positions()) >= 22
+
+
+def test_gaps_after_the_wave_are_at_least_0_3_s():
+    crowd = LiveCrowd(load_venue(), people=10, seed=13); first = {}
+    run(crowd, 400, dt=SIM_DT, every=lambda t, a: [first.setdefault(x.tag, t) for x in a])
+    late = sorted(t for t in first.values() if t > 70)
+    assert len(late) >= 5 and all(b - a >= 0.3 - SIM_DT - 1e-9 for a, b in zip(late, late[1:]))
+
+
+def test_wave_scales_to_a_large_target():
+    crowd = LiveCrowd(load_venue(), people=50, seed=14); seen = set()
+    run(crowd, 66, every=lambda t, a: seen.update(x.tag for x in a))
+    assert len(seen) >= 45   # door congestion costs a few; the old 1-3 s gaps reach ~35
