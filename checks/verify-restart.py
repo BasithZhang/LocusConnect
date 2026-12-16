@@ -59,7 +59,7 @@ def main():
             browser = p.chromium.launch(executable_path=shutil.which('chromium') or shutil.which('chromium-browser'),
                 args=['--no-sandbox', '--disable-dev-shm-usage'])
             page = browser.new_page(viewport={'width': 1440, 'height': 1000})
-            page.goto(base, wait_until='networkidle')
+            page.goto(base.rstrip('/') + '/#live', wait_until='networkidle')
             expect(page.locator('#fog-status')).to_have_text('Connected')
             for _ in range(12):
                 response = page.request.post(base + '/api/control', data={'action': 'reset'})

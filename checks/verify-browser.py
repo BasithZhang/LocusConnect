@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """Real Chromium/HTTP/WS engineering QA, not an HW3 evaluation harness.
 
-Run against an otherwise idle development server. Each keyframe uses real 2 Hz
+Run against an otherwise idle development server started with
+LOCUSCONNECT_EVALUATION_DIR set to a new empty folder (the "All 20 CSV cases ...
+remain unexecuted" step needs no completed run; the committed
+evaluation/latest.json would otherwise fill the catalog) and
+LOCUSCONNECT_ATTENDEE_DIR set to a new empty folder. Uses a system chromium if
+found, otherwise Playwright's own. Each keyframe uses real 2 Hz
 playback. Controlled relay faults exercise freshness/disconnect presentation.
 """
 import argparse
@@ -13,6 +18,7 @@ import shutil
 import socket
 import sys
 import time
+import urllib.request
 
 from playwright.sync_api import sync_playwright, expect
 
@@ -114,11 +120,13 @@ def run(base_url, output):
     def no_overflow(page):
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), 'Document horizontal overflow'
 
+    # /api/validation is computed once per server process (about 45 s cold) and the
+    # page loads it on start; wait for it so the first page load can reach networkidle.
+    urllib.request.urlopen(base_url + '/api/validation', timeout=300).read()
     try:
         with sync_playwright() as playwright:
+            # A system chromium if present, else None: Playwright's own Chromium.
             executable = shutil.which('chromium') or shutil.which('chromium-browser')
-            if not executable:
-                raise RuntimeError('Chromium is required. Install it using your OS package manager, or use the cloud image Chromium.')
             browser = playwright.chromium.launch(executable_path=executable, headless=True,
                 args=['--no-sandbox', '--disable-dev-shm-usage'])
             report['browser_version'] = browser.version
@@ -126,7 +134,7 @@ def run(base_url, output):
             context.route_web_socket('**/ws', route_ws)
             page = context.new_page()
             page.on('pageerror', lambda error: report['page_errors'].append(str(error)))
-            page.goto(base_url, wait_until='networkidle')
+            page.goto(base_url.rstrip('/') + '/#live', wait_until='networkidle')
             expect(page.locator('#fog-status')).to_have_text('Connected')
             expect(page.locator('#start-button')).to_be_enabled()
             page.locator('#reset-button').click()
@@ -282,7 +290,7 @@ def run(base_url, output):
                 json.dumps('ws://127.0.0.1:' + str(refused_port) + '/ws') + '); } };')
             offline_page = unavailable.new_page()
             offline_page.on('pageerror', lambda error: report['page_errors'].append(str(error)))
-            offline_page.goto(base_url, wait_until='networkidle')
+            offline_page.goto(base_url.rstrip('/') + '/#live', wait_until='networkidle')
             expect(offline_page.locator('#connection-badge')).to_have_text('DISCONNECTED')
             expect(offline_page.locator('#kpi-peak')).to_contain_text('—')
             expect(offline_page.locator('#tag-markers .tag-point:visible')).to_have_count(0)

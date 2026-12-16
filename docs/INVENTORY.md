@@ -149,6 +149,8 @@ Note for Task 6: `fresh-checkout/**`, `reference/phase1/**`, the audit and the P
 notes stay only because README lines 256 and 258 cite them. If Task 6 removes those sentences, they
 become `unused` and need another pass.
 
+Removed in Task 2: every `unused` row above (the files are gone from the tree).
+
 ## Pages and UWB noise
 
 | Page | Part | Positions? | Switch | How |
