@@ -1,5 +1,5 @@
 {
-  "started_at": "2026-12-16T16:43:31.361654+00:00",
+  "started_at": "2026-12-16T16:58:19.166625+00:00",
   "base_url": "http://127.0.0.1:8014",
   "groups": {
     "layout": "pass",
@@ -21,31 +21,32 @@
   "page_errors": [],
   "console_errors": [],
   "failed": [],
+  "fatal": null,
   "browser_version": "151.0.7922.34",
-  "sim_tags_after_s": 0.0,
+  "sim_tags_after_s": 0.3,
   "place_requests_last": [
     {
       "action": "place",
       "tag": "S001",
-      "x": 2.038,
-      "y": 1.439,
+      "x": 2.734,
+      "y": 1.714,
       "dragging": true
     },
     {
       "action": "place",
       "tag": "S001",
-      "x": 2.156,
-      "y": 1.518,
+      "x": 2.852,
+      "y": 1.793,
       "dragging": true
     },
     {
       "action": "place",
       "tag": "S001",
-      "x": 2.156,
-      "y": 1.518,
+      "x": 2.852,
+      "y": 1.793,
       "dragging": false
     }
   ],
-  "finished_at": "2026-12-16T16:43:58.188067+00:00",
+  "finished_at": "2026-12-16T16:59:17.289762+00:00",
   "all_passed": true
 }

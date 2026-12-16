@@ -15,7 +15,11 @@ then, in another terminal:
 
     .venv\\Scripts\\python.exe checks/verify-demo.py --base-url http://127.0.0.1:8014
 
-Restart the server (with a fresh empty folder) for a clean run. Groups: layout
+Restart the server (with a fresh empty folder) for a clean run. Because groups
+3 and 5 write reviews and click Reset in both modes, the script refuses to run
+(exit 2) against a server whose Simulation or Real-time data already has reviews
+or photos, against auto-reset being on, or against a non-loopback --base-url.
+--allow-nonempty overrides all of that (it WILL wipe that data). Groups: layout
 (4 viewports), simulation crowd, review flow, drag release, reset. The JSON
 report and screenshots go to verification/demo/. Exit code 0 only if every
 group passes. At the end the server is put back in Simulation, actual on /
@@ -30,6 +34,7 @@ import sys
 import threading
 import time
 import urllib.request
+import urllib.parse
 import uuid
 
 from playwright.sync_api import sync_playwright
@@ -53,17 +58,62 @@ def control(base, action, **kw):
     return api(base, '/api/demo/control', dict(action=action, **kw))
 
 
+def ws_snapshot(base, want_mode=None, timeout_s=10):
+    """Read one /ws/demo snapshot (of want_mode, if given)."""
+    from websockets.sync.client import connect
+    url = 'ws' + base[4:] + '/ws/demo'
+    deadline = time.monotonic() + timeout_s
+    with connect(url, open_timeout=5) as ws:
+        while time.monotonic() < deadline:
+            try:
+                frame = json.loads(ws.recv(timeout=2))
+            except TimeoutError:
+                continue
+            if isinstance(frame, dict) and 'feed' in frame and (want_mode is None or frame.get('mode') == want_mode):
+                return frame
+    raise AssertionError('no demo snapshot received')
+
+
+def guard(base, allow_nonempty):
+    """Return a refusal message, or None when it is safe to run (and reset) against this server."""
+    host = urllib.parse.urlparse(base).hostname
+    problems = []
+    if host not in ('127.0.0.1', 'localhost', '::1'):
+        problems.append('--base-url host %r is not loopback' % host)
+    try:
+        first = ws_snapshot(base)
+        if first.get('auto_reset'):
+            problems.append('auto-reset is on (switching modes would wipe data)')
+        start = first['mode']
+        other = 'realtime' if start == 'simulation' else 'simulation'
+        seen = {start: first}
+        control(base, 'mode', mode=other)
+        try:
+            seen[other] = ws_snapshot(base, other)
+        finally:
+            control(base, 'mode', mode=start)
+        for mode, snap in seen.items():
+            n = sum(1 for f in snap['feed'] if f.get('type') in ('review', 'photo'))
+            if n:
+                problems.append('%s already has %d review/photo item(s)' % (mode, n))
+    except Exception as error:
+        problems.append('could not inspect the server: %s' % error)
+    if problems and not allow_nonempty:
+        return 'Refusing to run: ' + '; '.join(problems) + '. Use a fresh server with an empty LOCUSCONNECT_ATTENDEE_DIR, or pass --allow-nonempty.'
+    return None
+
+
 class Sender(threading.Thread):
     """Posts one actual test tag every 0.2 s (positions count for 1 s)."""
 
-    def __init__(self, base, tag, xy):
+    def __init__(self, base, tag, xy, kind='actual'):
         super().__init__(daemon=True)
-        self.base, self.tag, self.xy, self.stop = base, tag, xy, threading.Event()
+        self.base, self.tag, self.xy, self.kind, self.stop = base, tag, xy, kind, threading.Event()
 
     def run(self):
         while not self.stop.is_set():
             try:
-                api(self.base, '/api/positions/ingest', {'source': 'test', 'kind': 'actual',
+                api(self.base, '/api/positions/ingest', {'source': 'test', 'kind': self.kind,
                     'positions': [{'tag': self.tag, 'x': self.xy[0], 'y': self.xy[1]}]})
             except Exception:
                 pass
@@ -79,13 +129,17 @@ def wait_for(page, fn, what, timeout_s):
     raise AssertionError('Timed out waiting for ' + what)
 
 
+BENIGN_CONSOLE = ('favicon.ico',)   # a missing favicon is a harmless 404, not an app error
+
+
 def run(base_url, output):
     base = base_url.rstrip('/')
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     report = {'started_at': datetime.now(timezone.utc).isoformat(), 'base_url': base, 'groups': {},
-              'screenshots': [], 'page_errors': [], 'console_errors': [], 'failed': []}
+              'screenshots': [], 'page_errors': [], 'console_errors': [], 'failed': [], 'fatal': None}
     place_requests = []
+    senders = []
 
     def group(name, fn):
         try:
@@ -105,7 +159,7 @@ def run(base_url, output):
         report['screenshots'].append(str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path))
 
     def open_demo(page):
-        page.goto(base + '/#demo', wait_until='load')
+        page.goto(base + '/#demo', wait_until='domcontentloaded', timeout=60000)
         page.wait_for_selector('#demo-map .dm-floor', state='attached', timeout=15000)
         page.wait_for_selector('#demo-phone .ph', state='attached', timeout=15000)
 
@@ -117,7 +171,7 @@ def run(base_url, output):
         wait_for(page, lambda: page.get_attribute(sel, 'aria-pressed') == 'true', 'UI to show mode ' + mode, 10)
 
     def show_feed(page):
-        # wide layouts show the feed next to the booths; narrow ones hide it behind a tab
+        # wide layouts may show the feed next to the booths; narrower ones hide it behind a tab
         if page.locator('#demo-tab-feed').is_visible():
             page.click('#demo-tab-feed')
 
@@ -129,41 +183,90 @@ def run(base_url, output):
         show_feed(page)
         return page.locator('#demo-feed').inner_text()
 
-    sender = None
+    def seed_sim_review(page, tag, text):
+        """Simulation only routes simulated positions, so a simulated test tag stands in EdgeMind's strip."""
+        set_mode(page, 'simulation', actual=False, simulated=True)
+        sender = Sender(base, tag, EDGEMIND_XY, kind='simulated')
+        senders.append(sender)
+        sender.start()
+        try:
+            def at_booth():
+                snap = ws_snapshot(base, 'simulation')
+                return next((t['booth'] for t in snap['tags'] if t['tag'] == tag and t['booth']), None)
+            booth = None
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline and not booth:
+                booth = at_booth()
+            assert booth, 'Simulation test tag never reached a booth'
+            api(base, '/api/demo/review', {'tag': tag, 'booth_id': booth, 'stars': 4, 'text': text})
+        finally:
+            sender.stop.set()
+        wait_for(page, lambda: text in feed_text(page), 'seeded Simulation review in its feed', 5)
+
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(
                 executable_path=shutil.which('chromium') or shutil.which('chromium-browser'), headless=True,
                 args=['--no-sandbox', '--disable-dev-shm-usage'])
             report['browser_version'] = browser.version
-            context = browser.new_context(viewport={'width': 1440, 'height': 1000})
-            page = context.new_page()
-            page.on('pageerror', lambda e: report['page_errors'].append(str(e)))
-            page.on('console', lambda m: report['console_errors'].append(m.text) if m.type == 'error' else None)
 
-            def on_request(req):
-                if req.url.endswith('/api/demo/control') and req.method == 'POST':
-                    try:
-                        body = json.loads(req.post_data or '{}')
-                    except ValueError:
-                        return
-                    if body.get('action') == 'place':
-                        place_requests.append(body)
-            page.on('request', on_request)
+            def new_page(width=1440, height=1000):
+                """A fresh context+page, so every load exercises page and console errors again."""
+                context = browser.new_context(viewport={'width': width, 'height': height})
+                page = context.new_page()
+                page.on('pageerror', lambda e: report['page_errors'].append(str(e)))
+
+                def on_console(m):
+                    if m.type == 'error' and not any(b in (m.location.get('url') or '') for b in BENIGN_CONSOLE):
+                        report['console_errors'].append('%s (%s)' % (m.text, m.location.get('url')))
+                page.on('console', on_console)
+
+                def on_request(req):
+                    if req.url.endswith('/api/demo/control') and req.method == 'POST':
+                        try:
+                            body = json.loads(req.post_data or '{}')
+                        except ValueError:
+                            return
+                        if body.get('action') == 'place':
+                            place_requests.append(body)
+                page.on('request', on_request)
+                return context, page
+
+            # The dashboard shell's own endpoints (noise study, validation, ...) compute on their first request
+            # and block the server for seconds on a cold start; warm them so page loads are not timed against that.
+            for warm in ('/api/catalog', '/api/state', '/api/scenario-results', '/api/validation', '/api/noise-study'):
+                try:
+                    urllib.request.urlopen(base + warm, timeout=120).read()
+                except Exception as error:
+                    print('warm-up', warm, 'failed:', error, file=sys.stderr)
 
             # Start from a known state: Simulation, simulated crowd only.
             control(base, 'mode', mode='simulation')
             control(base, 'sources', actual=False, simulated=True)
 
-            # 1. layout x 4 viewports
+            # 1. layout x 4 viewports (a new browser context per viewport = a true fresh load)
             def layout():
                 problems = []
                 for w, h in VIEWPORTS:
-                    page.set_viewport_size({'width': w, 'height': h})
+                    context, page = new_page(w, h)
+                    pending = set()
+                    page.on('request', lambda r, pend=pending: pend.add(r.url))
+                    page.on('requestfinished', lambda r, pend=pending: pend.discard(r.url))
+                    page.on('requestfailed', lambda r, pend=pending: pend.discard(r.url))
                     errs_before = len(report['page_errors']) + len(report['console_errors'])
-                    open_demo(page)
-                    page.wait_for_timeout(1500)
                     tag = '%dx%d' % (w, h)
+                    try:
+                        open_demo(page)
+                    except Exception as error:
+                        t0 = time.monotonic()
+                        try:
+                            urllib.request.urlopen(base + '/', timeout=10).read()
+                            probe = 'GET / answered in %.2fs' % (time.monotonic() - t0)
+                        except Exception as e2:
+                            probe = 'GET / failed: %s' % e2
+                        raise AssertionError('%s: page did not load: %s (%s; pending: %s)' % (
+                            tag, str(error).splitlines()[0], probe, sorted(pending)[:5]))
+                    page.wait_for_timeout(1500)
                     if not page.evaluate('document.documentElement.scrollWidth <= innerWidth'):
                         problems.append(tag + ': horizontal overflow (scrollWidth %s > %s)' % (
                             page.evaluate('document.documentElement.scrollWidth'), w))
@@ -181,9 +284,11 @@ def run(base_url, output):
                         if not box or box['width'] < 50 or box['height'] < 50:
                             problems.append('%s: %s has no size' % (tag, label))
                     shot(page, 'layout-%s.png' % tag)
-                page.set_viewport_size({'width': 1440, 'height': 1000})
+                    context.close()
                 assert not problems, '; '.join(problems)
             group('layout', layout)
+
+            context, page = new_page()
 
             # 2. simulation crowd
             def crowd():
@@ -197,26 +302,29 @@ def run(base_url, output):
             group('simulation crowd', crowd)
 
             # 3. review flow (Real-time, actual only)
-            unique = 'verify-demo review ' + uuid.uuid4().hex[:8]
+            run_id = uuid.uuid4().hex[:8]
+            rt_text = 'verify-demo RT review ' + run_id
 
             def review():
-                nonlocal sender
                 set_mode(page, 'realtime', actual=True, simulated=False)
                 sender = Sender(base, 'TEST1', EDGEMIND_XY)
+                senders.append(sender)
                 sender.start()
                 wait_for(page, lambda: page.locator('#demo-map .dm-tag.is-actual').count() >= 1,
                          'TEST1 drawn solid on the map', 10)
                 control(base, 'follow', tag='TEST1')
                 phone = page.locator('#demo-phone')
-                wait_for(page, lambda: "You're at" in phone.locator('.ph-v-booth').inner_text()
-                         and phone.locator('.ph-v-booth').is_visible() and 'EdgeMind' in phone.locator('.ph-v-booth').inner_text(),
+                wait_for(page, lambda: phone.locator('.ph-v-booth').is_visible()
+                         and "You're at" in phone.locator('.ph-v-booth').inner_text()
+                         and 'EdgeMind' in phone.locator('.ph-v-booth').inner_text(),
                          "phone card 'You're at EdgeMind'", 10)
                 phone.locator('.ph-rate').click()
                 phone.locator('[data-star="5"]').click()
-                phone.locator('.ph-text').fill(unique)
+                phone.locator('.ph-text').fill(rt_text)
                 phone.locator('.ph-post').click()
-                wait_for(page, lambda: unique in feed_text(page), 'the review in the monitor Live feed', 5)
+                wait_for(page, lambda: rt_text in feed_text(page), 'the review in the monitor Live feed', 5)
                 shot(page, 'review-flow.png')
+                senders[-1].stop.set()
             group('review flow', review)
 
             # 4. drag release
@@ -242,45 +350,53 @@ def run(base_url, output):
                 shot(page, 'drag.png')
             group('drag release', drag)
 
-            # 5. reset
+            # 5. reset. Texts, not counts: each mode holds a unique review and only the reset mode loses it.
+            #    Sequence: Real-time has R (group 3). Seed Simulation with S1. Reset Simulation: S1 gone, R still
+            #    there. Seed Simulation with S2. Reset Real-time: R gone, S2 still there (and S1 stays gone).
             def reset():
-                if sender:
-                    sender.stop.set()
-                set_mode(page, 'simulation', actual=False, simulated=True)
-                # Simulation has feed items from group 2 (visits; a canned review if one arrived).
-                wait_for(page, lambda: feed_items(page) >= 1, 'a Simulation feed item before reset', 120)
-                page.once('dialog', lambda d: d.accept())
-                page.click('#demo-reset')
-                wait_for(page, lambda: feed_items(page) >= 0 and page.locator(FEED + '.is-review, ' + FEED + '.is-photo').count() == 0,
-                         'Simulation feed without review/photo items after reset', 5)
-                # Real-time is untouched: its review is still there.
+                s1, s2 = 'verify-demo SIM review A ' + run_id, 'verify-demo SIM review B ' + run_id
+                page.on('dialog', lambda d: d.accept())
                 set_mode(page, 'realtime', actual=True, simulated=False)
-                assert unique in feed_text(page), 'Real-time review vanished after resetting Simulation'
-                # Reset Real-time: its feed empties (the test sender is stopped).
-                page.once('dialog', lambda d: d.accept())
-                page.click('#demo-reset')
-                wait_for(page, lambda: feed_items(page) == 0, 'empty Real-time feed after reset', 5)
-                # Simulation still runs and fills again.
+                assert rt_text in feed_text(page), 'precondition: the group 3 Real-time review is missing'
+                seed_sim_review(page, 'TEST2', s1)
+
+                page.click('#demo-reset')           # resets Simulation
+                wait_for(page, lambda: s1 not in feed_text(page), 'Simulation review A gone after the Simulation reset', 5)
+                set_mode(page, 'realtime', actual=True, simulated=False)
+                assert rt_text in feed_text(page), 'Real-time review vanished after resetting Simulation'
+
+                seed_sim_review(page, 'TEST3', s2)
+                set_mode(page, 'realtime', actual=True, simulated=False)
+                page.click('#demo-reset')           # resets Real-time
+                wait_for(page, lambda: rt_text not in feed_text(page), 'Real-time review gone after the Real-time reset', 5)
                 set_mode(page, 'simulation', actual=False, simulated=True)
-                wait_for(page, lambda: feed_items(page) >= 1, 'Simulation feed refilling', 120)
+                text = feed_text(page)
+                assert s2 in text, 'Simulation review B vanished after resetting Real-time'
+                assert s1 not in text, 'Simulation review A came back'
                 shot(page, 'reset.png')
             group('reset', reset)
 
             browser.close()
+        # a page or console error anywhere in the run is a failure
+        if report['page_errors'] or report['console_errors']:
+            report['failed'].append('page/console errors')
+            print('FAIL page/console errors:', report['page_errors'] + report['console_errors'], flush=True)
+    except Exception as error:   # browser launch failure, control() failure, ...
+        report['fatal'] = '%s: %s' % (type(error).__name__, error)
+        print('FATAL', report['fatal'], flush=True)
     finally:
-        if sender:
+        for sender in senders:
             sender.stop.set()
         try:  # leave the server in Simulation, actual on / simulated off
             control(base, 'mode', mode='simulation')
             control(base, 'sources', actual=True, simulated=False)
         except Exception as error:
             print('Could not restore the server state:', error, file=sys.stderr)
-
-    report['place_requests_last'] = place_requests[-3:]
-    report['finished_at'] = datetime.now(timezone.utc).isoformat()
-    report['all_passed'] = not report['failed']
-    (output / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
-    print('Report:', output / 'report.json')
+        report['place_requests_last'] = place_requests[-3:]
+        report['finished_at'] = datetime.now(timezone.utc).isoformat()
+        report['all_passed'] = not report['failed'] and not report['fatal'] and len(report['groups']) == 5
+        (output / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
+        print('Report:', output / 'report.json')
     return 0 if report['all_passed'] else 1
 
 
@@ -288,5 +404,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--base-url', default='http://127.0.0.1:8000')
     parser.add_argument('--output', type=Path, default=ROOT / 'verification' / 'demo')
+    parser.add_argument('--allow-nonempty', action='store_true',
+                        help='skip the safety guard (non-loopback URL, existing reviews/photos, auto-reset on)')
     args = parser.parse_args()
+    refusal = guard(args.base_url.rstrip('/'), args.allow_nonempty)
+    if refusal:
+        print(refusal, file=sys.stderr)
+        sys.exit(2)
     sys.exit(run(args.base_url, args.output))
