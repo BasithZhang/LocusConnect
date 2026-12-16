@@ -65,6 +65,15 @@ Immersa XR, ChipCraft Labs, NestSense IoT, GreenCompute and Startup Alley. The v
   the **Actual** and **Simulated** toggles choose the sources: actual tags, simulated people, or both. Each mode keeps
   its own visits, reviews, photos and trails in `data/attendee/simulation/` and `data/attendee/realtime/`
   (`LOCUSCONNECT_ATTENDEE_DIR` changes that root). Simulated people are drawn hollow, actual tags solid.
+- **Real tag plus a crowd (Real-time).** With **Actual** and **Simulated crowd** both on, simulated people are a layer
+  on top of your real tag(s); turn **Simulated crowd** off to show only real tags. The monitor and phone then
+  auto-follow your real tag (a real kit first, then a `TEST#` tag), never a simulated person, unless you pick someone.
+- **Noise: On | Off** (monitor toolbar, default On). Off removes all position error at once: the simulated crowd is
+  exact (no jitter, blocked-link errors, dropouts or delay) and the test tag and **Move me** send exact positions.
+  It goes back to On on **Reset** and on a server restart; it is not saved.
+- **Presentation** (monitor toolbar) hides the sidebar and top bar, goes full screen if the browser allows it, and
+  enlarges the text for the back of the room. Leave with the same button or **Esc**; leaving `#demo` also exits.
+  The map and the phone use the whole window height; the phone's text grows with it.
 - **Reset** (asks for confirmation) clears the current mode: visits, reviews, photos and trails, and restarts the crowd.
   The other mode is not touched. **Auto-reset** does the same for the mode you switch to, on every mode switch.
   **Clear trails** only clears the trails.

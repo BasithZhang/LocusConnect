@@ -129,14 +129,6 @@
 .ph-tabs button[aria-current=page]{color:var(--blue)!important}
 .ph-badge{position:absolute;top:1px;left:calc(50% + 7px);background:var(--coral);color:#fff;font-style:normal;font-size:9.5px;font-weight:700;border-radius:9px;padding:0 5px;line-height:15px}
 
-/* small embedded frames (short projector screens) */
-@media (max-height:800px){
-  .ph-embedded{font-size:12px}
-  .ph-embedded .ph-head{padding:28px 12px 8px}
-  .ph-embedded .ph-body{padding:10px 10px 12px}
-  .ph-embedded .ph-card-head h3{font-size:17px}
-  .ph-embedded .ph-row{padding:7px 10px;min-height:40px}
-}
 @media (max-width:480px){.ph-embedded{border-radius:25px}}
 
 /* phone.html: the same view, full-screen */

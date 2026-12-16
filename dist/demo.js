@@ -128,6 +128,7 @@
     }
     lastMode = snap.mode;
     state.snapshot = snap;
+    if (window.LocusTestTag) window.LocusTestTag.setNoise(snap.noise !== false);
     syncModeBadge();
     if (snap.mode !== 'realtime' && testNames().length) releaseTestTags();   // test tags exist only in Real-time
 
@@ -155,14 +156,26 @@
     state.followed.tag = null; state.followed.grid = null; state.followed.path = null;
   }
 
-  // In Simulation, follow the first simulated person when nobody (or a person who left) is followed.
+  // Simulation: follow the first simulated person when nobody (or a person who left) is followed.
+  // Real-time: follow an actual tag (a real one first, then TEST#), never a simulated person, so the heatmap and the
+  // phone stay on the real person even with the simulated crowd layer on. A follow the presenter picked stays while it exists.
+  let manualFollow = null;
   function autoFollow(snap) {
-    if (snap.mode !== 'simulation' || Date.now() < followPendingUntil || drag) return;
-    const tags = snap.tags.filter(t => t.kind === 'simulated').map(t => t.tag).sort();
-    if (!tags.length) return;
-    if (snap.follow && snap.tags.some(t => t.tag === snap.follow)) return;
+    if (Date.now() < followPendingUntil || drag) return;
+    const cur = snap.follow ? snap.tags.find(t => t.tag === snap.follow) : null;
+    let pick = null;
+    if (snap.mode === 'simulation') {
+      if (cur) return;
+      pick = snap.tags.filter(t => t.kind === 'simulated').map(t => t.tag).sort()[0];
+    } else {
+      if (cur && (cur.kind !== 'simulated' || manualFollow === cur.tag)) return;
+      const isTest = window.LocusTestTag ? window.LocusTestTag.isTestName : () => false;
+      const actual = snap.tags.filter(t => t.kind === 'actual' && fin(t.x)).map(t => t.tag).sort();
+      pick = actual.find(t => !isTest(t)) || actual[0];
+    }
+    if (!pick) return;
     followPendingUntil = Date.now() + 2000;
-    control('follow', { tag: tags[0] }).catch(e => say(e.message, true));
+    control('follow', { tag: pick }).catch(e => say(e.message, true));
   }
 
   // ------------------------------------------------------------ shell
@@ -178,18 +191,25 @@
         '</div>' +
         '<div class="demo-sources" id="demo-sources" hidden><span class="demo-label">Sources</span>' +
           '<label><input type="checkbox" id="demo-src-actual"> Actual</label>' +
-          '<label><input type="checkbox" id="demo-src-sim"> Simulated</label></div>' +
+          '<label title="Add simulated people on top of your real tag(s); turn off to show only real tags"><input type="checkbox" id="demo-src-sim"> Simulated crowd</label></div>' +
         '<span class="demo-chip" id="demo-src-status" title="">Sources: —</span>' +
         '<span class="demo-sim"><span class="demo-chip" id="demo-sim-chip">Simulator —</span>' +
           '<button type="button" class="button demo-small" id="demo-sim-restart">Restart</button></span>' +
         '<label class="demo-people" for="demo-people"><span class="demo-label">People</span>' +
           '<input type="number" id="demo-people" min="1" max="60" step="1" value="25" inputmode="numeric"></label>' +
+        '<div class="demo-seg demo-seg-sm" role="group" aria-label="Noise" id="demo-noise" title="On: simulated UWB error (jitter, blocked links, dropouts, delay). Off: exact positions.">' +
+          '<span class="demo-label">Noise</span>' +
+          '<button type="button" data-noise="on" aria-pressed="true">On</button>' +
+          '<button type="button" data-noise="off" aria-pressed="false">Off</button></div>' +
         '<span class="demo-test" id="demo-test"><button type="button" class="button demo-small" id="demo-add-test">Add test tag</button>' +
           '<span class="demo-test-list" id="demo-test-list" aria-label="Test tags"></span></span>' +
         '<span class="demo-bar-end">' +
           '<span class="demo-plink"><button type="button" class="button demo-small" id="demo-phone-link" aria-expanded="false" aria-controls="demo-qr-pop">Phone link</button>' +
             '<div class="demo-qr-pop" id="demo-qr-pop" role="dialog" aria-label="Open the phone view on a phone" hidden></div></span>' +
           '<button type="button" class="button demo-small" id="demo-clear">Clear trails</button>' +
+          '<button type="button" class="button demo-small demo-present-btn" id="demo-present" aria-pressed="false" title="Hide the sidebar and top bar and go full screen (Esc to leave)">' +
+            '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+            '<span id="demo-present-text">Presentation</span></button>' +
           '<label class="demo-auto" title="Reset the mode you switch to, on every mode switch"><input type="checkbox" id="demo-auto-reset"> Auto-reset</label>' +
           '<button type="button" class="button demo-small demo-danger" id="demo-reset">Reset</button>' +
           '<span class="demo-conn" id="demo-conn" role="status">Connecting…</span>' +
@@ -269,6 +289,21 @@
     };
     $('demo-src-actual').addEventListener('change', srcChange);
     $('demo-src-sim').addEventListener('change', srcChange);
+    $('demo-noise').addEventListener('click', e => {
+      const b = e.target.closest('[data-noise]');
+      if (!b) return;
+      const on = b.dataset.noise === 'on';
+      if (state.snapshot && state.snapshot.noise === on) return;
+      noisePendingUntil = Date.now() + 1500;
+      setNoiseButtons(on);
+      act('noise', { on }, on ? 'Noise on: positions carry simulated UWB error.' : 'Noise off: positions are exact.');
+    });
+    $('demo-present').addEventListener('click', () => setPresenting(!presenting));
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || !presenting || !$('demo-qr-pop').hidden) return;   // Esc closes the phone-link popup first
+      setPresenting(false);
+    });
+    document.addEventListener('fullscreenchange', () => { if (presenting && !document.fullscreenElement) setPresenting(false); });
     $('demo-sim-restart').addEventListener('click', () => act('sim_restart', {}, 'Restarting the simulator…'));
     $('demo-people').addEventListener('change', () => {
       const el = $('demo-people');
@@ -300,6 +335,7 @@
     $('demo-truth').addEventListener('change', e => { state.showTruth = e.target.checked; render(); });
     $('demo-follow').addEventListener('change', e => {
       followPendingUntil = Date.now() + 2000;
+      manualFollow = e.target.value || null;
       act('follow', { tag: e.target.value || null });
     });
     root.querySelectorAll('.demo-tabs [data-tab]').forEach(b => b.addEventListener('click', () => {
@@ -319,6 +355,26 @@
     fitHeight();
     window.addEventListener('resize', fitHeight);
     if (window.ResizeObserver) new ResizeObserver(fitHeight).observe(root.querySelector('.demo-bar'));
+    if (window.ResizeObserver) new ResizeObserver(scalePhone).observe($('demo-phone'));
+    scalePhone();
+  }
+
+  // The phone is laid out as a ~700 px tall phone and scaled to the frame (CSS: .demo-phone .ph-embedded), so a taller
+  // frame shows bigger text instead of more empty space. Never below 0.85 (the content scrolls instead).
+  const PHONE_DESIGN_H = 700;
+  function scalePhone() {
+    const f = $('demo-phone');
+    if (!f || !f.clientHeight || page.hidden) return;
+    const H = f.clientHeight, W = f.clientWidth;
+    const pad = Math.max(10, Math.round(H * 0.016));
+    const ih = H - 2 * pad, iw = W - 2 * pad;
+    const s = Math.max(0.85, Math.min(2.4, ih / PHONE_DESIGN_H));
+    const set = (k, v) => { if (f.style.getPropertyValue(k) !== v) f.style.setProperty(k, v); };
+    set('--ph-pad', pad + 'px');
+    set('--ph-fr', Math.round(pad * 3.6) + 'px');
+    set('--ph-s', s.toFixed(3));
+    set('--ph-iw', (iw / s).toFixed(1) + 'px');
+    set('--ph-ih', (ih / s).toFixed(1) + 'px');
   }
 
   // side-by-side layouts: phone and monitor take the height left below the bar (the bar may wrap to two rows)
@@ -326,7 +382,7 @@
     const body = root.querySelector('.demo-body');
     if (!body || page.hidden) return;
     const top = body.getBoundingClientRect().top + window.scrollY;
-    const h = Math.max(420, Math.min(900, window.innerHeight - top - 22));
+    const h = Math.max(420, window.innerHeight - top - 16);
     body.style.setProperty('--demo-h', h + 'px');
   }
 
@@ -405,7 +461,31 @@
     const b = state.venue && state.venue.booths.find(x => x.id === id);
     return b ? b.name : String(id ?? '');
   };
-  let sourcesPendingUntil = 0, autoPendingUntil = 0;
+  let sourcesPendingUntil = 0, autoPendingUntil = 0, noisePendingUntil = 0;
+  function setNoiseButtons(on) {
+    $('demo-noise').querySelectorAll('[data-noise]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.noise === 'on') === on)));
+  }
+
+  // Presentation: hide the dashboard's sidebar and top bar (html.demo-presenting), go full screen if the browser lets us.
+  let presenting = false;
+  function setPresenting(on) {
+    on = !!on;
+    if (on === presenting) return;
+    presenting = on;
+    document.documentElement.classList.toggle('demo-presenting', on);
+    const btn = $('demo-present');
+    if (btn) { btn.setAttribute('aria-pressed', String(on)); $('demo-present-text').textContent = on ? 'Exit presentation' : 'Presentation'; }
+    try {
+      if (on && document.documentElement.requestFullscreen) {
+        const p = document.documentElement.requestFullscreen();
+        if (p && p.catch) p.catch(() => {});
+      } else if (!on && document.fullscreenElement && document.exitFullscreen) {
+        const p = document.exitFullscreen();
+        if (p && p.catch) p.catch(() => {});
+      }
+    } catch (_) { /* full screen is optional */ }
+    requestAnimationFrame(() => { fitHeight(); window.dispatchEvent(new Event('resize')); });
+  }
 
   function syncSources(force) {
     const s = state.snapshot;
@@ -462,6 +542,7 @@
     $('demo-mode-rt').setAttribute('aria-pressed', String(rt));
     $('demo-sources').hidden = !rt;
     syncSources(false);
+    if (Date.now() >= noisePendingUntil) setNoiseButtons(s.noise !== false);
     if (Date.now() >= autoPendingUntil) $('demo-auto-reset').checked = !!s.auto_reset;
 
     const st = Array.isArray(s.sources_status) ? s.sources_status : [];
@@ -769,6 +850,7 @@
       if (!d.moved && !d.followed && e.type === 'pointerup') {
         drag = null;
         followPendingUntil = Date.now() + 2000;
+        manualFollow = d.tag;
         act('follow', { tag: d.tag });
       } else {
         endDrag(true);                       // release (or a lost pointer) ends the drag: dragging false
@@ -998,6 +1080,7 @@
   function onRoute() {
     const isDemo = location.hash.slice(1).split('?')[0] === 'demo';
     syncModeBadge();
+    if (!isDemo) setPresenting(false);
     if (window.LocusTestTag) { if (isDemo) window.LocusTestTag.resume(); else window.LocusTestTag.pause(); }   // not on screen: send nothing
     if (isDemo) { start(); requestAnimationFrame(fitHeight); render(); }
   }

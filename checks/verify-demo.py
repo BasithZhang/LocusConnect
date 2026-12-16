@@ -21,7 +21,8 @@ Restart the server (with a fresh empty folder) for a clean run. Because groups
 or photos, against auto-reset being on, or against a non-loopback --base-url.
 --allow-nonempty overrides all of that (it WILL wipe that data). Groups: layout
 (4 viewports), simulation crowd, review flow, drag release, reset,
-test tag (Add test tag, arrow keys, drag, remove), move me (phone: embedded and stand-alone). The JSON
+test tag (Add test tag, arrow keys, drag, remove), move me (phone: embedded and stand-alone), presentation, noise
+switch, real-time crowd layer (a real tag auto-followed beside simulated people). The JSON
 report and screenshots go to verification/demo/. Exit code 0 only if every
 group passes. At the end the server is put back in Simulation, actual on /
 simulated off.
@@ -485,6 +486,90 @@ def run(base_url, output):
                 wait_for(page, lambda: (snap_tag(tag2) or {}).get('x') is None, 'the stand-alone test tag fading after its page closed', 5)
             group('move me', move_me)
 
+            # 8. Presentation (1920x1080): hides the dashboard sidebar and top bar, the map grows, Esc / the button / leaving #demo exit
+            def presentation():
+                set_mode(page, 'simulation', actual=False, simulated=True)
+                context2, pg = new_page(1920, 1080)
+                try:
+                    open_demo(pg)
+                    pg.wait_for_timeout(1500)
+                    size = lambda sel: (lambda b: (b['width'], b['height']))(pg.locator(sel).bounding_box())
+                    side_before, top_before = pg.locator('.sidebar').is_visible(), pg.locator('.topbar').is_visible()
+                    assert side_before and top_before, 'the sidebar and top bar should show before Presentation'
+                    map0, phone0 = size('#demo-map'), size('#demo-phone')
+                    pg.click('#demo-present')
+                    wait_for(pg, lambda: not pg.locator('.sidebar').is_visible(), 'the sidebar hidden in Presentation', 5)
+                    pg.wait_for_timeout(800)
+                    assert not pg.locator('.topbar').is_visible(), 'the top bar should be hidden in Presentation'
+                    assert pg.get_attribute('#demo-present', 'aria-pressed') == 'true'
+                    map1, phone1 = size('#demo-map'), size('#demo-phone')
+                    assert map1[0] > map0[0] or map1[1] > map0[1], 'the map did not grow: %r -> %r' % (map0, map1)
+                    assert phone1[1] > phone0[1], 'the phone did not grow: %r -> %r' % (phone0, phone1)
+                    assert pg.evaluate('document.documentElement.scrollWidth <= innerWidth'), 'horizontal overflow in Presentation'
+                    report['presentation_1920x1080'] = {'map_before': map0, 'map_after': map1, 'phone_before': phone0, 'phone_after': phone1}
+                    shot(pg, 'presentation-1920x1080.png')
+                    pg.click('#demo-present')                                   # the same button leaves
+                    wait_for(pg, lambda: pg.locator('.sidebar').is_visible() and pg.locator('.topbar').is_visible(), 'the dashboard back after leaving', 5)
+                    pg.wait_for_timeout(800)
+                    map2 = size('#demo-map')
+                    assert abs(map2[0] - map0[0]) < 3 and abs(map2[1] - map0[1]) < 3, 'the map did not return to its size: %r vs %r' % (map2, map0)
+                    pg.click('#demo-present')                                   # Esc leaves too
+                    wait_for(pg, lambda: not pg.locator('.sidebar').is_visible(), 'Presentation again', 5)
+                    pg.keyboard.press('Escape')
+                    wait_for(pg, lambda: pg.locator('.sidebar').is_visible(), 'Esc leaving Presentation', 5)
+                    pg.click('#demo-present')                                   # leaving #demo leaves
+                    wait_for(pg, lambda: not pg.locator('.sidebar').is_visible(), 'Presentation a third time', 5)
+                    pg.evaluate("location.hash = 'live'")
+                    wait_for(pg, lambda: pg.locator('.sidebar').is_visible(), 'leaving #demo ending Presentation', 5)
+                finally:
+                    context2.close()
+            group('presentation', presentation)
+
+            # 9. Noise switch (Simulation): the toolbar sends the control, the snapshot says noise false, followed dots match the truth, Reset puts it back on
+            def noise():
+                set_mode(page, 'simulation', actual=False, simulated=True)
+                control(base, 'noise', on=True)
+                wait_for(page, lambda: page.get_attribute('#demo-noise [data-noise="on"]', 'aria-pressed') == 'true', 'Noise shown On', 10)
+                with page.expect_request(lambda r: r.url.endswith('/api/demo/control') and 'noise' in (r.post_data or '')) as sent:
+                    page.click('#demo-noise [data-noise="off"]')
+                body = json.loads(sent.value.post_data)
+                assert body == {'action': 'noise', 'on': False}, body
+                wait_for(page, lambda: ws_snapshot(base, 'simulation').get('noise') is False, 'the snapshot showing noise: false', 5)
+                assert page.get_attribute('#demo-noise [data-noise="off"]', 'aria-pressed') == 'true'
+                page.wait_for_timeout(2500)                                      # in-flight delayed readings drain
+                exact = total = 0
+                for _ in range(6):
+                    snap = ws_snapshot(base, 'simulation')
+                    truth = {t['tag']: (t['x'], t['y']) for t in snap['truth']}
+                    for t in snap['tags']:
+                        if t['kind'] == 'simulated' and t['x'] is not None and t['tag'] in truth:
+                            total += 1
+                            exact += abs(t['x'] - truth[t['tag']][0]) < 0.001 and abs(t['y'] - truth[t['tag']][1]) < 0.001
+                    page.wait_for_timeout(500)
+                assert total >= 10 and exact >= 0.8 * total, 'with Noise off only %d of %d followed positions equal the truth' % (exact, total)
+                control(base, 'reset')                                           # the hub's Reset puts the noise back on
+                wait_for(page, lambda: ws_snapshot(base, 'simulation').get('noise') is True, 'Reset putting Noise back on', 5)
+                wait_for(page, lambda: page.get_attribute('#demo-noise [data-noise="on"]', 'aria-pressed') == 'true', 'the toolbar showing Noise On again', 5)
+            group('noise switch', noise)
+
+            # 10. Real-time with a real tag plus the simulated crowd layer: the actual tag is auto-followed, the layer can be turned off
+            def crowd_layer():
+                set_mode(page, 'realtime', actual=True, simulated=True)
+                control(base, 'follow', tag=None)
+                sender = Sender(base, 'TEST1', EDGEMIND_XY)
+                senders.append(sender)
+                sender.start()
+                try:
+                    wait_for(page, lambda: page.locator('#demo-map .dm-tag.is-sim').count() >= 3, 'simulated people as a layer in Real-time', 60)
+                    wait_for(page, lambda: ws_snapshot(base, 'realtime').get('follow') == 'TEST1', 'TEST1 auto-followed with the crowd present', 10)
+                    assert 'Simulated crowd' in page.inner_text('#demo-sources'), 'the Simulated checkbox should read as a crowd layer'
+                    page.uncheck('#demo-src-sim')
+                    wait_for(page, lambda: page.locator('#demo-map .dm-tag.is-sim').count() == 0, 'the hollow dots gone after turning Simulated off', 6)
+                    assert page.locator('#demo-map .dm-tag.is-actual').count() >= 1, 'the real tag should stay'
+                finally:
+                    sender.stop.set()
+            group('real-time crowd layer', crowd_layer)
+
             browser.close()
         # a page or console error anywhere in the run is a failure
         if report['page_errors'] or report['console_errors']:
@@ -503,7 +588,7 @@ def run(base_url, output):
             print('Could not restore the server state:', error, file=sys.stderr)
         report['place_requests_last'] = place_requests[-3:]
         report['finished_at'] = datetime.now(timezone.utc).isoformat()
-        report['all_passed'] = not report['failed'] and not report['fatal'] and len(report['groups']) == 7
+        report['all_passed'] = not report['failed'] and not report['fatal'] and len(report['groups']) == 10
         (output / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
         print('Report:', output / 'report.json')
     return 0 if report['all_passed'] else 1
