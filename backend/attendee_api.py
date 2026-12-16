@@ -33,7 +33,7 @@ MAX_PHOTO_B64 = (MAX_PHOTO_BYTES + 2) // 3 * 4 + 64   # base64 of 2 MB, plus roo
 _NEEDS: dict[str, set[str]] = {
     "mode": {"mode"}, "sources": {"actual", "simulated"}, "follow": {"tag"}, "reset": set(),
     "auto_reset": {"on"}, "people": {"n"}, "place": {"tag", "x", "y", "dragging"}, "clear_trails": set(),
-    "hide": {"id"}, "sim_restart": set(),
+    "hide": {"id"}, "sim_restart": set(), "noise": {"on"},
 }
 
 
@@ -41,7 +41,7 @@ class DemoControl(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     action: Literal["mode", "sources", "follow", "reset", "auto_reset", "people", "place", "clear_trails", "hide",
-                    "sim_restart"]
+                    "sim_restart", "noise"]
     mode: Literal["simulation", "realtime"] | None = None
     actual: bool | None = None
     simulated: bool | None = None
@@ -279,7 +279,7 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
 
     def settings() -> dict:
         return {"mode": hub.mode, "sources": dict(hub.sources), "auto_reset": hub.auto_reset,
-                "follow": hub.follow, "people": hub.people}
+                "follow": hub.follow, "people": hub.people, "noise": hub.noise}
 
     @application.get("/api/demo/venue")
     async def demo_venue():
@@ -328,9 +328,11 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
                 hub.place(c.tag, c.x, c.y, c.dragging, stream.clock())
             elif c.action == "clear_trails":
                 hub.clear_trails()
+            elif c.action == "noise":
+                hub.set_noise(c.on)
             elif c.action == "sim_restart":
                 if sim is not None:
-                    sim.restart(hub.people)
+                    sim.restart(hub.people, hub.noise)
             else:
                 hub.hide(c.id)
         except ValueError as error:

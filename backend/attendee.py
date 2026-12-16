@@ -116,7 +116,8 @@ class DemoHub:
         self._grid_sent: float | None = None  # when the followed grid was last included in a snapshot
         self.sim: dict = {"status": "stopped", "reason": "", "people": 0}  # filled by the simulator runner
         self.people: int = PEOPLE_DEFAULT  # crowd size asked of the live simulator
-        # Commands for the live simulator ({"cmd": "place" | "people" | "reset", ...}); the API drains this list
+        self.noise: bool = True            # False: simulated crowd, test tags and Move me send exact positions
+        # Commands for the live simulator ({"cmd": "place" | "people" | "noise" | "reset", ...}); the API drains this list
         # and sends each one to every open /ws/positions/ingest socket.
         self.commands: list[dict] = []
         self._states = {m: self._new_state(m) for m in MODES}
@@ -170,7 +171,16 @@ class DemoHub:
         st.open.clear()
         st.pending.clear()
         st.dragging.clear()
+        if not self.noise:
+            self.set_noise(True)  # a reset also puts the noise back on
         self.commands.append({"cmd": "reset"})
+
+    def set_noise(self, on: bool) -> None:
+        """Noise on (default): UWB-like error on the simulated crowd and the test tags. Off: exact positions."""
+        if type(on) is not bool:
+            raise ValueError("noise must be true or false")
+        self.noise = on
+        self.commands.append({"cmd": "noise", "on": on})
 
     def set_people(self, n: int) -> None:
         if type(n) is not int or not PEOPLE_MIN <= n <= PEOPLE_MAX:
@@ -387,6 +397,7 @@ class DemoHub:
             "mode": self.mode,
             "sources": dict(self.sources),
             "auto_reset": self.auto_reset,
+            "noise": self.noise,
             "follow": self.follow,
             "tags": tags,
             "truth": truth,

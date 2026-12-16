@@ -7,7 +7,7 @@ Steps a JuPedSim crowd (backend/live_crowd.py) in real time. Every 0.2 s it send
     5 Hz per tag, body-blocked links, dropouts) that have *arrived* by then, each with t = its measurement time;
   * {"source": "live-sim", "kind": "truth", "positions": [...]}: the exact positions.
 Messages hold at most 500 positions. The socket's {"accepted": n} / {"error": ...} replies are read and ignored;
-messages with a "cmd" key are obeyed: place {tag, x, y}, people {n}, reset. About 30 % of finished booth visits
+messages with a "cmd" key are obeyed: place {tag, x, y}, people {n}, noise {on}, reset. About 30 % of finished booth visits
 (stood >= 20 s) post a canned review to POST /api/demo/review; the hub decides (409 = it saw no visit; ignored).
 
 --exit-on-stdin-eof: exit as soon as stdin closes. The fog node (backend/sim_process.py) starts the simulator with a
@@ -150,6 +150,10 @@ class LiveSim:
                     self.crowd.place(str(msg["tag"]), x, y)
             elif cmd == "people":
                 self.crowd.set_people(int(msg["n"]))
+            elif cmd == "noise":
+                if type(msg["on"]) is not bool:
+                    raise TypeError("on must be a bool")
+                self.uwb.exact = not msg["on"]
             elif cmd == "reset":
                 self.crowd.reset()
                 self.uwb.forget()
@@ -260,6 +264,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--tag-prefix", default="S",
                     help="start of every tag id (must start with S); the fog node gives each run its own")
+    ap.add_argument("--no-noise", action="store_true", help="start with exact positions (no UWB error)")
     ap.add_argument("--venue", default="classroom_9x7")
     ap.add_argument("--dry-run", type=float, default=None, metavar="SECONDS")
     ap.add_argument("--exit-on-stdin-eof", action="store_true",
@@ -268,6 +273,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.exit_on_stdin_eof:
         exit_on_stdin_eof()
     sim = LiveSim(load_venue(args.venue), people=args.people, seed=args.seed, tag_prefix=args.tag_prefix)
+    if args.no_noise:
+        sim.command({"cmd": "noise", "on": False})
     if args.dry_run is not None:
         dry_run(sim, args.dry_run)
         return 0

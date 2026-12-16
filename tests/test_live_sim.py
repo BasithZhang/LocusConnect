@@ -54,6 +54,18 @@ def test_uwb_rate_limit_per_tag():
     assert model.measure("A", 1, 1, 10.2, bodies_between=0) is not None
 
 
+def test_uwb_exact_mode_is_exact_undropped_and_undelayed():
+    model = UwbModel(ANCHORS, seed=5)
+    model.exact = True
+    got = _readings(model, 2000, bodies=8)
+    assert all(r is not None for r in got)
+    assert all((r.x, r.y) == (4.5, 3.5) and r.t_arrive == r.t_measured for r in got)
+    assert model.measure("T1", 4.5, 3.5, 1999 * 0.2 + 0.05, bodies_between=0) is None   # still 5 Hz at most
+    model.exact = False
+    later = [model.measure("T1", 4.5, 3.5, 1000 + i * 0.2, bodies_between=0) for i in range(50)]
+    assert any((r.x, r.y) != (4.5, 3.5) for r in later if r)
+
+
 # ---------------------------------------------------------------- crowd (needs jupedsim)
 
 def _crowd(people: int, seed: int):
@@ -153,6 +165,36 @@ def _live_sim_module():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def test_noise_command_makes_simulated_equal_truth():
+    live_sim = _live_sim_module()
+    sim = live_sim.LiveSim(load_venue(), people=6, seed=3)
+    sim.command({"cmd": "noise", "on": False})
+    sim.command({"cmd": "noise", "on": "no"})      # a bad value is ignored
+    assert sim.uwb.exact is True
+    base = 1000.0
+    checked = 0
+    for i in range(60):
+        msgs = sim.advance(base + (i + 1) * 0.2)
+        truth = {p["tag"]: (p["x"], p["y"]) for m in msgs if m["kind"] == "truth" for p in m["positions"]}
+        for m in msgs:
+            if m["kind"] == "simulated":
+                for p in m["positions"]:
+                    assert (p["x"], p["y"]) == truth[p["tag"]]
+                    checked += 1
+    assert checked > 50
+    sim.command({"cmd": "noise", "on": True})
+    assert sim.uwb.exact is False
+
+
+def test_no_noise_flag_starts_exact(capsys):
+    live_sim = _live_sim_module()
+    assert live_sim.main(["--dry-run", "3", "--seed", "1", "--people", "4", "--no-noise"]) == 0
+    rows = [__import__("json").loads(ln) for ln in capsys.readouterr().out.splitlines() if ln.strip()]
+    truth = {(p["tag"], p["t"]): (p["x"], p["y"]) for m in rows if m["kind"] == "truth" for p in m["positions"]}
+    sims = [p for m in rows if m["kind"] == "simulated" for p in m["positions"]]
+    assert sims and all(truth[(p["tag"], p["t"])] == (p["x"], p["y"]) for p in sims)
 
 
 def test_jittered_wall_clock_keeps_5hz_per_tag():

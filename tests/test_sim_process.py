@@ -111,6 +111,25 @@ def test_default_command(monkeypatch):
     assert "--exit-on-stdin-eof" in cmd
 
 
+def test_noise_off_adds_the_flag(monkeypatch):
+    monkeypatch.delenv("LOCUSCONNECT_SIM_CMD", raising=False)
+    sim = SimProcess(URL)
+    assert "--no-noise" not in sim.command(5)
+    assert sim.command(5, "S", noise=False)[-1] == "--no-noise"
+    seen = []
+    monkeypatch.setattr(sim_process.subprocess, "Popen", lambda cmd, **kw: seen.append(cmd) or _FakeProc())
+    monkeypatch.setattr(sim_process.importlib.util, "find_spec", lambda name: object())
+    sim.start(5, noise=False)
+    assert seen[0][-1] == "--no-noise"
+
+
+class _FakeProc:
+    stdin = None
+
+    def poll(self):
+        return None
+
+
 def test_command_override_forms(monkeypatch):
     monkeypatch.setenv("LOCUSCONNECT_SIM_CMD", json.dumps(["py", "x.py", "--n", "{people}", "--u", "{url}"]))
     assert SimProcess(URL).command(4) == ["py", "x.py", "--n", "4", "--u", URL]

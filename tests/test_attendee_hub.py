@@ -370,6 +370,18 @@ def test_people_and_reset_queue_commands(hub):
     assert hub.commands == [{"cmd": "people", "n": 40}, {"cmd": "reset"}]
 
 
+def test_noise_switch_and_reset(hub):
+    assert hub.noise is True and hub.snapshot(100.0)["noise"] is True
+    hub.set_noise(False)
+    assert hub.noise is False and hub.snapshot(100.0)["noise"] is False
+    for bad in (1, "off", None):
+        with pytest.raises(ValueError):
+            hub.set_noise(bad)
+    hub.reset()
+    assert hub.noise is True
+    assert hub.commands == [{"cmd": "noise", "on": False}, {"cmd": "noise", "on": True}, {"cmd": "reset"}]
+
+
 def test_store_skips_records_missing_keys(tmp_path):
     """E4: a valid-JSON line without the keys the snapshot reads is skipped, like a torn line."""
     d = tmp_path / "realtime"

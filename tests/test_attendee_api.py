@@ -222,6 +222,9 @@ def test_control_validation(client, app):
     assert control(client, action="place", tag="P1", x=1.0, y=1.0).status_code == 422  # dragging missing
     assert control(client, action="follow", tag="").status_code == 422
     assert hub.people == 25
+    for bad in ({"on": "yes"}, {"on": 1}, {}, {"on": False, "n": 1}):
+        assert control(client, action="noise", **bad).status_code == 422
+    assert hub.noise is True
     assert control(client, action="people", n=30).status_code == 200 and hub.people == 30
 
 
@@ -256,6 +259,20 @@ def test_commands_reach_ingest_sockets(client, app, clock):
         assert control(client, action="reset").status_code == 200
         assert sim.receive_json() == {"cmd": "reset"}
     assert hub.commands == []
+
+
+def test_noise_control_snapshot_and_command(client, app, clock):
+    hub = app.state.attendee
+    assert hub.snapshot(clock[0])["noise"] is True
+    with client.websocket_connect("/ws/positions/ingest") as sim:
+        r = control(client, action="noise", on=False)
+        assert r.status_code == 200 and r.json()["noise"] is False
+        assert sim.receive_json() == {"cmd": "noise", "on": False}
+        assert hub.snapshot(clock[0])["noise"] is False
+        assert control(client, action="reset").status_code == 200   # reset puts the noise back on
+        assert sim.receive_json() == {"cmd": "noise", "on": True}
+        assert sim.receive_json() == {"cmd": "reset"}
+        assert hub.snapshot(clock[0])["noise"] is True
 
 
 def test_demo_venue(client):

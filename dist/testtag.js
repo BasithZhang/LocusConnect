@@ -4,7 +4,8 @@
 (() => {
   'use strict';
   if (window.LocusTestTag) return;
-  const SIGMA = 0.10;             // metres per axis
+  const SIGMA = 0.10;             // metres per axis while the hub's Noise switch is on
+  let noisy = true;               // the hub's `noise` flag (monitor toolbar); off -> exact positions
   const EVERY_MS = 200;           // a position counts for 1 s, so 5 Hz keeps the tag fresh
   const ENDPOINT = '/api/positions/ingest';
   const TEST_RE = /^TEST(\d+)$/;
@@ -27,7 +28,7 @@
   function build() {
     const positions = [];
     for (const [tag, e] of entries) {
-      positions.push({ tag, x: round3(e.x + SIGMA * gauss()), y: round3(e.y + SIGMA * gauss()) });
+      positions.push({ tag, x: round3(e.x + (noisy ? SIGMA : 0) * gauss()), y: round3(e.y + (noisy ? SIGMA : 0) * gauss()) });
     }
     return positions.length ? { source: 'test', kind: 'actual', positions } : null;
   }
@@ -50,6 +51,8 @@
 
   const api = {
     SIGMA, EVERY_MS, gauss, setRoom, place,
+    /** Follow the hub's Noise switch: `false` sends exact positions (sigma 0). */
+    setNoise(on) { noisy = on !== false; },
     /** The next free TEST number among the given tag names and the tags this page already sends. */
     nextName(tagNames) {
       let n = 0;

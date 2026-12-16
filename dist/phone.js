@@ -293,6 +293,7 @@
     function onFrame(snap) {
       if (st.mode !== null && snap.mode !== st.mode) { resetSession(); toast('Switched to ' + (MODE_LABEL[snap.mode] || snap.mode) + '.'); }
       st.mode = snap.mode;
+      if (window.LocusTestTag) window.LocusTestTag.setNoise(snap.noise !== false);   // Move me: sigma 0 while Noise is off
       if (st.move && snap.mode !== 'realtime') stopMove();
       if (!standalone) {
         const tag = snap.follow || null;

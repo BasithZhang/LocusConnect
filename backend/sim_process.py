@@ -5,7 +5,7 @@ simulated source on (`sync`). The child gets a stdin pipe and `--exit-on-stdin-e
 closes and the simulator exits too, so it never outlives the fog node.
 
 LOCUSCONNECT_SIM_CMD overrides the command: a JSON list of strings, or a plain string split like a shell would;
-"{url}", "{people}" and "{prefix}" (the run's tag id prefix) in it are filled in. LOCUSCONNECT_SIM_CMD=off never starts a child (status "stopped",
+"{url}", "{people}" and "{prefix}" (the run's tag id prefix) in it are filled in (it does not get `--no-noise`). LOCUSCONNECT_SIM_CMD=off never starts a child (status "stopped",
 reason "disabled"); the test suite sets it. This module never imports jupedsim, it only looks for it.
 """
 from __future__ import annotations
@@ -85,14 +85,15 @@ class SimProcess:
         self._run = max(self._run + 1, int(time.time()))
         return f"S{_base36(self._run)}-"
 
-    def command(self, people: int, prefix: str = "S") -> list[str] | None:
-        """The command line for `people` people; None when starting is disabled."""
+    def command(self, people: int, prefix: str = "S", noise: bool = True) -> list[str] | None:
+        """The command line for `people` people (`--no-noise` when noise is off); None when starting is disabled."""
         template = self._override()
         if template == "off":
             return None
         if template is None:
-            return [sys.executable, str(LIVE_SIM), "--url", self.url, "--people", str(people), "--tag-prefix", prefix,
-                    "--exit-on-stdin-eof"]
+            cmd = [sys.executable, str(LIVE_SIM), "--url", self.url, "--people", str(people), "--tag-prefix", prefix,
+                   "--exit-on-stdin-eof"]
+            return cmd if noise else cmd + ["--no-noise"]
         return [part.replace("{url}", self.url).replace("{people}", str(people)).replace("{prefix}", prefix)
                 for part in template]
 
@@ -113,13 +114,13 @@ class SimProcess:
     def running(self) -> bool:
         return self.proc is not None and self.proc.poll() is None
 
-    def start(self, people: int) -> None:
+    def start(self, people: int, noise: bool = True) -> None:
         """Start the child unless it is already running (or disabled, or JuPedSim is missing)."""
         if self.running() or self._blocked() is not None:
             return
         self._drop()
         try:
-            self.proc = subprocess.Popen(self.command(people, self.next_prefix()), stdin=subprocess.PIPE, cwd=ROOT)
+            self.proc = subprocess.Popen(self.command(people, self.next_prefix(), noise), stdin=subprocess.PIPE, cwd=ROOT)
         except OSError as error:
             self.error = f"Could not start the simulator: {error}"
             return
@@ -149,15 +150,15 @@ class SimProcess:
         except OSError:
             pass
 
-    def restart(self, people: int) -> None:
+    def restart(self, people: int, noise: bool = True) -> None:
         self.stop()
-        self.start(people)
+        self.start(people, noise)
 
     def sync(self, hub: Any) -> None:
         """Run the child exactly when the hub needs simulated positions: Simulation, or Real-time with simulated on."""
         wanted = hub.mode == "simulation" or (hub.mode == "realtime" and bool(hub.sources.get("simulated")))
         if wanted:
-            self.start(hub.people)
+            self.start(hub.people, getattr(hub, "noise", True))
         elif self.proc is not None:
             self.stop()
 

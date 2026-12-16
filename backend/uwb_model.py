@@ -3,7 +3,8 @@
 Pure Python (`random`, `math`) so it is testable without numpy. Loosely after venue-sim's `uwb_stream`:
 per-axis Gaussian noise σ; each body standing between the tag and an anchor adds a chance that the solve uses a
 blocked link, which adds a larger error (σ_nlos, biased away from the true point); a reading is dropped with
-probability `dropout`; it arrives `delay` seconds after it was measured.
+probability `dropout`; it arrives `delay` seconds after it was measured. With `exact` on, none of that applies: the
+reading is the true point, never dropped, and arrives at once (the 5 Hz per-tag rate limit still holds).
 """
 from __future__ import annotations
 
@@ -32,6 +33,7 @@ class UwbModel:
         self.dropout = dropout
         self.delay = delay
         self.period = 1.0 / rate_hz
+        self.exact = False
         self.rng = random.Random(seed)
         self._last: dict[str, float] = {}
 
@@ -45,6 +47,8 @@ class UwbModel:
         if last is not None and t - last < self.period - 1e-6:
             return None
         self._last[tag] = t
+        if self.exact:
+            return Reading(tag, x, y, t, t)
         rng = self.rng
         if rng.random() < self.dropout:
             return None
