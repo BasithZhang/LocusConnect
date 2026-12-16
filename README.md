@@ -20,7 +20,7 @@ The pipeline is **simulator / JuPedSim replay (+ UWB measurement model) → fog 
 | During the event | **Live Operations** (`#operations`) | Control-room view: risk per zone (density, crowd pressure, modelled heat and sound), sensors, 2–5 min forecast, attendee reports. |
 | | **Crowd Companion** (`#companion`) | Attendee phone app: you-are-here map, calm and shortest routes, nearby booths and waits, alerts, meeting point, help and reports. |
 | | Exhibitor Portal (`#portal?run=…&booth=…`) | One booth's numbers against the venue median. |
-| | **Attendee Demo** (`#demo`) | A visitor's phone beside the organizer's monitor, in a 9 × 7 m classroom tech expo. Simulation (live JuPedSim crowd) or Real-time (actual tags), booth cards by UWB position, visit-gated reviews and photos, heatmap, live feed. Stand-alone phone page at `/phone.html`. See "Attendee Demo" below. |
+| | **Attendee Demo** (`#demo`) | A visitor's phone beside the organizer's monitor, in a 9 × 7 m classroom tech expo. Simulation (live JuPedSim crowd) or Real-time (actual tags), booth cards by UWB position, visit-gated reviews and photos, heatmap, live feed. Stand-alone phone page at `/phone.html`. See "Attendee Demo" above. |
 
 ## Crowding rule
 
@@ -80,9 +80,15 @@ Immersa XR, ChipCraft Labs, NestSense IoT, GreenCompute and Startup Alley. The v
 - **LAN option.** By default the server listens on 127.0.0.1, so only this computer can open it. To let phones on the
   same Wi-Fi connect, remove `rem` from the `set LOCUSCONNECT_HOST=0.0.0.0` line in `start_windows.bat` (or set
   `LOCUSCONNECT_HOST=0.0.0.0` yourself), restart, and open `http://<this PC's Wi-Fi IP>:8000/phone.html` on the phone.
-  There is no login, so use it only on a network you trust.
+  There is no login, so use it only on a network you trust. Notes for the day:
+  - The first time Windows asks, allow Python through the **Windows Firewall on Private networks** (or set the Wi-Fi
+    network's profile to Private in Settings). Without it, phones cannot connect even with the right address.
+  - Many campus Wi-Fi networks use client isolation, so a phone cannot reach the PC at all. Use a phone hotspot or
+    your own router instead.
+  - Open the phone URL once on the phone before presenting, to confirm it loads.
+- **Before presenting,** open the dashboard once: the first load computes some pages and can take several seconds.
 - **Test tag and Move me.** **Add test tag** creates a `TEST#` tag you can drag on the map (or move with the arrow
-  keys) in Real-time. On the phone, **Move me** lets you drag your own dot on the phone's map.
+  keys) in Real-time. On the phone, **Move me** (Real-time only) lets you drag your own dot on the phone's map.
 - **Send positions from a script** (standard library only), then switch to Real-time and turn **Actual** on:
 
   ```sh
@@ -90,7 +96,8 @@ Immersa XR, ChipCraft Labs, NestSense IoT, GreenCompute and Startup Alley. The v
   .venv\Scripts\python.exe scripts/send_positions.py --csv path.csv --tag T01  # replay a CSV with columns t,x,y
   ```
 
-  On Linux / macOS use `.venv/bin/python`. The message format for a real UWB kit is in
+  The script sends to `http://127.0.0.1:8000` by default; use `--url http://127.0.0.1:<port>` for another port or
+  computer. On Linux / macOS use `.venv/bin/python`. The message format for a real UWB kit is in
   [docs/POSITION_INPUT.md](docs/POSITION_INPUT.md).
 - **JuPedSim is optional.** `requirements-sim.txt` (`jupedsim==1.4.3`, which brings numpy and shapely) is installed by
   `start_windows.bat` if missing, and on Linux / macOS with `.venv/bin/python -m pip install -r requirements-sim.txt`.
@@ -99,7 +106,7 @@ Immersa XR, ChipCraft Labs, NestSense IoT, GreenCompute and Startup Alley. The v
 
 Design: [docs/superpowers/specs/2026-12-16-attendee-demo-design.md](docs/superpowers/specs/2026-12-16-attendee-demo-design.md).
 
-**Browser checks.** `checks/verify-demo.py` needs a server started with an empty temporary data folder, because it writes
+**Browser checks.** `checks/verify-demo.py` needs JuPedSim installed (see above) and a server started with an empty temporary data folder, because it writes
 reviews and clicks Reset. In PowerShell, from the repo root:
 
 ```powershell
@@ -116,16 +123,17 @@ the server with a new empty folder for each run. The report and screenshots go t
 ## Tests
 
 ```sh
-.venv/bin/python -m pytest -q          # Windows: .venv\Scripts\python.exe -m pytest -q
+.venv\Scripts\python.exe -m pytest -q          # Linux / macOS: .venv/bin/python -m pytest -q
 ```
 
-With the `data/` folder present, 491 tests pass. On a fresh clone without `data/`, 329 pass, 62 are skipped and 19 fail
+With the `data/` folder present, 498 tests pass. On a fresh clone without `data/`, 329 pass, 62 are skipped and 19 fail
 (3 in `tests/test_cell_size.py`, 15 in `tests/test_jupedsim_replay.py`, 1 in `tests/test_model.py`), because those tests
 read the generated JuPedSim replays; the skips are the venue, insight and corridor tests that look for exported runs.
 `data/` is produced as described in "Simulation data (not in git)" above. The attendee demo's own tests do not need it.
 
 Browser checks are in `checks/` (Playwright + Chromium). `checks/verify-browser.py` is for the lab pages and
-`checks/verify-demo.py` is for the Attendee Demo (see below).
+`checks/verify-demo.py` is for the Attendee Demo (see "Attendee Demo" above). `verify-browser.py` finds Chromium
+only as `chromium` or `chromium-browser` on `PATH`; on Windows put a Chromium build's folder on `PATH`. `verify-demo.py` falls back to Playwright's own Chromium (`playwright install chromium`).
 
 ## Documentation
 
