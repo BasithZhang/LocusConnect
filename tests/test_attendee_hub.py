@@ -85,12 +85,14 @@ def test_sender_clock_behind_still_gets_a_fix(hub):
     assert "P1" not in hub.fixes(101.1)
 
 
-def test_sender_t_orders_positions_and_stamps_trails(hub):
+def test_sender_t_orders_positions(hub):
     send(hub, "simulated", "P1", 2.0, 3.0, 100.0, t=99.0)
     send(hub, "simulated", "P1", 4.0, 3.0, 100.1, t=98.5)  # arrived later but older: ignored
     assert hub.fixes(100.2)["P1"].x == 2.0
     send(hub, "simulated", "P1", 5.0, 3.0, 100.2, t=103.0)  # ahead of arrival: stamped at arrival
-    assert hub.trails()["P1"] == [(99.0, 2.0, 3.0), (100.2, 5.0, 3.0)]
+    assert hub.fixes(100.3)["P1"].x == 5.0
+    hub.tick(100.3)  # trail points come from fixes at tick time (Task 5)
+    assert hub.trails()["P1"] == [(100.3, 5.0, 3.0)]
 
 
 def test_simulation_mode_ignores_actual(hub):
@@ -243,6 +245,7 @@ def test_trails_keep_used_positions_only(hub):
     send(hub, "simulated", "P1", 2.0, 3.0, 100.0)
     send(hub, "actual", "T01", 2.0, 3.0, 100.0)  # not used in simulation
     send(hub, "truth", "P1", 2.5, 3.5, 100.0)    # truth never trails
+    hub.tick(100.0)
     assert hub.trails() == {"P1": [(100.0, 2.0, 3.0)]}
 
 

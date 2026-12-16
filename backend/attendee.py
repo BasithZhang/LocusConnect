@@ -9,7 +9,6 @@ from __future__ import annotations
 import math
 import os
 import time
-from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -18,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.attendee_store import ModeStore
 from backend.demo_venue import ROOT, DemoVenue
+from backend.heatmap import TrailMap, crowd_grid
 from backend.presence import PresenceEvent, PresenceTracker, Visit
 
 Mode = Literal["simulation", "realtime"]
@@ -29,6 +29,8 @@ TAG_SHOW_S = 10.0      # a tag with no fix is still listed (x/y None) this long
 TAG_FORGET_S = 60.0    # then forgotten (unless presence still holds it at a booth)
 SOURCE_SHOW_S = 30.0   # source_status lists sources heard from within this window
 TRAIL_KEEP_S = 30 * 60.0
+DWELL_DT_MAX = 1.0     # longest time one tick may add to a dwell cell
+FOLLOW_GRID_EVERY_S = 1.0
 FEED_LEN = 30
 MAX_STARS = 5
 MAX_TEXT = 280
@@ -94,7 +96,8 @@ class _ModeState:
     tracker: PresenceTracker
     latest: dict[str, _Latest] = field(default_factory=dict)
     truth: dict[str, _Latest] = field(default_factory=dict)
-    trails: dict[str, deque] = field(default_factory=dict)
+    heat: TrailMap | None = None
+    last_tick: float | None = None
     open: dict[str, Visit] = field(default_factory=dict)
     pending: list[PresenceEvent] = field(default_factory=list)
 
@@ -107,12 +110,14 @@ class DemoHub:
         self.sources: dict[str, bool] = {"actual": True, "simulated": False}
         self.auto_reset: bool = False
         self.follow: str | None = None
+        self._grid_sent: float | None = None  # when the followed grid was last included in a snapshot
         self.sim: dict = {"status": "stopped", "reason": "", "people": 0}  # filled by the simulator runner
         self._states = {m: self._new_state(m) for m in MODES}
         self._seen: dict[tuple[str, str], float] = {}  # (source, kind) -> last arrival
 
     def _new_state(self, mode: str) -> _ModeState:
-        return _ModeState(ModeStore(self.root / mode), PresenceTracker(self.venue))
+        return _ModeState(ModeStore(self.root / mode), PresenceTracker(self.venue),
+                          heat=TrailMap(self.venue.width, self.venue.depth, 0.25, TRAIL_KEEP_S))
 
     @property
     def _st(self) -> _ModeState:
@@ -136,6 +141,7 @@ class DemoHub:
         if mode == self.mode:
             return
         self.mode = mode
+        self._grid_sent = None
         if self.auto_reset:
             self.reset()
 
@@ -151,7 +157,9 @@ class DemoHub:
         st.tracker.reset()
         st.latest.clear()
         st.truth.clear()
-        st.trails.clear()
+        st.heat.clear()
+        st.last_tick = None
+        self._grid_sent = None
         st.open.clear()
         st.pending.clear()
 
@@ -181,19 +189,20 @@ class DemoHub:
             if prev is not None and t < prev.t:
                 continue  # a delayed, older position: the newest one stays
             target[p.tag] = _Latest(msg.kind, msg.source, x, y, t, arrival)
-            if msg.kind != "truth":
-                self._add_trail(st, p.tag, t, x, y)
 
-    @staticmethod
-    def _add_trail(st: _ModeState, tag: str, t: float, x: float, y: float) -> None:
-        trail = st.trails.setdefault(tag, deque())
-        trail.append((t, x, y))
-        while trail and trail[0][0] < t - TRAIL_KEEP_S:
-            trail.popleft()
+    def set_follow(self, tag: str | None) -> None:
+        if tag != self.follow:
+            self._grid_sent = None
+        self.follow = tag
+
+    def clear_trails(self) -> None:
+        """Empty the current mode's dwell cells and paths."""
+        self._st.heat.clear()
+        self._grid_sent = None
 
     def trails(self) -> dict[str, list[tuple[float, float, float]]]:
-        """Current mode's trails: tag -> [(t, x, y)], oldest first, last 30 min."""
-        return {tag: list(tr) for tag, tr in self._st.trails.items() if tr}
+        """Current mode's trails: tag -> [(t, x, y)], oldest first, last 30 min (thinned to 2 per second)."""
+        return self._st.heat.trails()
 
     # ---------------------------------------------------------- output
 
@@ -208,6 +217,11 @@ class DemoHub:
         """Run presence for every known tag of the current mode (no fix -> None) and store visits."""
         st = self._st
         fixes = self.fixes(now)
+        dt = 0.0 if st.last_tick is None else min(DWELL_DT_MAX, max(0.0, now - st.last_tick))
+        st.last_tick = now
+        for tag, f in fixes.items():
+            st.heat.add(tag, f.x, f.y, dt, t=now)
+        st.heat.prune(now)
         events: list[PresenceEvent] = []
         for tag, rec in list(st.latest.items()):
             f = fixes.get(tag)
@@ -299,6 +313,21 @@ class DemoHub:
                         "stars_avg": round(sum(s) / len(s), 2) if s else None, "stars_n": len(s)})
         return out
 
+    def _heat(self, now: float) -> dict:
+        st = self._st
+        followed = None
+        if self.follow is not None:
+            send_grid = self._grid_sent is None or now - self._grid_sent >= FOLLOW_GRID_EVERY_S
+            grid = None
+            if send_grid:
+                grid = [[round(v, 2) for v in row] for row in st.heat.grid(self.follow)]
+                self._grid_sent = now
+            followed = {"tag": self.follow, "cell": st.heat.cell, "grid": grid,
+                        "path": [[round(x, 3), round(y, 3), round(t, 3)] for x, y, t in st.heat.path(self.follow)]}
+        crowd = crowd_grid(self.fixes(now), self.venue.width, self.venue.depth, 0.5)
+        return {"followed": followed,
+                "crowd": {"cell": 0.5, "grid": [[round(v, 2) for v in row] for row in crowd]}}
+
     def snapshot(self, now: float) -> dict:
         st = self._st
         tags = []
@@ -322,6 +351,7 @@ class DemoHub:
             "booths": self._booths(),
             "events": events,
             "feed": self._feed(),
+            "heat": self._heat(now),
             "sources_status": self.source_status(now),
             "sim": dict(self.sim),
         }
