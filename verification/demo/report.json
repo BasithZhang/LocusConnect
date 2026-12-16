@@ -1,5 +1,5 @@
 {
-  "started_at": "2026-12-16T20:04:11.692671+00:00",
+  "started_at": "2026-12-16T20:23:21.185355+00:00",
   "base_url": "http://127.0.0.1:8014",
   "groups": {
     "layout": "pass",
@@ -38,7 +38,7 @@
     "scrollH": 1080,
     "innerH": 1080
   },
-  "sim_tags_after_s": 0.0,
+  "sim_tags_after_s": 0.3,
   "presentation_1920x1080": {
     "map_before": [
       859.71875,
@@ -58,6 +58,6 @@
     ]
   },
   "place_requests_last": [],
-  "finished_at": "2026-12-16T20:05:41.774371+00:00",
+  "finished_at": "2026-12-16T20:24:51.379151+00:00",
   "all_passed": true
 }
