@@ -83,19 +83,23 @@ def guard(base, allow_nonempty):
     try:
         first = ws_snapshot(base)
         if first.get('auto_reset'):
-            problems.append('auto-reset is on (switching modes would wipe data)')
-        start = first['mode']
-        other = 'realtime' if start == 'simulation' else 'simulation'
-        seen = {start: first}
-        control(base, 'mode', mode=other)
-        try:
-            seen[other] = ws_snapshot(base, other)
-        finally:
-            control(base, 'mode', mode=start)
-        for mode, snap in seen.items():
-            n = sum(1 for f in snap['feed'] if f.get('type') in ('review', 'photo'))
-            if n:
-                problems.append('%s already has %d review/photo item(s)' % (mode, n))
+            # switching modes would reset (wipe) the mode we switch to; never do that unless told to
+            if not allow_nonempty:
+                problems.append('auto-reset is on (inspecting the other mode would wipe its data)')
+                return 'Refusing to run: ' + '; '.join(problems) + '. Turn auto-reset off, or pass --allow-nonempty.'
+        elif host in ('127.0.0.1', 'localhost', '::1') or allow_nonempty:
+            start = first['mode']
+            other = 'realtime' if start == 'simulation' else 'simulation'
+            seen = {start: first}
+            control(base, 'mode', mode=other)
+            try:
+                seen[other] = ws_snapshot(base, other)
+            finally:
+                control(base, 'mode', mode=start)
+            for mode, snap in seen.items():
+                n = sum(1 for f in snap['feed'] if f.get('type') in ('review', 'photo'))
+                if n:
+                    problems.append('%s already has %d review/photo item(s)' % (mode, n))
     except Exception as error:
         problems.append('could not inspect the server: %s' % error)
     if problems and not allow_nonempty:
