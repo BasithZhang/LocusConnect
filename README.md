@@ -70,7 +70,9 @@ Immersa XR, ChipCraft Labs, NestSense IoT, GreenCompute and Startup Alley. The v
   auto-follow your real tag (a real kit first, then a `TEST#` tag), never a simulated person, unless you pick someone.
 - **Noise: On | Off** (monitor toolbar, default On). Off removes all position error at once: the simulated crowd is
   exact (no jitter, blocked-link errors, dropouts or delay) and the test tag and **Move me** send exact positions.
-  It goes back to On on **Reset** and on a server restart; it is not saved.
+  It is one global switch (not per mode). It goes back to On on **Reset** (and on **Auto-reset**'s reset at every mode
+  switch) and on a server restart; it is not saved. Restarting the simulator or switching mode keeps the setting. A
+  simulator started through a `LOCUSCONNECT_SIM_CMD` override cannot start Off; it is told the state when it connects.
 - **Presentation** (monitor toolbar) hides the sidebar and top bar, goes full screen if the browser allows it, and
   enlarges the text for the back of the room. Leave with the same button or **Esc**; leaving `#demo` also exits.
   The map and the phone use the whole window height; the phone's text grows with it.

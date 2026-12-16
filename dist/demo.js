@@ -168,7 +168,7 @@
       if (cur) return;
       pick = snap.tags.filter(t => t.kind === 'simulated').map(t => t.tag).sort()[0];
     } else {
-      if (cur && (cur.kind !== 'simulated' || manualFollow === cur.tag)) return;
+      if (cur && fin(cur.x) && (cur.kind !== 'simulated' || manualFollow === cur.tag)) return;   // a faded (no fix) tag is replaced
       const isTest = window.LocusTestTag ? window.LocusTestTag.isTestName : () => false;
       const actual = snap.tags.filter(t => t.kind === 'actual' && fin(t.x)).map(t => t.tag).sort();
       pick = actual.find(t => !isTest(t)) || actual[0];

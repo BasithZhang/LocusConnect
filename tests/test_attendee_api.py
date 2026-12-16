@@ -275,6 +275,15 @@ def test_noise_control_snapshot_and_command(client, app, clock):
         assert hub.snapshot(clock[0])["noise"] is True
 
 
+def test_new_ingest_socket_is_told_the_noise_state(client, app):
+    assert control(client, action="noise", on=False).status_code == 200   # no socket open: the command is lost
+    with client.websocket_connect("/ws/positions/ingest") as sim:
+        assert sim.receive_json() == {"cmd": "noise", "on": False}
+    assert control(client, action="noise", on=True).status_code == 200
+    with client.websocket_connect("/ws/positions/ingest") as sim:      # and back On, so a simulator left exact heals
+        assert sim.receive_json() == {"cmd": "noise", "on": True}
+
+
 def test_demo_venue(client):
     r = client.get("/api/demo/venue")
     assert r.status_code == 200

@@ -116,6 +116,7 @@ class DemoHub:
         self._grid_sent: float | None = None  # when the followed grid was last included in a snapshot
         self.sim: dict = {"status": "stopped", "reason": "", "people": 0}  # filled by the simulator runner
         self.people: int = PEOPLE_DEFAULT  # crowd size asked of the live simulator
+        self.noise_touched = False         # noise was turned Off at some point: new ingest sockets are told the state
         self.noise: bool = True            # False: simulated crowd, test tags and Move me send exact positions
         # Commands for the live simulator ({"cmd": "place" | "people" | "noise" | "reset", ...}); the API drains this list
         # and sends each one to every open /ws/positions/ingest socket.
@@ -180,6 +181,7 @@ class DemoHub:
         if type(on) is not bool:
             raise ValueError("noise must be true or false")
         self.noise = on
+        self.noise_touched = self.noise_touched or not on
         self.commands.append({"cmd": "noise", "on": on})
 
     def set_people(self, n: int) -> None:

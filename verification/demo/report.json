@@ -1,5 +1,5 @@
 {
-  "started_at": "2026-12-16T18:11:58.675780+00:00",
+  "started_at": "2026-12-16T18:23:29.066084+00:00",
   "base_url": "http://127.0.0.1:8014",
   "groups": {
     "layout": "pass",
@@ -11,6 +11,7 @@
     "move me": "pass",
     "presentation": "pass",
     "noise switch": "pass",
+    "test tag noise": "pass",
     "real-time crowd layer": "pass"
   },
   "screenshots": [
@@ -31,15 +32,21 @@
   "failed": [],
   "fatal": null,
   "browser_version": "151.0.7922.34",
-  "sim_tags_after_s": 0.3,
+  "layout_1920x1080_sizes": {
+    "mapW": 800.2232142857142,
+    "phoneW": 399.234375,
+    "scrollH": 1080,
+    "innerH": 1080
+  },
+  "sim_tags_after_s": 0.0,
   "presentation_1920x1080": {
     "map_before": [
       845.96875,
-      674.015625
+      653.515625
     ],
     "map_after": [
       1016.25,
-      759.40625
+      728.90625
     ],
     "phone_before": [
       399.234375,
@@ -51,6 +58,6 @@
     ]
   },
   "place_requests_last": [],
-  "finished_at": "2026-12-16T18:13:26.138600+00:00",
+  "finished_at": "2026-12-16T18:25:03.809019+00:00",
   "all_passed": true
 }

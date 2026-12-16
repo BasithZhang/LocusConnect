@@ -201,6 +201,8 @@ async def serve_ingest(websocket: WebSocket, hub: DemoHub, stream: DemoStream) -
     await websocket.accept()
     out = Outbox()
     stream.senders.add(out)
+    if hub.noise_touched:   # a noise command sent while no socket was open was lost: tell this one the current state
+        out.put({"cmd": "noise", "on": hub.noise})
 
     async def receive():
         while True:

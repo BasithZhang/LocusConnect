@@ -22,7 +22,7 @@ or photos, against auto-reset being on, or against a non-loopback --base-url.
 --allow-nonempty overrides all of that (it WILL wipe that data). Groups: layout
 (4 viewports), simulation crowd, review flow, drag release, reset,
 test tag (Add test tag, arrow keys, drag, remove), move me (phone: embedded and stand-alone), presentation, noise
-switch, real-time crowd layer (a real tag auto-followed beside simulated people). The JSON
+switch, test tag noise (exact positions while Noise is Off), real-time crowd layer (a real tag auto-followed beside simulated people). The JSON
 report and screenshots go to verification/demo/. Exit code 0 only if every
 group passes. At the end the server is put back in Simulation, actual on /
 simulated off.
@@ -289,6 +289,19 @@ def run(base_url, output):
                         box = loc.bounding_box()
                         if not box or box['width'] < 50 or box['height'] < 50:
                             problems.append('%s: %s has no size' % (tag, label))
+                    if (w, h) == (1920, 1080):   # regression floor for "use the whole screen"
+                        sizes = page.evaluate('''() => {
+                            const svg = document.querySelector('#demo-map'), vb = svg.viewBox.baseVal, bb = svg.getBoundingClientRect();
+                            const k = Math.min(bb.width / vb.width, bb.height / vb.height);
+                            return {mapW: vb.width * k, phoneW: document.querySelector('#demo-phone').getBoundingClientRect().width,
+                                    scrollH: document.documentElement.scrollHeight, innerH: innerHeight}; }''')
+                        if sizes['scrollH'] > sizes['innerH'] + 1:
+                            problems.append('%s: page scrolls vertically (%s > %s)' % (tag, sizes['scrollH'], sizes['innerH']))
+                        if sizes['mapW'] < 750:
+                            problems.append('%s: map only %d px wide (floor 750)' % (tag, sizes['mapW']))
+                        if sizes['phoneW'] < 380:
+                            problems.append('%s: phone only %d px wide (floor 380)' % (tag, sizes['phoneW']))
+                        report['layout_1920x1080_sizes'] = sizes
                     shot(page, 'layout-%s.png' % tag)
                     context.close()
                 assert not problems, '; '.join(problems)
@@ -552,6 +565,44 @@ def run(base_url, output):
                 wait_for(page, lambda: page.get_attribute('#demo-noise [data-noise="on"]', 'aria-pressed') == 'true', 'the toolbar showing Noise On again', 5)
             group('noise switch', noise)
 
+            # 9b. The browser's test tag sends exact positions while Noise is Off (and jittered ones while it is On)
+            def test_tag_noise():
+                set_mode(page, 'realtime', actual=True, simulated=False)
+                control(base, 'noise', on=False)
+                wait_for(page, lambda: page.get_attribute('#demo-noise [data-noise="off"]', 'aria-pressed') == 'true', 'Noise shown Off', 10)
+                posts = []
+                name = None
+
+                def on_post(req):
+                    if req.url.endswith('/api/positions/ingest') and req.method == 'POST':
+                        try:
+                            body = json.loads(req.post_data or '{}')
+                        except ValueError:
+                            return
+                        if body.get('source') == 'test':
+                            posts.append([(p['tag'], p['x'], p['y']) for p in body['positions']])
+                page.on('request', on_post)
+                try:
+                    page.click('#demo-add-test')
+                    wait_for(page, lambda: page.locator('[data-tt-rm]').count() == 1, 'a test tag chip', 10)
+                    name = page.locator('[data-tt-rm]').first.get_attribute('data-tt-rm')
+
+                    def positions():
+                        return {(x, y) for batch in posts for (t, x, y) in batch if t == name}
+                    page.wait_for_timeout(1500)
+                    off = positions()
+                    assert len(off) == 1, 'Noise Off: the test tag posted %d different positions for a still tag, expected 1' % len(off)
+                    del posts[:]
+                    control(base, 'noise', on=True)
+                    wait_for(page, lambda: len(positions()) >= 3, 'jittered test positions with Noise On', 8)
+                finally:
+                    page.remove_listener('request', on_post)
+                    control(base, 'noise', on=True)
+                    if name:
+                        page.click('[data-tt-rm="%s"]' % name)
+                        wait_for(page, lambda: page.locator('.demo-tt').count() == 0, 'the test tag chip removed', 5)
+            group('test tag noise', test_tag_noise)
+
             # 10. Real-time with a real tag plus the simulated crowd layer: the actual tag is auto-followed, the layer can be turned off
             def crowd_layer():
                 set_mode(page, 'realtime', actual=True, simulated=True)
@@ -588,7 +639,7 @@ def run(base_url, output):
             print('Could not restore the server state:', error, file=sys.stderr)
         report['place_requests_last'] = place_requests[-3:]
         report['finished_at'] = datetime.now(timezone.utc).isoformat()
-        report['all_passed'] = not report['failed'] and not report['fatal'] and len(report['groups']) == 10
+        report['all_passed'] = not report['failed'] and not report['fatal'] and len(report['groups']) == 11
         (output / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
         print('Report:', output / 'report.json')
     return 0 if report['all_passed'] else 1

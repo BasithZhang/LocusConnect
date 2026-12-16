@@ -169,7 +169,7 @@ body:has(#page-demo:not([hidden])) .workspace-footer{display:none}
 @media (min-width:1440px) and (min-height:801px){
   /* the legend sits in a row under the map, so the map can use the full panel width */
   .demo-map-body{flex-direction:column}
-  .demo-map-side{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 36px;flex:none;border-left:0;border-top:1px solid #EBF0F6;padding:10px 16px}
+  .demo-map-side{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 36px;flex:none;height:128px;overflow:auto;border-left:0;border-top:1px solid #EBF0F6;padding:10px 16px}
   .demo-side-block+.demo-side-block{margin-top:0}
   .demo-legend{grid-template-columns:repeat(3,auto);gap:5px 22px}
   .demo-heat-key{margin-top:0;min-width:200px}
@@ -277,3 +277,4 @@ html.demo-presenting .demo-item{font-size:14.5px;padding:9px 14px}
 html.demo-presenting .demo-ico{width:26px;height:26px;font-size:14px}
 html.demo-presenting .demo-stars{font-size:15px}
 html.demo-presenting .demo-empty{font-size:14px}
+html.demo-presenting .demo-map-side{height:150px}
