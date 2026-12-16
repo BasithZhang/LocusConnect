@@ -71,7 +71,8 @@ class _Latest:
     source: str
     x: float
     y: float
-    t: float  # position time (sender t, or arrival when missing / clock off)
+    t: float        # position time: sender t (within 5 s, never after arrival) or arrival; orders and stamps trails
+    arrival: float  # when it reached the hub; freshness and age are measured from this
 
 
 @dataclass
@@ -159,14 +160,14 @@ class DemoHub:
         align = self.venue.alignment.get(msg.source)
         target = st.truth if msg.kind == "truth" else st.latest
         for p in msg.positions:
-            t = arrival if p.t is None or abs(p.t - arrival) > CLOCK_TOLERANCE_S else p.t
+            t = arrival if p.t is None or abs(p.t - arrival) > CLOCK_TOLERANCE_S else min(p.t, arrival)
             x, y = align.apply(p.x, p.y) if align else (p.x, p.y)
             if not (math.isfinite(x) and math.isfinite(y)):
                 continue
             prev = target.get(p.tag)
             if prev is not None and t < prev.t:
                 continue  # a delayed, older position: the newest one stays
-            target[p.tag] = _Latest(msg.kind, msg.source, x, y, t)
+            target[p.tag] = _Latest(msg.kind, msg.source, x, y, t, arrival)
             if msg.kind != "truth":
                 self._add_trail(st, p.tag, t, x, y)
 
@@ -184,10 +185,10 @@ class DemoHub:
     # ---------------------------------------------------------- output
 
     def _fresh(self, rec: _Latest, now: float) -> bool:
-        return now - rec.t <= FRESH_S and self._used(rec.kind)
+        return now - rec.arrival <= FRESH_S and self._used(rec.kind)
 
     def fixes(self, now: float) -> dict[str, Fix]:
-        return {tag: Fix(tag, r.kind, r.x, r.y, max(0.0, now - r.t))
+        return {tag: Fix(tag, r.kind, r.x, r.y, max(0.0, now - r.arrival))
                 for tag, r in self._st.latest.items() if self._fresh(r, now)}
 
     def tick(self, now: float) -> list[PresenceEvent]:
@@ -208,7 +209,7 @@ class DemoHub:
                     v.end = e.t
                     st.store.add_visit(v)
             events += evs
-            if now - rec.t > TAG_FORGET_S and st.tracker.at_booth(tag) is None:
+            if now - rec.arrival > TAG_FORGET_S and st.tracker.at_booth(tag) is None:
                 del st.latest[tag]
         st.pending += events
         return events
@@ -246,7 +247,7 @@ class DemoHub:
         st = self._st
         tags = []
         for tag, r in st.latest.items():
-            age = max(0.0, now - r.t)
+            age = max(0.0, now - r.arrival)
             if not self._used(r.kind) or age > TAG_SHOW_S:
                 continue
             fresh = age <= FRESH_S

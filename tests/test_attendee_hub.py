@@ -66,10 +66,31 @@ def test_bad_sender_clock_uses_arrival(hub):
     send(hub, "simulated", "P2", 2.0, 3.0, 100.0, t=100.0 + 7200)
     f = hub.fixes(100.5)
     assert "P2" in f and f["P2"].age == pytest.approx(0.5)
-    # a small sender offset (within 5 s) is kept
+    # a small sender offset (within 5 s) does not change freshness: age counts from arrival
     send(hub, "simulated", "P3", 2.0, 3.0, 100.0, t=99.5)
-    assert hub.fixes(100.0)["P3"].age == pytest.approx(0.5)
-    assert "P3" not in hub.fixes(100.6)
+    assert hub.fixes(100.5)["P3"].age == pytest.approx(0.5)
+    assert "P3" not in hub.fixes(101.1)
+
+
+def test_sender_clock_ahead_does_not_extend_freshness(hub):
+    send(hub, "simulated", "P1", 2.0, 3.0, 100.0, t=104.0)  # clock 4 s ahead
+    assert hub.fixes(100.5)["P1"].age == pytest.approx(0.5)
+    assert "P1" not in hub.fixes(101.1)
+
+
+def test_sender_clock_behind_still_gets_a_fix(hub):
+    send(hub, "simulated", "P1", 2.0, 3.0, 100.0, t=97.0)  # clock 3 s behind
+    f = hub.fixes(100.5)
+    assert "P1" in f and f["P1"].age == pytest.approx(0.5)
+    assert "P1" not in hub.fixes(101.1)
+
+
+def test_sender_t_orders_positions_and_stamps_trails(hub):
+    send(hub, "simulated", "P1", 2.0, 3.0, 100.0, t=99.0)
+    send(hub, "simulated", "P1", 4.0, 3.0, 100.1, t=98.5)  # arrived later but older: ignored
+    assert hub.fixes(100.2)["P1"].x == 2.0
+    send(hub, "simulated", "P1", 5.0, 3.0, 100.2, t=103.0)  # ahead of arrival: stamped at arrival
+    assert hub.trails()["P1"] == [(99.0, 2.0, 3.0), (100.2, 5.0, 3.0)]
 
 
 def test_simulation_mode_ignores_actual(hub):
