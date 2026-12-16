@@ -197,8 +197,8 @@
           '<button type="button" class="button demo-small" id="demo-sim-restart">Restart</button></span>' +
         '<label class="demo-people" for="demo-people"><span class="demo-label">People</span>' +
           '<input type="number" id="demo-people" min="1" max="60" step="1" value="25" inputmode="numeric"></label>' +
-        '<div class="demo-seg demo-seg-sm" role="group" aria-label="Noise" id="demo-noise" title="On: simulated UWB error (jitter, blocked links, dropouts, delay). Off: exact positions.">' +
-          '<span class="demo-label">Noise</span>' +
+        '<div class="demo-seg demo-seg-sm noise-switch" role="group" aria-label="UWB noise" id="demo-noise" title="On: simulated UWB error (jitter, blocked links, dropouts, delay). Off: exact positions.">' +
+          '<span class="demo-label">UWB noise</span>' +
           '<button type="button" data-noise="on" aria-pressed="true">On</button>' +
           '<button type="button" data-noise="off" aria-pressed="false">Off</button></div>' +
         '<span class="demo-test" id="demo-test"><button type="button" class="button demo-small" id="demo-add-test">Add test tag</button>' +

@@ -286,11 +286,12 @@
     const groups = {};
     runs.forEach(r => (groups[r.location] = groups[r.location] || []).push(r));
     bar.innerHTML = '<label><span>Venue run</span><select id="ins-run">' + Object.entries(groups).map(([loc, rs]) => '<optgroup label="' + esc(loc) + '">' + rs.map(r => '<option value="' + esc(r.id) + '"' + (r.id === runId ? ' selected' : '') + '>' + esc(r.behaviour) + ' · ' + num(r.people) + ' people</option>').join('') + '</optgroup>').join('') + '</select></label>' +
-      '<label><span>Positions</span><select id="ins-src"><option value="truth"' + (src === 'truth' ? ' selected' : '') + '>Exact positions (simulation truth)</option>' + (data.sources.uwb ? '<option value="uwb"' + (src === 'uwb' ? ' selected' : '') + '>UWB fixes (what the fog node sees)</option>' : '') + '</select></label>' +
       '<p class="ins-rules">Near a booth = within ' + R.ring_m + ' m (the nearest booth wins). Visitor ≥ ' + R.visit_s + ' s, engaged ≥ ' + R.engaged_s + ' s. Crowded = a 1 m cell with ' + R.cell_people + '+ people.</p>';
+    const sw = LocusNoise.create({ id: 'insights-noise', on: src === 'uwb', enabled: !!data.sources.uwb, reason: "This run's insights were computed from exact positions only.",
+      onChange: on => { src = on ? 'uwb' : 'truth'; pref('src', src); render(); return true; } });
+    bar.querySelector('.ins-rules').before(sw.el);
     root.append(bar);
     bar.querySelector('#ins-run').addEventListener('change', e => load(e.target.value));
-    bar.querySelector('#ins-src').addEventListener('change', e => { src = e.target.value; pref('src', src); render(); });
 
     // headline tiles
     const med = arr => { const a = arr.filter(Number.isFinite).sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : null; };

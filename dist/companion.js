@@ -548,7 +548,7 @@
   function shell() {
     page.querySelector('#cc-root').innerHTML =
       '<div class="cc-layout"><aside class="panel cc-controls"><div class="panel-header"><div><h2>Simulation</h2><p>Drives the app: the event clock and who is holding the phone.</p></div></div><div class="cc-ctl">' +
-      '<label><span>Venue run</span><select id="cc-run"></select></label>' +
+      '<label><span>Venue run</span><select id="cc-run"></select></label><div id="cc-noise-host"></div>' +
       '<label><span>Event time <output id="cc-time-label"></output></span><input type="range" id="cc-time" min="0" value="0"></label>' +
       '<div class="cc-play"><button type="button" class="button primary" id="cc-play">Play</button><select id="cc-speed" aria-label="Speed"><option value="5">5×</option><option value="10" selected>10×</option><option value="30">30×</option></select></div>' +
       '<div class="cc-moments" id="cc-moments"></div>' +
@@ -559,6 +559,7 @@
       '<div class="cc-phone-wrap"><div class="cc-phone" id="cc-phone"><div class="cc-notch"></div><div class="cc-app" id="cc-app"></div></div></div>' +
       '<aside class="panel cc-org"><div class="panel-header"><div><h2>Organizer receives</h2><p>Help calls, located issue reports and booth ratings from the app.</p></div><button type="button" class="button" id="cc-clear">Clear</button></div><p class="cc-actsum" id="cc-actsum"></p><ul class="cc-feed" id="cc-feed"></ul></aside></div>';
     const sel = $('cc-run'), groups = {};
+    $('cc-noise-host').append(LocusNoise.create({ id: 'cc-noise', on: false, enabled: false, reason: "This replay's live view was computed from exact positions only (scripts/venue_live.py), so there is no UWB track to switch to." }).el);
     runs.forEach(r => (groups[r.location] = groups[r.location] || []).push(r));
     sel.innerHTML = Object.entries(groups).map(([loc, rs]) => '<optgroup label="' + esc(loc) + '">' + rs.map(r => '<option value="' + esc(r.id) + '">' + esc(r.behaviour) + ' · ' + num(r.people) + '</option>').join('') + '</optgroup>').join('');
     sel.addEventListener('change', () => load(sel.value));

@@ -50,6 +50,7 @@
       '<label class="ops-time"><span>Event time <b>' + mmss(t) + '</b> of ' + mmss(D.times.at(-1)) + '</span><input type="range" id="ops-t" min="0" max="' + (D.times.length - 1) + '" value="' + fi + '"></label>' +
       '<button type="button" class="button primary" id="ops-play">' + (playing ? 'Pause' : 'Play 10×') + '</button>' +
       '<div class="ops-moments">' + D.moments.map((m, i) => '<button type="button" data-m="' + i + '">' + mmss(m.t) + ' ' + esc(({ show: 'Show', evacuation: 'Evacuation', peak: 'Most crowded', crowding: 'Crowding starts' })[m.kind] || m.kind) + '</button>').join('') + '</div>';
+    bar.append(LocusNoise.create({ id: 'ops-noise', on: false, enabled: false, reason: "This replay's live view was computed from exact positions only (scripts/venue_live.py), so there is no UWB track to switch to." }).el);
     root.append(bar);
     bar.querySelector('#ops-run').addEventListener('change', e => load(e.target.value));
     bar.querySelector('#ops-t').addEventListener('input', e => { play(false); fi = +e.target.value; render(); });
@@ -229,6 +230,9 @@
 
   // ================================================================== Exhibitor portal
   const proot = $('portal-root');
+  let portalPref = 'truth';                 // kept here when localStorage is blocked; the key is shared with Crowd Insights
+  const portalSrc = () => { try { return localStorage.getItem('ins.src') || portalPref; } catch (_) { return portalPref; } };
+  const setPortalSrc = v => { portalPref = v; try { localStorage.setItem('ins.src', v); } catch (_) { /* session only */ } };
   async function startPortal() {
     if (location.hash.split('?')[0] !== '#portal' || !proot) return;
     LocusParts.needData(document.getElementById('page-portal'), 'live_runs', 'live data');
@@ -240,14 +244,18 @@
         fetch('/api/venue/insights?run=' + encodeURIComponent(run)).then(r => r.ok ? r.json() : Promise.reject(new Error('No insights for this run.'))),
         fetch('/api/companion/reports?run=' + encodeURIComponent(run)).then(r => r.json()).catch(() => ({ ratings: {} })),
         fetch('/api/companion/data?run=' + encodeURIComponent(run)).then(r => r.ok ? r.json() : null).catch(() => null)]);
-      const S = ins.sources.truth, b = S.booths.find(x => x.id === booth);
+      let S = ins.sources[portalSrc()] || ins.sources.truth, b = S.booths.find(x => x.id === booth);
+      if (!b && S !== ins.sources.truth) { S = ins.sources.truth; b = S.booths.find(x => x.id === booth); }
       if (!b) throw new Error('Unknown booth.');
+      const uwb = S === ins.sources.uwb;
       const cat = live ? live.booths.find(x => x.id === booth) : null;
       const med = k => { const a = S.booths.map(x => x[k]).filter(Number.isFinite).sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : null; };
       const rt = rep.ratings && rep.ratings[booth];
       const cmp = (v, m, fmt = x => num(x)) => fmt(v) + ' <small>venue median ' + fmt(m) + '</small>';
       proot.replaceChildren();
       const hd = h('div', 'portal-head', '<div><span class="eyebrow">' + esc(ins.location || '') + ' · ' + esc(ins.behaviour || '') + '</span><h2>' + esc(cat ? cat.name : b.name) + '</h2><p>' + esc(cat ? cat.description : '') + '</p></div><span class="ins-tier ins-tier-' + b.tier + '">' + esc(b.tier) + ' spot</span>');
+      hd.append(LocusNoise.create({ id: 'portal-noise', on: uwb, enabled: !!ins.sources.uwb, reason: "This run's insights were computed from exact positions only.",
+        onChange: on => { setPortalSrc(on ? 'uwb' : 'truth'); startPortal(); return true; } }).el);
       proot.append(hd);
       const tiles = h('div', 'ins-tiles');
       tiles.innerHTML = [
@@ -282,7 +290,7 @@
       if (sh && sh.change !== null && sh.change > 0.3) tips.push('Your booth fills up during the show (+' + Math.round(sh.change * 100) + ' %): staff up then.');
       if (!tips.length) tips.push('Your booth performs around the venue average.');
       bb.append(h('div', 'ins-two', '<div><h3 class="ins-h3">Visitors came from</h3><ol>' + (pv.map(x => '<li>' + esc(real(x.booth)) + ' (' + x.n + ' people)</li>').join('') || '<li>—</li>') + '</ol><h3 class="ins-h3">and went next to</h3><ol>' + (nx.map(x => '<li>' + esc(real(x.booth)) + ' (' + x.n + ' people)</li>').join('') || '<li>—</li>') + '</ol></div><div><h3 class="ins-h3">Suggestions</h3><ul class="ops-advice">' + tips.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul></div>'));
-      bb.append(h('p', 'ins-note', 'Counts from exact simulated positions. Other booths\' figures are shown only as the venue median. Visitor identities are never shared.'));
+      bb.append(h('p', 'ins-note', (uwb ? 'Counts from simulated UWB fixes (with positioning error). ' : 'Counts from exact simulated positions. ') + 'Other booths\' figures are shown only as the venue median. Visitor identities are never shared.'));
     } catch (err) { proot.innerHTML = '<p class="ins-empty">' + esc(err.message) + '</p>'; }
   }
 

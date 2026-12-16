@@ -105,7 +105,7 @@
   // are the backend scenario ids for the chosen room and position source, so app.js keeps driving the backend.
   const MOVES = [['dispersed', 'Dispersed'], ['convergence', 'Convergence'], ['narrow', 'Narrow passage'],
     ['mixed', 'Mixed: enter, stand, pass through']];                 // mixed is JuPedSim only
-  // Positions: scripted (exact) | jps (JuPedSim + UWB) | jps_exact (the same JuPedSim run, fog fed the exact positions)
+  // Positions: scripted (exact paths) | jps (JuPedSim; the UWB noise switch then picks UWB fixes or exact positions)
   const idOf = (room, src, move) => (src !== 'scripted' ? 'jps_' : '') + (room === 'corridor' ? 'corridor_' : '') + move;
   const parse = id => {
     const m = /^(jps_)?(corridor_)?(.*)$/.exec(id || 'dispersed');
@@ -118,10 +118,30 @@
     if (sel.innerHTML !== html) sel.innerHTML = html;
     if (selectedId) sel.value = selectedId;
   }
+  const NO_TRACK = 'Scripted runs move people on exact paths, so there is no UWB track to switch. Choose Positions: JuPedSim + UWB.';
+  const noiseNote = document.createElement('span');
+  noiseNote.className = 'noise-switch-note'; noiseNote.id = 'live-noise-note'; noiseNote.setAttribute('role', 'status');
+  const noise = LocusNoise.create({ id: 'live-noise', on: true, enabled: false, reason: NO_TRACK, onChange: async on => {
+    noiseNote.textContent = ''; noiseNote.classList.remove('is-error');
+    try {
+      const r = await fetch('/api/control', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'fog_input', fog_input: on ? 'uwb' : 'truth' }) });
+      if (!r.ok) {
+        const body = await r.json().catch(() => ({}));
+        noiseNote.textContent = typeof body.detail === 'string' ? body.detail : 'The server refused the change.';
+        noiseNote.classList.add('is-error');
+        return false;
+      }
+      return true;
+    } catch (_) { noiseNote.textContent = 'Could not reach the server.'; noiseNote.classList.add('is-error'); return false; }
+  } });
+  $('source-select').closest('label').after(noise.el, noiseNote);
   function syncPickers(s) {
     const p = parse(s.scenario);
     $('room-select').value = p.room;
-    $('source-select').value = p.src === 'jps' && s.fog_input === 'truth' ? 'jps_exact' : p.src;
+    $('source-select').value = p.src;
+    noise.set(s.fog_input !== 'truth');
+    noise.setEnabled(p.src === 'jps', NO_TRACK);
     fillMoves(p.room, $('source-select').value, s.scenario);
     if (document.activeElement !== $('people-select')) $('people-select').value = String(s.people_choice || s.people || 5);
     $('people-select').title = 'Number of participants (1–99). JuPedSim runs of a new size are simulated on request (a few seconds).';
@@ -141,10 +161,7 @@
     let move = parse($('scenario-select').value).move;
     if (move === 'mixed' && src === 'scripted') move = 'dispersed';    // the mixed room exists only as a JuPedSim run
     fillMoves(room, src, idOf(room, src, move));
-    // exact or UWB input for JuPedSim runs (scripted runs are exact anyway); then the scenario itself
-    fetch('/api/control', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'fog_input', fog_input: src === 'jps_exact' ? 'truth' : 'uwb' }) })
-      .catch(() => {}).finally(() => $('scenario-select').dispatchEvent(new Event('change')));   // app.js sends it
+    $('scenario-select').dispatchEvent(new Event('change'));   // app.js sends the scenario; the noise switch keeps its setting
   }
   // playback speed (1x = real time, 2 frames per second); every frame is still processed by the fog node
   $('people-select').addEventListener('change', async e => {

@@ -155,12 +155,12 @@ Removed in Task 2: every `unused` row above (the files are gone from the tree).
 
 | Page | Part | Positions? | Switch | How |
 | --- | --- | --- | --- | --- |
-| Monitor `#demo` (+ `/phone.html`) | Live demo | yes | enabled (built: `#demo-noise`) | `/api/demo/control` action `noise`; phone follows the demo's state, no own switch |
-| Live Monitor `#live` | Research lab | yes | enabled for JuPedSim replays; disabled for scripted runs ("exact paths, no UWB track") | `/api/control` `fog_input` `uwb`/`truth` (`simulator.Session.set_fog_input`) |
+| Monitor `#demo` (+ `/phone.html`) | Live demo | yes | enabled (done: `#demo-noise`) | `/api/demo/control` action `noise`; phone follows the demo's state, no own switch |
+| Live Monitor `#live` | Research lab | yes | enabled for JuPedSim replays; disabled for scripted runs ("exact paths, no UWB track") (done: `#live-noise`) | `/api/control` `fog_input` `uwb`/`truth` (`simulator.Session.set_fog_input`) |
 | Experiments & Results `#experiments` | Research lab | no (tables, sigma study) | none | none |
 | Architecture & configuration `#configuration` | Research lab | no | none | none |
-| Venue Simulation `#venue` | Venue replay | yes | enabled when a run is loaded (every run has `truth.bin` and `readings.bin`) | `/api/venue/control` `fog_input` |
-| Crowd Insights `#insights` | Venue replay | yes (booth map from positions) | enabled iff `insights.json` has `sources.uwb` | client-side: render `sources.uwb` vs `sources.truth` |
-| Exhibitor portal `#portal` | Venue replay | booth numbers from positions | enabled iff `sources.uwb` | client-side, same as Insights |
-| Live Operations `#operations` | Venue replay | yes (zone map) | disabled: "live view computed from exact positions only" | `live.json` from `scripts/venue_live.py` has no UWB track |
-| Crowd Companion `#companion` | Venue replay | yes (you-are-here) | disabled, same reason | same |
+| Venue Simulation `#venue` | Venue replay | yes | enabled when a run is loaded (every run has `truth.bin` and `readings.bin`) (done: `#venue-noise`) | `/api/venue/control` `fog_input` |
+| Crowd Insights `#insights` | Venue replay | yes (booth map from positions) | enabled iff `insights.json` has `sources.uwb` (done: `#insights-noise`) | client-side: render `sources.uwb` vs `sources.truth` |
+| Exhibitor portal `#portal` | Venue replay | booth numbers from positions | enabled iff `sources.uwb` (done: `#portal-noise`) | client-side, same as Insights |
+| Live Operations `#operations` | Venue replay | yes (zone map) | disabled: "live view computed from exact positions only" (done: `#ops-noise`) | `live.json` from `scripts/venue_live.py` has no UWB track |
+| Crowd Companion `#companion` | Venue replay | yes (you-are-here) | disabled, same reason (done: `#cc-noise`) | same |

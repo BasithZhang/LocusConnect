@@ -21,6 +21,8 @@
   const ringPath = polys => polys.map(p => [p.outer, ...p.holes].map(r => 'M' + r.map(([x, y]) => P(x, y)).join('L') + 'Z').join('')).join('');
   const visible = () => !$('page-venue').hidden;
 
+  const noise = LocusNoise.create({ id: 'venue-noise', on: true, enabled: false, reason: 'Load a venue run first.', onChange: on => setNoise(on) });
+  $('venue-noise-host').append(noise.el);
   async function control(action, extra = {}) {
     try {
       const res = await fetch('/api/venue/control', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...extra }) });
@@ -262,6 +264,7 @@
     const s = state;
     if (!s) return;
     const ready = !!s.run && !!map;
+    noise.setEnabled(ready, 'Load a venue run first.');
     for (const id of ['venue-location', 'venue-behaviour', 'venue-run', 'venue-start', 'venue-pause', 'venue-reset', 'venue-speed', 'venue-time']) $(id).disabled = !ready || s.locked;
     $('venue-start').disabled = !ready || s.locked || s.running;
     $('venue-pause').disabled = !ready || s.locked || !s.running;
@@ -607,7 +610,7 @@
   function syncAlertMode(s) {
     const grid = s.alert_mode === 'grid';
     vcm = s.cell_m || 1;
-    if (document.activeElement !== $('venue-input')) $('venue-input').value = s.fog_input || 'uwb';
+    noise.set((s.fog_input || 'uwb') === 'uwb');
     $('venue-map').classList.toggle('grid-mode', grid);
     const pat = document.getElementById('venue-cell-grid');
     if (pat && pat.dataset.m !== String(vcm) + '@' + X0 + ',' + Y1) {   // new size or new venue
@@ -719,12 +722,12 @@
     if (!Number.isInteger(v) || v < 2 || v > 20) { $('venue-threshold-feedback').textContent = 'Enter a whole number 2–20.'; return; }
     if (await control('cell_n', { cell_n: v })) $('venue-threshold-feedback').textContent = 'Applied: ' + v + ' persons/m². Event log restarted.';
   });
-  $('venue-input').addEventListener('change', async e => {
-    const exact = e.target.value === 'truth';
-    if (await control('fog_input', { fog_input: exact ? 'truth' : 'uwb' }))
-      $('venue-threshold-feedback').textContent = exact ? 'No UWB noise: the fog node counts the exact simulated positions. Event log restarted.'
-        : 'The fog node counts the UWB fixes again (realistic). Event log restarted.';
-  });
+  async function setNoise(on) {
+    const ok = await control('fog_input', { fog_input: on ? 'uwb' : 'truth' });
+    if (ok) $('venue-threshold-feedback').textContent = on ? 'The fog node counts the UWB fixes again (realistic). Event log restarted.'
+      : 'No UWB noise: the fog node counts the exact simulated positions. Event log restarted.';
+    return ok;
+  }
   $('venue-cell-size').addEventListener('change', async e => {
     const m = Number(e.target.value);
     if (!Number.isFinite(m) || m < 0.25 || m > 20) { $('venue-threshold-feedback').textContent = 'Cell size must be 0.25–20 m.'; e.target.value = String(vcm); return; }
