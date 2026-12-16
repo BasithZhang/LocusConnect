@@ -1,0 +1,346 @@
+"""Live JuPedSim crowd for the attendee demo's simulator (scripts/live_sim.py).
+
+People come in at the door, visit 2-5 booths (popularity x a random interest), stand 20-120 s inside each booth's
+presence strip, sometimes browse in between, and leave by the door; arrivals keep the count near `people`.
+
+JuPedSim (CollisionFreeSpeedModel) does the walking on the room minus tables/desk. Each agent sits in one
+direct-steering journey; this class routes on the walkable area (kept 0.3 m off walls and tables) and sets the
+agent's target to the next waypoint. Never imported by the fog node (backend/app.py): JuPedSim is optional.
+"""
+from __future__ import annotations
+
+import math
+import random
+from dataclasses import dataclass, field
+
+import jupedsim as jps
+import shapely
+from shapely.geometry import MultiPolygon, Point, box
+from shapely.ops import nearest_points
+
+from backend.demo_venue import Booth, DemoVenue
+
+SIM_DT = 0.05            # JuPedSim step
+CLEARANCE = 0.3          # standing / routing points keep this far from walls and tables (agent radius 0.2)
+RADIUS = 0.2
+MIN_GAP = 0.5            # spawn / place only this far from other agents
+REACHED = 0.3            # goal reached within this distance
+WAYPOINT_REACHED = 0.4
+STUCK_S = 6.0            # no progress this long -> pick another point
+STAY_S = (20.0, 120.0)
+BOOTHS_PER_PERSON = (2, 5)
+ARRIVAL_GAP_S = (1.0, 3.0)
+BROWSE_PROB = 0.25       # chance of a short wander between two booths
+PEOPLE_MIN, PEOPLE_MAX = 1, 60
+
+
+@dataclass
+class _Person:
+    tag: str
+    aid: int | None
+    speed: float
+    plan: list[str]
+    phase: str = "walk"              # walk | stay | leave
+    booth: str | None = None         # booth being walked to / stood at
+    goal: tuple[float, float] = (0.0, 0.0)
+    path: list[tuple[float, float]] = field(default_factory=list)
+    stay_start: float = 0.0
+    stay_until: float = 0.0
+    best: float = math.inf           # closest distance to the goal so far
+    progress_t: float = 0.0          # when `best` last improved
+
+
+class LiveCrowd:
+    def __init__(self, venue: DemoVenue, people: int = 25, seed: int | None = None, dt: float = SIM_DT):
+        self.venue = venue
+        self.target = _clamp_people(people)
+        self.rng = random.Random(seed)
+        self.dt = dt
+        self.time = 0.0
+        self._acc = 0.0
+        self._booths: dict[str, Booth] = {b.id: b for b in venue.booths}
+        room = box(0.0, 0.0, venue.width, venue.depth)
+        walk = room.difference(shapely.union_all([box(o.x0, o.y0, o.x1, o.y1) for o in venue.obstacles]))
+        self.walkable = _largest(walk)
+        self.safe = _largest(walk.buffer(-CLEARANCE))
+        self.routing = jps.RoutingEngine(self.safe)
+        self.sim = jps.Simulation(model=jps.CollisionFreeSpeedModel(), geometry=self.walkable, dt=dt)
+        self._stage = self.sim.add_direct_steering_stage()
+        self._journey = self.sim.add_journey(jps.JourneyDescription([self._stage]))
+        self._start_fresh()
+
+    # ------------------------------------------------------------ public API
+
+    def step(self, dt: float) -> list[tuple[str, float, float]]:
+        """Advance by dt seconds (in SIM_DT steps); exact positions of the people in the room."""
+        self._acc += dt
+        while self._acc >= self.dt - 1e-9:
+            self._acc -= self.dt
+            self._tick()
+        return self.positions()
+
+    def positions(self) -> list[tuple[str, float, float]]:
+        out = []
+        for p in self.people.values():
+            if p.aid is None:
+                continue
+            x, y = self.sim.agent(p.aid).position
+            out.append((p.tag, round(x, 3), round(y, 3)))
+        return out
+
+    def place(self, tag: str, x: float, y: float) -> None:
+        """Move that person to (x, y) (snapped to the nearest walkable point); they carry on from there."""
+        p = self.people.get(tag)
+        if p is None:
+            return
+        spot = self._free_spot(self._snap(x, y), ignore=tag)
+        if p.aid is not None:
+            self.sim.mark_agent_for_removal(p.aid)
+            p.aid = None
+        self._pending[tag] = spot
+
+    def set_people(self, n: int) -> None:
+        self.target = _clamp_people(n)
+
+    def reset(self) -> None:
+        """Everyone out, tag counter restarts, arrivals begin again."""
+        for p in self.people.values():
+            if p.aid is not None:
+                self.sim.mark_agent_for_removal(p.aid)
+        self._start_fresh(at=self.time)
+
+    def pop_finished(self) -> list[tuple[str, str, float]]:
+        """Booth stays that ended since the last call: (tag, booth_id, seconds stood)."""
+        out, self._finished = self._finished, []
+        return out
+
+    # ------------------------------------------------------------ internals
+
+    def _start_fresh(self, at: float = 0.0) -> None:
+        self.people: dict[str, _Person] = {}
+        self._pending: dict[str, tuple[float, float]] = {}
+        self._finished: list[tuple[str, str, float]] = []
+        self._counter = 0
+        self._next_arrival = at
+
+    def _tick(self) -> None:
+        self.sim.iterate()
+        self.time += self.dt
+        for tag, spot in list(self._pending.items()):
+            p = self.people.get(tag)
+            if p is not None:
+                self._readd(p, spot)
+        self._pending.clear()
+        for p in list(self.people.values()):
+            if p.aid is not None:
+                self._update(p)
+        self._balance()
+
+    def _readd(self, p: _Person, spot: tuple[float, float]) -> None:
+        spot = self._free_spot(spot, ignore=p.tag)
+        p.aid = self._add_agent(spot, p.speed)
+        if p.phase == "stay":
+            self._end_stay(p)
+            self._next_leg(p)
+        else:
+            self._route(p, p.goal)
+
+    def _add_agent(self, spot: tuple[float, float], speed: float) -> int:
+        aid = self.sim.add_agent(jps.CollisionFreeSpeedModelAgentParameters(
+            position=spot, journey_id=self._journey, stage_id=self._stage, desired_speed=speed, radius=RADIUS))
+        self.sim.agent(aid).target = spot
+        return aid
+
+    def _balance(self) -> None:
+        active = [p for p in self.people.values() if p.phase != "leave"]
+        if len(active) > self.target:  # early leavers
+            for p in self.rng.sample(active, len(active) - self.target):
+                if p.phase == "stay":
+                    self._end_stay(p)
+                p.plan = []
+                self._leave(p)
+        elif len(active) < self.target and self.time >= self._next_arrival:
+            if self._arrive():
+                self._next_arrival = self.time + self.rng.uniform(*ARRIVAL_GAP_S)
+
+    def _arrive(self) -> bool:
+        d0, d1 = self.venue.door
+        spot = (self.rng.uniform(d0 + CLEARANCE, d1 - CLEARANCE), CLEARANCE + 0.05)
+        if not self._is_free(spot, ignore=None):
+            return False
+        self._counter += 1
+        tag = f"S{self._counter:03d}"
+        p = _Person(tag=tag, aid=None, speed=self.rng.uniform(0.8, 1.25), plan=self._choose_booths())
+        p.aid = self._add_agent(spot, p.speed)
+        self.people[tag] = p
+        self._next_leg(p, browse=False)
+        return True
+
+    def _choose_booths(self) -> list[str]:
+        k = min(self.rng.randint(*BOOTHS_PER_PERSON), len(self._booths))
+        weights = {b.id: max(b.popularity, 0.0) * self.rng.random() for b in self._booths.values()}
+        plan = []
+        for _ in range(k):
+            ids = [i for i in weights if i not in plan and weights[i] > 0]
+            if not ids:
+                break
+            plan.append(self.rng.choices(ids, weights=[weights[i] for i in ids])[0])
+        return plan
+
+    def _update(self, p: _Person) -> None:
+        pos = self.sim.agent(p.aid).position
+        if p.phase == "stay":
+            if self.time >= p.stay_until:
+                self._end_stay(p)
+                self._next_leg(p)
+            return
+        d = math.dist(pos, p.goal)
+        if d < REACHED:
+            self._reached(p, pos)
+            return
+        if d < p.best - 0.1:
+            p.best, p.progress_t = d, self.time
+        elif self.time - p.progress_t > STUCK_S:
+            self._unstick(p, pos)
+            return
+        if len(p.path) > 1 and math.dist(pos, p.path[0]) < WAYPOINT_REACHED:
+            p.path.pop(0)
+            self.sim.agent(p.aid).target = p.path[0]
+
+    def _reached(self, p: _Person, pos) -> None:
+        if p.phase == "leave":
+            self.sim.mark_agent_for_removal(p.aid)
+            del self.people[p.tag]
+        elif p.booth is not None:
+            self._stay(p, pos)
+        else:
+            self._next_leg(p, browse=False)
+
+    def _unstick(self, p: _Person, pos) -> None:
+        booth = self._booths.get(p.booth) if p.booth else None
+        if p.phase == "walk" and booth is not None and _in_area(booth, *pos):
+            self._stay(p, pos)  # close enough: stand here
+        elif p.phase == "leave":
+            self._route(p, self._door_point())
+        elif booth is not None:
+            self._route(p, self._standing_point(booth, ignore=p.tag))
+        else:
+            self._next_leg(p, browse=False)
+
+    def _stay(self, p: _Person, pos) -> None:
+        p.phase = "stay"
+        p.stay_start = self.time
+        p.stay_until = self.time + self.rng.uniform(*STAY_S)
+        self.sim.agent(p.aid).target = tuple(pos)
+
+    def _end_stay(self, p: _Person) -> None:
+        if p.booth is not None:
+            self._finished.append((p.tag, p.booth, self.time - p.stay_start))
+        p.booth = None
+        p.phase = "walk"
+
+    def _next_leg(self, p: _Person, browse: bool = True) -> None:
+        if not p.plan:
+            self._leave(p)
+            return
+        p.phase = "walk"
+        if browse and self.rng.random() < BROWSE_PROB:
+            p.booth = None
+            self._route(p, self._random_point())
+            return
+        p.booth = p.plan.pop(0)
+        self._route(p, self._standing_point(self._booths[p.booth], ignore=p.tag))
+
+    def _leave(self, p: _Person) -> None:
+        p.phase = "leave"
+        p.booth = None
+        if p.aid is not None:
+            self._route(p, self._door_point())
+        else:
+            p.goal = self._door_point()
+
+    def _route(self, p: _Person, goal: tuple[float, float]) -> None:
+        p.goal = goal
+        p.best, p.progress_t = math.inf, self.time
+        if p.aid is None:
+            return
+        start = self.sim.agent(p.aid).position
+        frm = start if self.routing.is_routable(start) else self._snap(*start)
+        try:
+            path = list(self.routing.compute_waypoints(frm, goal))[1:]
+        except RuntimeError:
+            path = []
+        p.path = path or [goal]
+        self.sim.agent(p.aid).target = p.path[0]
+
+    # ------------------------------------------------------------ geometry helpers
+
+    def _snap(self, x: float, y: float) -> tuple[float, float]:
+        pt = Point(x, y)
+        if self.safe.contains(pt):
+            return (x, y)
+        q = nearest_points(self.safe, pt)[0]
+        # step a hair inside so the point is strictly walkable
+        c = self.safe.representative_point()
+        v = (c.x - q.x, c.y - q.y)
+        n = math.hypot(*v) or 1.0
+        cand = (q.x + 0.01 * v[0] / n, q.y + 0.01 * v[1] / n)
+        return cand if self.safe.contains(Point(cand)) else (q.x, q.y)
+
+    def _is_free(self, spot, ignore: str | None) -> bool:
+        for p in self.people.values():
+            if p.tag == ignore or p.aid is None:
+                continue
+            if math.dist(self.sim.agent(p.aid).position, spot) < MIN_GAP:
+                return False
+        return all(math.dist(s, spot) >= MIN_GAP for t, s in self._pending.items() if t != ignore)
+
+    def _free_spot(self, spot, ignore: str | None) -> tuple[float, float]:
+        if self._is_free(spot, ignore):
+            return spot
+        for r in (0.3, 0.5, 0.7, 1.0, 1.4):
+            for k in range(12):
+                a = 2 * math.pi * k / 12
+                cand = (spot[0] + r * math.cos(a), spot[1] + r * math.sin(a))
+                if self.safe.contains(Point(cand)) and self._is_free(cand, ignore):
+                    return cand
+        return spot
+
+    def _standing_point(self, booth: Booth, ignore: str | None) -> tuple[float, float]:
+        taken = [q.goal for q in self.people.values() if q.tag != ignore and q.booth == booth.id]
+        a = booth.area
+        fallback = None
+        for _ in range(40):
+            cand = (self.rng.uniform(a.x0, a.x1), self.rng.uniform(a.y0, a.y1))
+            if not _in_area(booth, *cand) or not self.safe.contains(Point(cand)):
+                continue
+            if all(math.dist(cand, t) >= MIN_GAP for t in taken):
+                return cand
+            fallback = fallback or cand
+        return fallback or self._snap((a.x0 + a.x1) / 2, (a.y0 + a.y1) / 2)
+
+    def _door_point(self) -> tuple[float, float]:
+        d0, d1 = self.venue.door
+        return (self.rng.uniform(d0 + CLEARANCE, d1 - CLEARANCE), CLEARANCE + 0.05)
+
+    def _random_point(self) -> tuple[float, float]:
+        x0, y0, x1, y1 = self.safe.bounds
+        for _ in range(50):
+            cand = (self.rng.uniform(x0, x1), self.rng.uniform(y0, y1))
+            if self.safe.contains(Point(cand)):
+                return cand
+        return self._snap(self.venue.width / 2, self.venue.depth / 2)
+
+
+def _in_area(booth: Booth, x: float, y: float) -> bool:
+    return booth.area.contains(x, y) and not booth.table.contains(x, y)
+
+
+def _largest(geom):
+    if isinstance(geom, MultiPolygon):
+        return max(geom.geoms, key=lambda g: g.area)
+    return geom
+
+
+def _clamp_people(n: int) -> int:
+    return max(PEOPLE_MIN, min(PEOPLE_MAX, int(n)))

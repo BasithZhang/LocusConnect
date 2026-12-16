@@ -66,6 +66,7 @@ class Booth:
     offer: str
     table: Rect
     area: Rect  # presence strip; for the island it is the outer rect (exclude table.contains)
+    popularity: float = 1.0  # relative draw for the live simulator's crowd (booths.json "popularity", optional)
 
 
 @dataclass(frozen=True)
@@ -99,6 +100,7 @@ def load_venue(name: str = "classroom_9x7") -> DemoVenue:
             offer=b.get("offer", ""),
             table=Rect(*b["table"]),
             area=Rect(*b["area"]),
+            popularity=float(b.get("popularity", 1.0)),
         )
         for bid, b in _read(folder / "booths.json")["booths"].items()
     ]

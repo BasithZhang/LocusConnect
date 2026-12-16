@@ -1,0 +1,233 @@
+"""Live crowd simulator for the attendee demo: a fake UWB system that feeds the fog node's general input.
+
+    python scripts/live_sim.py --url ws://127.0.0.1:8000/ws/positions/ingest --people 25 [--seed S] [--dry-run SECONDS]
+
+Steps a JuPedSim crowd (backend/live_crowd.py) in real time. Every 0.2 s it sends, on one WebSocket:
+  * {"source": "live-sim", "kind": "simulated", "positions": [...]}: noisy UWB-like readings (backend/uwb_model.py,
+    5 Hz per tag, body-blocked links, dropouts) that have *arrived* by then, each with t = its measurement time;
+  * {"source": "live-sim", "kind": "truth", "positions": [...]}: the exact positions.
+Messages hold at most 500 positions. The socket's {"accepted": n} / {"error": ...} replies are read and ignored;
+messages with a "cmd" key are obeyed: place {tag, x, y}, people {n}, reset. About 30 % of finished booth visits
+(stood >= 20 s) post a canned review to POST /api/demo/review; the hub decides (409 = it saw no visit; ignored).
+
+--dry-run SECONDS: no network; simulate that many seconds as fast as possible and print the messages as JSON lines.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import math
+import random
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from urllib.parse import urlsplit
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from backend.demo_venue import DemoVenue, load_venue  # noqa: E402
+from backend.live_crowd import LiveCrowd  # noqa: E402
+from backend.uwb_model import Reading, UwbModel  # noqa: E402
+
+SOURCE = "live-sim"
+SEND_DT = 0.2
+CHUNK = 500
+BODY_M = 0.4             # a person this close to the tag-anchor line is "between"
+REVIEW_PROB = 0.3
+REVIEW_MIN_STAY_S = 20.0
+REVIEW_TEXTS = [
+    "Great demo, really clear explanation.",
+    "Loved the hands-on part!",
+    "Friendly team, learned a lot.",
+    "Impressive tech, would try it again.",
+    "Short queue and a good walkthrough.",
+    "Cool idea, curious where it goes next.",
+    "The live demo sold it for me.",
+    "Nice booth, helpful staff.",
+    "Useful for my project, thanks!",
+    "Fun to play with, well presented.",
+    "Solid product, slick demo.",
+    "Worth the stop, very approachable.",
+]
+
+
+def bodies_between(x: float, y: float, others: list[tuple[float, float]], anchors) -> int:
+    """People within BODY_M of the straight line from the tag to each anchor, summed over the anchors."""
+    n = 0
+    for ax, ay, *_ in anchors:
+        for ox, oy in others:
+            if _seg_dist(ox, oy, x, y, ax, ay) < BODY_M:
+                n += 1
+    return n
+
+
+def _seg_dist(px, py, x0, y0, x1, y1) -> float:
+    dx, dy = x1 - x0, y1 - y0
+    L2 = dx * dx + dy * dy
+    u = 0.0 if L2 == 0 else max(0.0, min(1.0, ((px - x0) * dx + (py - y0) * dy) / L2))
+    return math.hypot(px - (x0 + u * dx), py - (y0 + u * dy))
+
+
+def http_base(url: str) -> str:
+    """ws://host:port/... -> http://host:port (wss -> https)."""
+    parts = urlsplit(url)
+    scheme = "https" if parts.scheme in ("wss", "https") else "http"
+    return f"{scheme}://{parts.netloc}"
+
+
+def _chunks(source: str, kind: str, positions: list[dict]) -> list[dict]:
+    if not positions:
+        return [{"source": source, "kind": kind, "positions": []}]
+    return [{"source": source, "kind": kind, "positions": positions[i:i + CHUNK]}
+            for i in range(0, len(positions), CHUNK)]
+
+
+class LiveSim:
+    """Crowd + UWB model + the delay queue; no I/O, so it is the same for live and dry runs."""
+
+    def __init__(self, venue: DemoVenue, people: int = 25, seed: int | None = None):
+        self.venue = venue
+        self.crowd = LiveCrowd(venue, people=people, seed=seed)
+        self.uwb = UwbModel(venue.anchors, seed=None if seed is None else seed + 1)
+        self.rng = random.Random(None if seed is None else seed + 2)
+        self.in_flight: list[Reading] = []
+        self.reviews: list[dict] = []
+
+    def advance(self, now: float) -> list[dict]:
+        """Step SEND_DT, measure every tag at `now`, return the messages to send at `now`."""
+        exact = self.crowd.step(SEND_DT)
+        pts = [(x, y) for _, x, y in exact]
+        for i, (tag, x, y) in enumerate(exact):
+            others = pts[:i] + pts[i + 1:]
+            r = self.uwb.measure(tag, x, y, now, bodies_between(x, y, others, self.venue.anchors))
+            if r is not None:
+                self.in_flight.append(r)
+        arrived = sorted((r for r in self.in_flight if r.t_arrive <= now), key=lambda r: r.t_measured)
+        self.in_flight = [r for r in self.in_flight if r.t_arrive > now]
+        self._collect_reviews()
+        sim = [{"tag": r.tag, "x": r.x, "y": r.y, "t": round(r.t_measured, 3)} for r in arrived]
+        truth = [{"tag": t, "x": x, "y": y, "t": round(now, 3)} for t, x, y in exact]
+        return _chunks(SOURCE, "simulated", sim) + _chunks(SOURCE, "truth", truth)
+
+    def _collect_reviews(self) -> None:
+        for tag, booth, stood in self.crowd.pop_finished():
+            if stood >= REVIEW_MIN_STAY_S and self.rng.random() < REVIEW_PROB:
+                self.reviews.append({"tag": tag, "booth_id": booth, "stars": self.rng.randint(3, 5),
+                                     "text": self.rng.choice(REVIEW_TEXTS)})
+
+    def take_reviews(self) -> list[dict]:
+        out, self.reviews = self.reviews, []
+        return out
+
+    def command(self, msg: dict) -> None:
+        """Obey a hub command; anything else (accepted / error replies, unknown commands) is ignored."""
+        cmd = msg.get("cmd")
+        try:
+            if cmd == "place":
+                x, y = float(msg["x"]), float(msg["y"])
+                if math.isfinite(x) and math.isfinite(y):
+                    self.crowd.place(str(msg["tag"]), x, y)
+            elif cmd == "people":
+                self.crowd.set_people(int(msg["n"]))
+            elif cmd == "reset":
+                self.crowd.reset()
+                self.uwb.forget()
+                self.in_flight.clear()
+                self.reviews.clear()
+        except (KeyError, TypeError, ValueError):
+            pass
+
+
+def post_review(base: str, review: dict) -> None:
+    """POST /api/demo/review; any non-2xx (409 = the hub saw no visit) or network error is ignored."""
+    req = urllib.request.Request(base + "/api/demo/review", data=json.dumps(review).encode(),
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=3):
+            pass
+    except (urllib.error.URLError, OSError, ValueError):
+        pass
+
+
+def dry_run(sim: LiveSim, seconds: float, out=sys.stdout) -> None:
+    base = time.time()
+    for i in range(int(round(seconds / SEND_DT))):
+        for m in sim.advance(base + (i + 1) * SEND_DT):
+            out.write(json.dumps(m) + "\n")
+    out.flush()
+
+
+async def run_live(sim: LiveSim, url: str) -> None:
+    import websockets
+
+    loop = asyncio.get_running_loop()
+    base = http_base(url)
+    state: dict = {"ws": None}
+
+    async def connection() -> None:
+        while True:
+            try:
+                async with websockets.connect(url) as ws:
+                    print(f"live-sim: connected to {url}", file=sys.stderr, flush=True)
+                    state["ws"] = ws
+                    async for raw in ws:  # keep reading: replies and commands share the hub's queue
+                        try:
+                            msg = json.loads(raw)
+                        except (TypeError, ValueError):
+                            continue
+                        if isinstance(msg, dict) and "cmd" in msg:
+                            sim.command(msg)
+            except (OSError, asyncio.TimeoutError, websockets.exceptions.WebSocketException) as error:
+                print(f"live-sim: {type(error).__name__}: {error}; retrying", file=sys.stderr, flush=True)
+            state["ws"] = None
+            await asyncio.sleep(1.0)
+
+    reader = asyncio.create_task(connection())
+    next_t = time.monotonic()
+    try:
+        while True:
+            next_t += SEND_DT
+            messages = sim.advance(time.time())
+            ws = state["ws"]
+            if ws is not None:
+                try:
+                    for m in messages:
+                        await ws.send(json.dumps(m))
+                except websockets.exceptions.ConnectionClosed:
+                    pass
+            for review in sim.take_reviews():
+                loop.run_in_executor(None, post_review, base, review)
+            wait = next_t - time.monotonic()
+            if wait > 0:
+                await asyncio.sleep(wait)
+            elif wait < -1.0:
+                next_t = time.monotonic()  # fell far behind: resync rather than burst
+    finally:
+        reader.cancel()
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--url", default="ws://127.0.0.1:8000/ws/positions/ingest")
+    ap.add_argument("--people", type=int, default=25)
+    ap.add_argument("--seed", type=int, default=None)
+    ap.add_argument("--venue", default="classroom_9x7")
+    ap.add_argument("--dry-run", type=float, default=None, metavar="SECONDS")
+    args = ap.parse_args(argv)
+    sim = LiveSim(load_venue(args.venue), people=args.people, seed=args.seed)
+    if args.dry_run is not None:
+        dry_run(sim, args.dry_run)
+        return 0
+    try:
+        asyncio.run(run_live(sim, args.url))
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

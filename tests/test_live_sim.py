@@ -1,0 +1,146 @@
+"""Live crowd simulator: UWB error model (pure Python), JuPedSim crowd and the live_sim CLI."""
+from __future__ import annotations
+
+import math
+import statistics
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from backend.attendee import IngestMessage
+from backend.demo_venue import load_venue
+from backend.uwb_model import Reading, UwbModel
+
+ROOT = Path(__file__).resolve().parent.parent
+ANCHORS = [(0.2, 0.2, 2.5), (8.8, 0.2, 2.5), (8.8, 6.8, 2.5), (0.2, 6.8, 2.5)]
+
+
+def _readings(model: UwbModel, n: int, bodies: int = 0) -> list[Reading | None]:
+    return [model.measure("T1", 4.5, 3.5, i * 0.2, bodies_between=bodies) for i in range(n)]
+
+
+def test_uwb_noise_and_delay_statistics():
+    model = UwbModel(ANCHORS, seed=1)
+    got = [r for r in _readings(model, 5000) if r is not None]
+    assert len(got) > 4500
+    errors = [math.hypot(r.x - 4.5, r.y - 3.5) for r in got]
+    expected = 0.15 * 1.1774
+    assert abs(statistics.median(errors) - expected) < 0.2 * expected
+    delays = [r.t_arrive - r.t_measured for r in got]
+    assert min(delays) >= 0.05 and max(delays) <= 0.30
+    assert all(r.tag == "T1" for r in got)
+
+
+def test_uwb_bodies_increase_error():
+    clear = [r for r in _readings(UwbModel(ANCHORS, seed=2), 3000, bodies=0) if r]
+    crowded = [r for r in _readings(UwbModel(ANCHORS, seed=2), 3000, bodies=6) if r]
+    rms = lambda rs: math.sqrt(statistics.fmean((r.x - 4.5) ** 2 + (r.y - 3.5) ** 2 for r in rs))
+    assert rms(crowded) > 1.5 * rms(clear)
+
+
+def test_uwb_dropout_rate():
+    got = _readings(UwbModel(ANCHORS, seed=3), 10000)
+    rate = sum(r is None for r in got) / len(got)
+    assert 0.02 <= rate <= 0.04
+
+
+def test_uwb_rate_limit_per_tag():
+    model = UwbModel(ANCHORS, seed=4, dropout=0.0)
+    assert model.measure("A", 1, 1, 10.0, bodies_between=0) is not None
+    assert model.measure("A", 1, 1, 10.05, bodies_between=0) is None   # faster than 5 Hz
+    assert model.measure("B", 1, 1, 10.05, bodies_between=0) is not None
+    assert model.measure("A", 1, 1, 10.2, bodies_between=0) is not None
+
+
+# ---------------------------------------------------------------- crowd (needs jupedsim)
+
+def _crowd(people: int, seed: int):
+    pytest.importorskip("jupedsim")
+    from backend.live_crowd import LiveCrowd
+    return LiveCrowd(load_venue(), people=people, seed=seed)
+
+
+def test_crowd_stays_walkable():
+    venue = load_venue()
+    crowd = _crowd(25, seed=5)
+    seen = set()
+    for _ in range(300):  # 60 s at dt 0.2
+        for tag, x, y in crowd.step(0.2):
+            seen.add(tag)
+            assert 0 < x < venue.width and 0 < y < venue.depth, (tag, x, y)
+            assert not any(o.contains(x, y) for o in venue.obstacles), (tag, x, y)
+    assert len(seen) >= 10
+    assert all(t.startswith("S") and len(t) == 4 for t in seen)
+
+
+def test_crowd_visits_booths():
+    venue = load_venue()
+    crowd = _crowd(12, seed=6)
+    early: set[str] = set()
+    dwell: dict[tuple[str, str], float] = {}
+    best: dict[str, float] = {}
+    dt = 0.2
+    for i in range(1500):  # 300 s
+        for tag, x, y in crowd.step(dt):
+            if i * dt <= 60:
+                early.add(tag)
+            for b in venue.booths:
+                inside = b.area.contains(x, y) and not b.table.contains(x, y)
+                key = (tag, b.id)
+                dwell[key] = dwell.get(key, 0.0) + dt if inside else 0.0
+                best[tag] = max(best.get(tag, 0.0), dwell[key])
+    assert early
+    visited = [t for t in early if best.get(t, 0.0) >= 20.0]
+    assert len(visited) >= 0.6 * len(early), (len(visited), len(early))
+
+
+def test_place_moves_the_agent():
+    crowd = _crowd(5, seed=7)
+    positions = []
+    for _ in range(50):
+        positions = crowd.step(0.2)
+    tag = positions[0][0]
+    crowd.place(tag, 4.5, 2.5)
+    after = {t: (x, y) for t, x, y in crowd.step(0.2)}
+    assert tag in after
+    assert math.hypot(after[tag][0] - 4.5, after[tag][1] - 2.5) < 0.5
+    # inside the lecturer's desk -> snapped to the nearest walkable point
+    crowd.place(tag, 4.5, 0.7)
+    after = {t: (x, y) for t, x, y in crowd.step(0.2)}
+    x, y = after[tag]
+    assert not any(o.contains(x, y) for o in load_venue().obstacles)
+    assert math.hypot(x - 4.5, y - 0.7) < 1.0
+
+
+def test_set_people_and_reset():
+    crowd = _crowd(3, seed=8)
+    for _ in range(100):
+        crowd.step(0.2)
+    crowd.reset()
+    tags = [t for t, _, _ in crowd.step(0.2)]
+    assert all(t == "S001" for t in tags)  # room empty, counter restarted
+    for _ in range(150):
+        tags = [t for t, _, _ in crowd.step(0.2)]
+    assert 1 <= len(tags) <= 3
+    crowd.set_people(1)
+    for _ in range(600):
+        tags = [t for t, _, _ in crowd.step(0.2)]
+    assert len(tags) <= 1
+
+
+def test_dry_run_cli_outputs_messages():
+    pytest.importorskip("jupedsim")
+    out = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "live_sim.py"), "--dry-run", "6", "--seed", "1", "--people", "5"],
+        capture_output=True, text=True, timeout=60, cwd=ROOT,
+    )
+    assert out.returncode == 0, out.stderr
+    lines = [ln for ln in out.stdout.splitlines() if ln.strip()]
+    messages = [IngestMessage.model_validate_json(ln) for ln in lines]
+    kinds = {m.kind for m in messages}
+    assert kinds == {"simulated", "truth"}
+    assert all(m.source == "live-sim" for m in messages)
+    assert any(m.kind == "simulated" and m.positions for m in messages)
+    assert all(p.t is not None for m in messages if m.kind == "simulated" for p in m.positions)
