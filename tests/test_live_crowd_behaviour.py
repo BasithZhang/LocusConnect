@@ -164,3 +164,62 @@ def test_wave_brings_fifty_within_sixty_seconds_statistically():
         run(crowd, 60, every=lambda t, a: seen.update(x.tag for x in a))
         counts.append(len(seen))
     assert sum(c >= 49 for c in counts) >= 8 and min(counts) >= 40, counts
+
+
+# ---------------------------------------------------------------- Task 6: booth visits
+from dataclasses import replace
+
+
+def _units_staying(agents):
+    out = {}
+    for a in agents:
+        if a.phase == "stay" and a.booth:
+            out.setdefault(a.booth, set()).add(a.group or a.tag)
+    return out
+
+
+def test_dwell_is_lognormal():
+    crowd = LiveCrowd(load_venue(), people=30, seed=21); stays = []
+    for _ in range(2000):                                    # 400 s
+        crowd.step(0.2); stays += [s for _, _, s in crowd.pop_finished()]
+    assert len(stays) >= 40 and min(stays) >= 9.9 and max(stays) <= 300
+    assert 33 <= statistics.median(stays) <= 60
+
+
+def test_full_booths_make_people_wait_then_skip():
+    v = load_venue(); v = replace(v, booths=[replace(b, capacity=1) for b in v.booths])
+    crowd = LiveCrowd(v, people=20, seed=22)
+    run(crowd, 240, every=lambda t, a: [None for b, u in _units_staying(a).items() if len(u) > 1 and
+                                        pytest.fail(f"{b} over capacity at {t}: {u}")])
+    assert crowd.skipped and all(w <= 30.5 for _, _, w in crowd.skipped)
+
+
+def test_unplanned_stops_at_most_once_per_booth():
+    crowd = LiveCrowd(load_venue(), people=40, seed=23); run(crowd, 300)
+    keys = [(t, b) for t, b, _ in crowd.stops]
+    assert keys and len(keys) == len(set(keys)) and all(5 <= s <= 20 for _, _, s in crowd.stops)
+
+
+def test_standing_people_shuffle_inside_the_strip():
+    v = load_venue(); booths = {b.id: b for b in v.booths}
+    crowd = LiveCrowd(v, people=15, seed=24); start, moved = {}, set()
+    def check(t, agents):
+        for a in agents:
+            if a.phase == "stay" and a.booth:
+                b = booths[a.booth]
+                assert b.area.distance_outside(a.x, a.y) <= 0.05 and not b.table.contains(a.x, a.y)
+                s = start.setdefault((a.tag, a.booth), (t, a.x, a.y))
+                if math.dist(s[1:], (a.x, a.y)) >= 0.05: moved.add((a.tag, a.booth))
+    run(crowd, 300, every=check)
+    assert len(moved) >= 5
+
+
+def test_waypoint_jitter_stays_in_safe_area():
+    from shapely.geometry import Point
+    crowd = LiveCrowd(load_venue(), people=1, seed=25)
+    for x in [0.5 + 0.5 * i for i in range(17)]:
+        for y in [0.5 + 0.5 * j for j in range(13)]:
+            if crowd.safe.contains(Point(x, y)):
+                for off in [(0.3, 0.3), (-0.3, 0.3), (0.3, -0.3), (-0.3, -0.3)]:
+                    jx, jy = crowd._jittered((x, y), off)
+                    assert crowd.safe.contains(Point(jx, jy)) and math.dist((x, y), (jx, jy)) <= 0.43
