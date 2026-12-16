@@ -1,7 +1,7 @@
 """HTTP and WebSocket API of the attendee demo (spec 7.1-7.7).
 
 Routes: GET /api/demo/venue, POST /api/positions/ingest, WS /ws/positions/ingest, WS /ws/demo,
-POST /api/demo/control, POST /api/demo/review, POST /api/demo/photo, GET /api/demo/photo/{id}.
+POST /api/demo/control, POST /api/demo/review, POST /api/demo/photo, GET /api/demo/photo/{id}, GET /api/demo/lan.
 
 `DemoStream.frame()` is the only caller of `hub.snapshot()`: the 4 Hz producer in app.py calls it, it ticks the hub,
 takes one snapshot and puts that same object on every /ws/demo client's queue. Commands the hub queues for the live
@@ -12,6 +12,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import os
+import socket
 import time
 from contextlib import suppress
 from typing import Any, Literal
@@ -169,6 +171,33 @@ def venue_json(hub: DemoHub) -> dict:
     }
 
 
+LOCAL_HOSTS = ("127.0.0.1", "localhost")
+
+
+def lan_info() -> dict:
+    """Where phones can reach this server: the bind host and port from start_windows.bat's environment, and (only
+    when bound beyond this computer) the machine's IPv4 addresses for the monitor's phone link."""
+    host = os.environ.get("LOCUSCONNECT_HOST") or "127.0.0.1"
+    try:
+        port = int(os.environ.get("LOCUSCONNECT_PORT") or 8000)
+    except ValueError:
+        port = 8000
+    lan = host not in LOCAL_HOSTS
+    out: dict = {"host": host, "port": port, "lan": lan}
+    if lan:
+        ips: list[str] = []
+        try:
+            infos = socket.getaddrinfo(socket.gethostname(), None)
+        except (OSError, UnicodeError):
+            infos = []
+        for family, *_rest, addr in infos:
+            ip = addr[0] if addr else ""
+            if family == socket.AF_INET and not ip.startswith("127.") and ip not in ips:
+                ips.append(ip)
+        out["ips"] = ips
+    return out
+
+
 def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
     """Add the attendee-demo routes. `sim` is the live simulator process (backend.sim_process.SimProcess) or None;
     after every control that can change whether it should run, `sim.sync(hub)` starts or stops it."""
@@ -184,6 +213,10 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
     @application.get("/api/demo/venue")
     async def demo_venue():
         return venue_json(hub)
+
+    @application.get("/api/demo/lan")
+    async def demo_lan():
+        return lan_info()
 
     @application.post("/api/positions/ingest")
     async def positions_ingest(message: IngestMessage):

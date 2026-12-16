@@ -200,3 +200,16 @@
   .demo-phone{border-radius:32px;padding:8px}
   .demo-phone-placeholder{border-radius:25px}
 }
+
+/* ---- phone link (QR for phone.html when the server is bound to the LAN) ---- */
+.demo-plink{position:relative;display:inline-flex}
+.demo-qr-pop{position:absolute;right:0;top:calc(100% + 8px);z-index:40;width:280px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:0 12px 32px rgba(19,42,70,.18);padding:14px;display:flex;flex-direction:column;gap:8px;font-size:12px}
+.demo-qr{background:#fff;border:1px solid var(--border);border-radius:8px;padding:6px;align-self:center;width:200px;height:200px}
+.demo-qr svg{display:block;width:100%;height:100%}
+.demo-qr-note{color:var(--text);font-size:12px;margin:0}
+.demo-qr-note code,.demo-qr-pop code{font-size:11px;background:#EEF3F9;border-radius:4px;padding:1px 4px;overflow-wrap:anywhere}
+.demo-qr-ip{display:flex;align-items:center;gap:8px}
+.demo-qr-ip select{flex:1;border:1px solid #CBD8E8;border-radius:6px;padding:4px 6px;font-size:12px;background:#fff}
+.demo-qr-url{display:flex;gap:6px}
+.demo-qr-url input{flex:1;min-width:0;border:1px solid #CBD8E8;border-radius:6px;padding:4px 7px;font-size:11.5px;color:var(--text);background:#F8FAFD}
+@media (max-width:480px){.demo-qr-pop{position:fixed;left:12px;right:12px;top:64px;width:auto}}

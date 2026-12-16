@@ -1,0 +1,701 @@
+// Attendee phone view (spec 7.5, 7.7, 7.8): map with you-are-here, booth card that opens on arrival, reviews and
+// photos (visit-gated by the fog node), and My visits. One component, two homes:
+//   mountPhone(container, {standalone: false})          inside #demo: uses window.LocusDemo (no second socket) and
+//                                                        is the person the hub follows;
+//   mountPhone(container, {standalone: true, tag: 'S07'}) phone.html: its own /ws/demo socket; watches its tag only
+//                                                        (it never changes the hub's follow), or shows a tag picker.
+// The fog node decides presence and visits; the phone only remembers the arrive/leave events it has seen.
+(() => {
+  'use strict';
+  const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const fin = v => typeof v === 'number' && Number.isFinite(v);
+  const clock = t => fin(t) ? new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+  const clockS = t => fin(t) ? new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+  const S = 100;                                   // SVG user units per metre
+  const u = m => Math.round(m * S * 10) / 10;
+  const MAX_TEXT = 280;
+  const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
+  const MAX_SIDE = 1600;
+  const PHOTO_URL = /^\/api\/demo\/photo\/[A-Za-z0-9_.-]+$/;
+  let seq = 0;
+
+  const STAR = '★';
+  const MODE_LABEL = { simulation: 'Simulation', realtime: 'Real-time' };
+
+  function errorText(status, detail, kind) {
+    if (status === 409) return 'Visit this booth first';
+    if (status === 413) return 'Photo too large';
+    if (status === 422) return typeof detail === 'string' ? detail : (kind === 'photo' ? 'That photo could not be read.' : 'Check the stars and the text.');
+    if (!status) return 'Could not reach the fog node. Try again.';
+    return 'Something went wrong (' + status + '). Try again.';
+  }
+  function detailOf(data) {
+    const d = data && data.detail;
+    if (typeof d === 'string') return d;
+    if (Array.isArray(d) && d[0] && typeof d[0].msg === 'string') return d[0].msg;
+    return null;
+  }
+
+  // ---------------------------------------------------------------- data sources
+  // Embedded: the dashboard's shared socket. Stand-alone: an own socket with reconnect and backoff.
+  function hubSource(hub) {
+    return {
+      venue: hub.ready,
+      subscribe(fn) { return hub.onSnapshot(fn); },
+      onConnection() { return () => {}; },
+    };
+  }
+  function ownSource() {
+    let socket = null, retryMs = 1000, retryTimer = null, closed = false;
+    const frameFns = new Set(), connFns = new Set();
+    const setConn = on => { for (const fn of connFns) fn(on); };
+    function connect() {
+      if (closed) return;
+      clearTimeout(retryTimer);
+      let ws;
+      try {
+        ws = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/ws/demo');
+      } catch (_) { schedule(); return; }
+      socket = ws;
+      ws.onopen = () => { retryMs = 1000; setConn(true); };
+      ws.onmessage = ev => {
+        let snap;
+        try { snap = JSON.parse(ev.data); } catch (_) { return; }
+        if (!snap || !Array.isArray(snap.tags)) return;
+        for (const fn of frameFns) { try { fn(snap); } catch (err) { console.error(err); } }
+      };
+      ws.onclose = () => {
+        if (socket !== ws) return;
+        setConn(false);
+        schedule();
+      };
+      ws.onerror = () => { try { ws.close(); } catch (_) { /* already closed */ } };
+    }
+    function schedule() {
+      if (closed) return;
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(connect, retryMs);
+      retryMs = Math.min(10000, Math.round(retryMs * 1.7));
+    }
+    const venue = new Promise(resolve => {
+      let tries = 0;
+      const load = async () => {
+        if (closed) return;
+        try {
+          const r = await fetch('/api/demo/venue');
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          resolve(await r.json());
+        } catch (_) {
+          tries++;
+          setTimeout(load, Math.min(10000, 1500 * tries));
+        }
+      };
+      load();
+    });
+    connect();
+    return {
+      venue,
+      subscribe(fn) { frameFns.add(fn); return () => frameFns.delete(fn); },
+      onConnection(fn) { connFns.add(fn); return () => connFns.delete(fn); },
+      close() {
+        closed = true;
+        clearTimeout(retryTimer);
+        if (socket) { const ws = socket; socket = null; try { ws.close(); } catch (_) { /* closed */ } }
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------- photo preparation
+  function loadImage(file) {
+    if (window.createImageBitmap) {
+      return createImageBitmap(file).catch(() => loadViaImg(file));
+    }
+    return loadViaImg(file);
+  }
+  function loadViaImg(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('unreadable')); };
+      img.src = url;
+    });
+  }
+  const toBlob = (canvas, q) => new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', q));
+  async function preparePhoto(file) {
+    const img = await loadImage(file);
+    const w0 = img.width, h0 = img.height;
+    if (!w0 || !h0) throw new Error('unreadable');
+    const k = Math.min(1, MAX_SIDE / Math.max(w0, h0));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(w0 * k));
+    canvas.height = Math.max(1, Math.round(h0 * k));
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';                        // transparent PNGs become white, not black
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    if (img.close) img.close();
+    let blob = await toBlob(canvas, 0.85);
+    if (blob && blob.size > MAX_PHOTO_BYTES) blob = await toBlob(canvas, 0.7);
+    if (!blob) throw new Error('unreadable');
+    return blob;
+  }
+  const blobToBase64 = blob => new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => { const s = String(fr.result || ''); resolve(s.slice(s.indexOf(',') + 1)); };
+    fr.onerror = () => reject(new Error('unreadable'));
+    fr.readAsDataURL(blob);
+  });
+  function postPhoto(body, onProgress) {
+    return new Promise(resolve => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/demo/photo');
+      xhr.setRequestHeader('Content-Type', 'application/json');
+      xhr.upload.onprogress = e => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+      xhr.onload = () => {
+        let data = null;
+        try { data = JSON.parse(xhr.responseText); } catch (_) { /* empty */ }
+        resolve({ status: xhr.status, data });
+      };
+      xhr.onerror = () => resolve({ status: 0, data: null });
+      xhr.send(JSON.stringify(body));
+    });
+  }
+
+  // ---------------------------------------------------------------- the component
+  function mountPhone(container, options) {
+    const opts = options || {};
+    const standalone = !!opts.standalone;
+    const id = 'ph' + (++seq);
+    const source = standalone ? ownSource() : hubSource(opts.source || window.LocusDemo);
+    const st = {
+      venue: null,
+      snap: null,
+      connected: !standalone,
+      tag: standalone ? (opts.tag || null) : null,
+      mode: null,
+      view: standalone && !opts.tag ? 'picker' : 'map',   // map | booth | visits | picker
+      open: null,                                   // booth id on the card
+      auto: false,                                  // the card was opened by an arrive event
+      visits: [],                                   // {booth_id, start, end}, oldest first
+      visited: new Set(),
+      firstFrame: true,
+      drafts: {},                                   // booth id -> {stars, text}
+      showForm: false,
+      reviewBusy: false,
+      photoBusy: false,
+    };
+
+    container.classList.add('ph-host');
+    container.innerHTML =
+      '<div class="ph' + (standalone ? ' ph-standalone' : ' ph-embedded') + '" id="' + id + '">' +
+        (standalone ? '' : '<span class="ph-notch" aria-hidden="true"></span>') +
+        '<header class="ph-head">' +
+          '<div class="ph-head-row"><div class="ph-brand"><strong class="ph-venue">Tech Expo</strong><small class="ph-who"></small></div>' +
+          '<span class="ph-mode"></span></div>' +
+          '<div class="ph-chips"><span class="ph-chip ph-simchip" hidden>Simulated person</span>' +
+            '<span class="ph-chip ph-conn" hidden></span>' +
+            (standalone ? '<button type="button" class="ph-link ph-change">Change person</button>' : '') + '</div>' +
+        '</header>' +
+        '<div class="ph-body">' +
+          '<section class="ph-view ph-v-map" aria-label="Map">' +
+            '<div class="ph-mapbox"><svg class="ph-map" viewBox="-25 -45 950 770" role="img" aria-label="Venue map: tap a booth to open it"></svg></div>' +
+            '<p class="ph-fix"></p>' +
+            '<h3 class="ph-h">Near you</h3><ul class="ph-near"></ul>' +
+          '</section>' +
+          '<section class="ph-view ph-v-booth" aria-label="Booth" hidden></section>' +
+          '<section class="ph-view ph-v-visits" aria-label="My visits" hidden></section>' +
+          '<section class="ph-view ph-v-picker" aria-label="Choose a person" hidden></section>' +
+        '</div>' +
+        '<p class="ph-toast" role="status" aria-live="polite" hidden></p>' +
+        '<nav class="ph-tabs" aria-label="Phone">' +
+          '<button type="button" data-tab="map" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Zm0 0v14m6-12v14"/></svg>Map</button>' +
+          '<button type="button" data-tab="visits"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>My visits <em class="ph-badge" hidden></em></button>' +
+        '</nav>' +
+      '</div>';
+    const root = container.querySelector('#' + id);
+    const q = sel => root.querySelector(sel);
+    const el = {
+      venue: q('.ph-venue'), who: q('.ph-who'), mode: q('.ph-mode'), simchip: q('.ph-simchip'), conn: q('.ph-conn'),
+      map: q('.ph-map'), fix: q('.ph-fix'), near: q('.ph-near'), body: q('.ph-body'),
+      vMap: q('.ph-v-map'), vBooth: q('.ph-v-booth'), vVisits: q('.ph-v-visits'), vPicker: q('.ph-v-picker'),
+      toast: q('.ph-toast'), badge: q('.ph-badge'),
+    };
+
+    // ------------------------------------------------ helpers
+    const booth = bid => st.venue && st.venue.booths.find(b => b.id === bid);
+    const boothName = bid => { const b = booth(bid); return b ? b.name : String(bid ?? ''); };
+    const me = () => st.snap && st.tag ? st.snap.tags.find(t => t.tag === st.tag) || null : null;
+    const myPos = () => { const t = me(); return t && fin(t.x) && fin(t.y) ? [t.x, t.y] : null; };
+    function distToRect(p, r) {
+      const dx = Math.max(r[0] - p[0], 0, p[0] - r[2]);
+      const dy = Math.max(r[1] - p[1], 0, p[1] - r[3]);
+      return Math.hypot(dx, dy);
+    }
+    let toastTimer = null;
+    function toast(text) {
+      el.toast.textContent = text;
+      el.toast.hidden = !text;
+      clearTimeout(toastTimer);
+      if (text) toastTimer = setTimeout(() => { el.toast.hidden = true; }, 4000);
+    }
+
+    function resetSession() {
+      st.visits = []; st.visited = new Set(); st.firstFrame = true;
+      st.drafts = {}; st.showForm = false;
+      if (st.view === 'booth' || st.view === 'visits') setView('map');
+      st.open = null; st.auto = false;
+      boothBuiltFor = null; visitsKey = ''; nearKey = ''; mapKey = '';
+    }
+
+    // ------------------------------------------------ views
+    function setView(view) {
+      st.view = view;
+      el.vMap.hidden = view !== 'map';
+      el.vBooth.hidden = view !== 'booth';
+      el.vVisits.hidden = view !== 'visits';
+      el.vPicker.hidden = view !== 'picker';
+      root.querySelectorAll('.ph-tabs [data-tab]').forEach(b => {
+        const on = (b.dataset.tab === 'visits') === (view === 'visits') && view !== 'picker';
+        if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+      });
+      q('.ph-tabs').hidden = view === 'picker';
+      el.body.scrollTop = 0;
+    }
+    function openBooth(bid, auto) {
+      if (!booth(bid)) return;
+      const same = st.view === 'booth' && st.open === bid;
+      st.open = bid; st.auto = !!auto;
+      if (!same) { st.showForm = false; boothBuiltFor = null; setView('booth'); }
+      render();
+    }
+    function foldToMap() {
+      st.open = null; st.auto = false; boothBuiltFor = null;
+      setView('map');
+      render();
+    }
+    // a leave folds the card unless the visitor is busy writing or uploading on it
+    function canFold() {
+      if (st.reviewBusy || st.photoBusy) return false;
+      const a = document.activeElement;
+      if (a && el.vBooth.contains(a) && a.tagName === 'TEXTAREA') return false;
+      const d = st.drafts[st.open];
+      return !(d && st.showForm && (d.text || d.stars));
+    }
+
+    // ------------------------------------------------ frames
+    function onFrame(snap) {
+      if (st.mode !== null && snap.mode !== st.mode) { resetSession(); toast('Switched to ' + (MODE_LABEL[snap.mode] || snap.mode) + '.'); }
+      st.mode = snap.mode;
+      if (!standalone) {
+        const tag = snap.follow || null;
+        if (tag !== st.tag) { st.tag = tag; resetSession(); }
+      }
+      st.snap = snap;
+      if (st.tag) {
+        for (const e of snap.events || []) {
+          if (!e || e.tag !== st.tag || !booth(e.booth_id)) continue;
+          if (e.kind === 'arrive') {
+            st.visits.push({ booth_id: e.booth_id, start: e.t, end: null });
+            st.visited.add(e.booth_id);
+            openBooth(e.booth_id, true);
+          } else if (e.kind === 'leave') {
+            const v = st.visits.slice().reverse().find(x => x.booth_id === e.booth_id && x.end === null);
+            if (v) v.end = e.t;
+            if (st.view === 'booth' && st.open === e.booth_id) {
+              if (canFold()) { foldToMap(); toast('You left ' + boothName(e.booth_id) + '.'); }
+            }
+          }
+        }
+        // a visit already in progress when the phone connected (or an arrive missed while reconnecting)
+        const t = me();
+        if (t && t.booth && booth(t.booth) && !st.visits.some(v => v.booth_id === t.booth && v.end === null)) {
+          st.visits.push({ booth_id: t.booth, start: null, end: null });
+          st.visited.add(t.booth);
+          if (st.firstFrame && st.view !== 'picker') openBooth(t.booth, true);
+        }
+        if (t) st.firstFrame = false;
+      }
+      render();
+    }
+
+    // ------------------------------------------------ render
+    function render() {
+      renderHead();
+      if (!st.venue) return;
+      if (st.view === 'map') renderMap();
+      else if (st.view === 'booth') renderBooth();
+      else if (st.view === 'visits') renderVisits();
+      else if (st.view === 'picker') renderPicker();
+      const n = st.visits.length;
+      el.badge.hidden = !n;
+      el.badge.textContent = n ? String(n) : '';
+    }
+
+    function renderHead() {
+      const s = st.snap;
+      el.mode.textContent = s ? (MODE_LABEL[s.mode] || s.mode) : '…';
+      el.mode.className = 'ph-mode' + (s && s.mode === 'realtime' ? ' is-rt' : '');
+      const t = me();
+      let who;
+      if (!st.tag) who = standalone ? 'Choose who you are' : 'Nobody followed: pick a person on the monitor';
+      else who = 'Tag ' + st.tag + (t ? (t.booth ? ' · at ' + boothName(t.booth) : '') : ' · not seen now');
+      el.who.textContent = who;
+      el.simchip.hidden = !(t && t.kind === 'simulated');
+      if (standalone) {
+        el.conn.hidden = st.connected;
+        el.conn.textContent = 'Offline · reconnecting…';
+      }
+    }
+
+    // map: static parts once per venue, then the dot and booth states per frame
+    let mapBuilt = false, mapKey = '', nearKey = '';
+    function buildMap() {
+      const v = st.venue;
+      const W = v.room.width, D = v.room.depth;
+      el.map.setAttribute('viewBox', [-25, -45, u(W) + 50, u(D) + 70].join(' '));
+      let g = '<rect x="0" y="0" width="' + u(W) + '" height="' + u(D) + '" rx="8" class="pm-floor"/>';
+      const tables = new Set(v.booths.map(b => b.table.join(',')));
+      for (const o of v.obstacles || []) {
+        if (tables.has(o.join(','))) continue;
+        g += '<rect x="' + u(o[0]) + '" y="' + u(o[1]) + '" width="' + u(o[2] - o[0]) + '" height="' + u(o[3] - o[1]) + '" rx="5" class="pm-desk"/>';
+      }
+      if (Array.isArray(v.door) && v.door.length === 2) {
+        g += '<line x1="' + u(v.door[0]) + '" y1="0" x2="' + u(v.door[1]) + '" y2="0" class="pm-door"/>' +
+          '<text x="' + u((v.door[0] + v.door[1]) / 2) + '" y="-14" text-anchor="middle" class="pm-door-label">Entrance</text>';
+      }
+      for (const b of v.booths) {
+        const [a0, a1, a2, a3] = b.area, [t0, t1, t2, t3] = b.table;
+        const cx = u((t0 + t2) / 2), cy = u((t1 + t3) / 2), tall = (t3 - t1) > (t2 - t0);
+        const label = String(b.name).split(/\s+/)[0];
+        const room = u(Math.max(t2 - t0, t3 - t1)) - 14;
+        const size = Math.max(18, Math.min(34, room / (0.6 * Math.max(4, label.length))));
+        g += '<g class="pm-booth" data-booth="' + esc(b.id) + '" role="button" tabindex="0" aria-label="' + esc(b.name) + '">' +
+          '<rect x="' + u(a0) + '" y="' + u(a1) + '" width="' + u(a2 - a0) + '" height="' + u(a3 - a1) + '" rx="10" class="pm-area"/>' +
+          '<rect x="' + u(t0) + '" y="' + u(t1) + '" width="' + u(t2 - t0) + '" height="' + u(t3 - t1) + '" rx="7" class="pm-table"/>' +
+          '<text transform="translate(' + cx + ' ' + cy + ')' + (tall ? ' rotate(-90)' : '') + '" y="' + Math.round(size * 0.35) + '" text-anchor="middle" class="pm-label" style="font-size:' + size.toFixed(1) + 'px">' + esc(label) + '</text>' +
+          '<g class="pm-check" transform="translate(' + (u(t2) - 4) + ' ' + (u(t1) + 4) + ')"><circle r="17"/><path d="M-8 0l5 5 10-10"/></g>' +
+          '</g>';
+      }
+      g += '<g class="pm-me" hidden><circle r="46" class="pm-pulse"/><circle r="20" class="pm-dot"/></g>';
+      el.map.innerHTML = g;
+      el.venue.textContent = v.name || 'Tech Expo';
+      mapBuilt = true;
+    }
+    function renderMap() {
+      if (!mapBuilt) buildMap();
+      const t = me(), p = myPos();
+      const dot = el.map.querySelector('.pm-me');
+      if (p) {
+        dot.removeAttribute('hidden');
+        dot.setAttribute('transform', 'translate(' + u(p[0]) + ' ' + u(p[1]) + ')');
+        dot.classList.toggle('is-sim', !!t && t.kind === 'simulated');
+      } else dot.setAttribute('hidden', '');
+      el.fix.textContent = !st.tag ? (standalone ? '' : 'Nobody is followed. Pick a person on the monitor.')
+        : !t ? 'Waiting for ' + st.tag + ' to send a position…'
+        : !p ? 'No position right now. Looking for you…'
+        : t.booth ? 'You are at ' + boothName(t.booth) + '.' : 'You are walking the hall.';
+
+      const here = t && t.booth;
+      const k = (here || '') + '|' + [...st.visited].sort().join(',');
+      if (k !== mapKey) {
+        mapKey = k;
+        el.map.querySelectorAll('.pm-booth').forEach(g => {
+          const bid = g.getAttribute('data-booth');
+          g.classList.toggle('is-here', bid === here);
+          g.classList.toggle('is-visited', st.visited.has(bid));
+        });
+      }
+
+      const rows = st.venue.booths.map(b => ({ b, d: p ? distToRect(p, b.area) : null }));
+      if (p) rows.sort((a, b) => (a.b.id === here ? -1 : b.b.id === here ? 1 : a.d - b.d));
+      const nk = rows.map(r => r.b.id + ':' + (r.d === null ? '-' : r.b.id === here ? 'h' : (Math.round(r.d * 2) / 2).toFixed(1)) + (st.visited.has(r.b.id) ? 'v' : '')).join(',');
+      if (nk === nearKey) return;
+      nearKey = nk;
+      el.near.innerHTML = rows.map(({ b, d }) => {
+        const dist = b.id === here ? '<span class="ph-dist is-here">You\'re here</span>'
+          : d === null ? '' : '<span class="ph-dist">' + (d < 0.25 ? 'Next to you' : (Math.round(d * 2) / 2).toFixed(1) + ' m') + '</span>';
+        return '<li><button type="button" class="ph-row" data-open="' + esc(b.id) + '">' +
+          '<span class="ph-row-main"><strong>' + esc(b.name) + '</strong><small>' + esc(b.category_label) +
+          (st.visited.has(b.id) ? ' · <span class="ph-ok">Visited</span>' : '') + '</small></span>' + dist + '</button></li>';
+      }).join('');
+    }
+
+    // booth card: built once per open (so typing is never interrupted), live parts refreshed by key
+    let boothBuiltFor = null, liveKey = '';
+    function buildBooth() {
+      const b = booth(st.open);
+      if (!b) return;
+      boothBuiltFor = st.open;
+      liveKey = '';
+      const d = st.drafts[b.id] || (st.drafts[b.id] = { stars: 0, text: '' });
+      const demos = Array.isArray(b.demos) && b.demos.length
+        ? '<div class="ph-times">' + b.demos.map(x => '<span>' + esc(x) + '</span>').join('') + '</div>'
+        : '<p class="ph-muted">No fixed demo times.</p>';
+      el.vBooth.innerHTML =
+        '<button type="button" class="ph-back">‹ Map</button>' +
+        '<div class="ph-here" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span>You\'re at <strong>' + esc(b.name) + '</strong></span></div>' +
+        '<div class="ph-card-head"><span class="ph-cat">' + esc(b.category_label) + '</span>' +
+          '<h3>' + esc(b.name) + '</h3><div class="ph-card-meta"><span class="ph-rating"></span><span class="ph-vbadge"></span></div></div>' +
+        '<div class="ph-actions"><button type="button" class="ph-btn ph-rate" aria-expanded="false">' + STAR + ' Rate &amp; review</button>' +
+          '<label class="ph-btn ph-btn-alt ph-photo-btn"><input type="file" accept="image/*" capture="environment" class="ph-file"><span>Add photo</span></label></div>' +
+        '<p class="ph-msg ph-photo-msg" role="status" aria-live="polite"></p>' +
+        '<form class="ph-form" hidden novalidate>' +
+          '<div class="ph-stars" role="radiogroup" aria-label="Your rating">' +
+            [1, 2, 3, 4, 5].map(n => '<button type="button" role="radio" data-star="' + n + '" aria-checked="false" aria-label="' + n + ' star' + (n > 1 ? 's' : '') + '">' + STAR + '</button>').join('') +
+          '</div>' +
+          '<textarea class="ph-text" maxlength="' + MAX_TEXT + '" rows="3" placeholder="What did you think? (optional)" aria-label="Your review"></textarea>' +
+          '<div class="ph-form-row"><span class="ph-count">0 / ' + MAX_TEXT + '</span><button type="submit" class="ph-btn ph-post">Post review</button></div>' +
+          '<p class="ph-msg ph-review-msg" role="status" aria-live="polite"></p>' +
+        '</form>' +
+        '<p class="ph-desc">' + esc(b.description) + '</p>' +
+        '<dl class="ph-facts"><div><dt>Demo times</dt><dd>' + demos + '</dd></div>' +
+          (b.offer ? '<div><dt>Offer</dt><dd class="ph-offer">' + esc(b.offer) + '</dd></div>' : '') + '</dl>' +
+        '<h4 class="ph-h">Photos</h4><div class="ph-photos"></div>' +
+        '<h4 class="ph-h">Reviews</h4><ul class="ph-reviews"></ul>';
+      const text = el.vBooth.querySelector('.ph-text');
+      text.value = d.text;
+      syncForm();
+    }
+    function syncForm() {
+      const b = booth(st.open);
+      if (!b) return;
+      const d = st.drafts[b.id];
+      const form = el.vBooth.querySelector('.ph-form');
+      form.hidden = !st.showForm;
+      el.vBooth.querySelector('.ph-rate').setAttribute('aria-expanded', String(st.showForm));
+      el.vBooth.querySelectorAll('[data-star]').forEach(s => {
+        const n = Number(s.dataset.star);
+        s.classList.toggle('is-on', n <= d.stars);
+        s.setAttribute('aria-checked', String(n === d.stars));
+      });
+      el.vBooth.querySelector('.ph-count').textContent = d.text.length + ' / ' + MAX_TEXT;
+      el.vBooth.querySelector('.ph-post').disabled = st.reviewBusy;
+      el.vBooth.querySelector('.ph-post').textContent = st.reviewBusy ? 'Posting…' : 'Post review';
+      const pb = el.vBooth.querySelector('.ph-photo-btn');
+      pb.classList.toggle('is-busy', st.photoBusy);
+      el.vBooth.querySelector('.ph-file').disabled = st.photoBusy;
+    }
+    function renderBooth() {
+      if (boothBuiltFor !== st.open) buildBooth();
+      const b = booth(st.open);
+      if (!b) return;
+      const t = me();
+      const here = !!t && t.booth === b.id;
+      const s = st.snap || {};
+      const bs = (s.booths || []).find(x => x.id === b.id) || {};
+      const items = (s.feed || []).filter(f => f && f.booth_id === b.id);
+      const k = [here, st.visited.has(b.id), bs.stars_avg, bs.stars_n, items.map(f => f.id).join(',')].join('|');
+      if (k === liveKey) return;
+      liveKey = k;
+      el.vBooth.querySelector('.ph-here').hidden = !here;
+      const vb = el.vBooth.querySelector('.ph-vbadge');
+      vb.className = 'ph-vbadge ' + (here ? 'is-here' : st.visited.has(b.id) ? 'is-visited' : 'is-not');
+      vb.textContent = here ? 'Visiting now' : st.visited.has(b.id) ? 'Visited' : 'Not visited yet';
+      el.vBooth.querySelector('.ph-rating').innerHTML = fin(bs.stars_avg)
+        ? '<span class="ph-star">' + STAR + '</span> <strong>' + bs.stars_avg.toFixed(1) + '</strong> <small>(' + (bs.stars_n | 0) + (bs.stars_n === 1 ? ' review' : ' reviews') + ')</small>'
+        : '<small class="ph-muted">No ratings yet</small>';
+      const photos = items.filter(f => f.type === 'photo' && typeof f.url === 'string' && PHOTO_URL.test(f.url));
+      el.vBooth.querySelector('.ph-photos').innerHTML = photos.length
+        ? photos.slice(0, 12).map(f => '<a href="' + esc(f.url) + '" target="_blank" rel="noopener"><img src="' + esc(f.url) + '" alt="Photo at ' + esc(b.name) + (f.tag === st.tag ? ' (yours)' : '') + '" loading="lazy"></a>').join('')
+        : '<p class="ph-muted">No photos yet.</p>';
+      const reviews = items.filter(f => f.type === 'review');
+      el.vBooth.querySelector('.ph-reviews').innerHTML = reviews.length
+        ? reviews.slice(0, 15).map(f => {
+          const n = Math.max(0, Math.min(5, Math.round(Number(f.stars) || 0)));
+          return '<li><div class="ph-rev-top"><span class="ph-stars-ro" aria-label="' + n + ' of 5 stars">' + STAR.repeat(n) + '<span>' + STAR.repeat(5 - n) + '</span></span>' +
+            '<small>' + (f.tag === st.tag ? 'You' : esc(f.tag)) + ' · ' + esc(clock(f.t)) + '</small></div>' +
+            (f.text ? '<p>' + esc(f.text) + '</p>' : '') + '</li>';
+        }).join('')
+        : '<li class="ph-muted">No reviews yet. Be the first.</li>';
+    }
+
+    let visitsKey = '';
+    function renderVisits() {
+      const k = (st.mode || '') + '|' + st.visits.map(v => v.booth_id + v.start + '-' + v.end).join(',') + '|' + (st.tag || '');
+      if (k === visitsKey) return;
+      visitsKey = k;
+      const list = st.visits.slice().reverse();
+      el.vVisits.innerHTML = '<h3 class="ph-title">My visits</h3>' +
+        '<p class="ph-muted">' + esc(MODE_LABEL[st.mode] || '') + ' · seen on this phone since it opened</p>' +
+        (list.length ? '<ul class="ph-visits">' + list.map(v => {
+          const dur = fin(v.start) && fin(v.end) ? Math.max(0, Math.round(v.end - v.start)) : null;
+          const when = v.end === null
+            ? (fin(v.start) ? 'Since ' + esc(clockS(v.start)) : 'Already there when you opened') + ' · <span class="ph-ok">now</span>'
+            : (fin(v.start) ? esc(clockS(v.start)) + ' – ' : 'Until ') + esc(clockS(v.end)) + (dur !== null ? ' · ' + (dur >= 60 ? Math.floor(dur / 60) + ' min ' + (dur % 60) + ' s' : dur + ' s') : '');
+          return '<li><button type="button" class="ph-row" data-open="' + esc(v.booth_id) + '"><span class="ph-row-main"><strong>' + esc(boothName(v.booth_id)) + '</strong>' +
+            '<small>' + when + '</small></span><span class="ph-dist">›</span></button></li>';
+        }).join('') + '</ul>'
+          : '<div class="ph-empty"><strong>No visits yet</strong><span>Stand in front of a booth for a few seconds: its card opens by itself and the visit shows here.</span></div>');
+    }
+
+    let pickerKey = '';
+    function renderPicker() {
+      const tags = st.snap ? st.snap.tags.slice().sort((a, b) => String(a.tag).localeCompare(String(b.tag))) : [];
+      const k = tags.map(t => t.tag + t.kind + (t.booth || '')).join(',') + (st.snap ? 1 : 0);
+      if (k === pickerKey) return;
+      pickerKey = k;
+      el.vPicker.innerHTML = '<h3 class="ph-title">Who are you?</h3><p class="ph-muted">Pick the tag you are wearing. This phone only watches it; the organizer\'s monitor is not changed.</p>' +
+        (!st.snap ? '<p class="ph-muted">Connecting…</p>'
+          : tags.length ? '<ul class="ph-picks">' + tags.map(t => '<li><button type="button" class="ph-row" data-pick="' + esc(t.tag) + '"><span class="ph-row-main"><strong>' + esc(t.tag) + '</strong><small>' +
+            (t.kind === 'simulated' ? 'Simulated person' : 'Actual tag') + (t.booth ? ' · at ' + esc(boothName(t.booth)) : '') + '</small></span><span class="ph-dist">›</span></button></li>').join('') + '</ul>'
+            : '<div class="ph-empty"><strong>No tags yet</strong><span>Nothing is sending positions. Start the simulator or a tag, and they appear here.</span></div>');
+    }
+
+    // ------------------------------------------------ actions
+    async function postReview() {
+      const b = booth(st.open);
+      if (!b || st.reviewBusy) return;
+      const d = st.drafts[b.id];
+      const msg = el.vBooth.querySelector('.ph-review-msg');
+      const say = (text, bad) => { msg.textContent = text; msg.classList.toggle('is-error', !!bad); };
+      if (!st.tag) { say('Pick who you are first.', true); return; }
+      if (!(d.stars >= 1 && d.stars <= 5)) { say('Choose 1 to 5 stars.', true); return; }
+      if (d.text.length > MAX_TEXT) { say('Keep it to ' + MAX_TEXT + ' characters.', true); return; }
+      st.reviewBusy = true; syncForm(); say('');
+      const bid = b.id;
+      let status = 0, data = null;
+      try {
+        const r = await fetch('/api/demo/review', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tag: st.tag, booth_id: bid, stars: d.stars, text: d.text }),
+        });
+        status = r.status;
+        try { data = await r.json(); } catch (_) { /* empty */ }
+      } catch (_) { status = 0; }
+      st.reviewBusy = false;
+      if (boothBuiltFor !== bid) return;          // the card closed meanwhile
+      syncForm();
+      if (status >= 200 && status < 300) {
+        st.visited.add(bid);
+        st.drafts[bid] = { stars: 0, text: '' };
+        el.vBooth.querySelector('.ph-text').value = '';
+        st.showForm = false; syncForm(); liveKey = '';
+        el.vBooth.querySelector('.ph-photo-msg').textContent = '';
+        const pm = el.vBooth.querySelector('.ph-photo-msg');
+        pm.classList.remove('is-error'); pm.textContent = 'Thanks! Your review is posted.';
+      } else {
+        say(errorText(status, detailOf(data), 'review'), true);
+      }
+      render();
+    }
+
+    async function uploadPhoto(file) {
+      const b = booth(st.open);
+      if (!b || st.photoBusy) return;
+      const bid = b.id;
+      const msg = el.vBooth.querySelector('.ph-photo-msg');
+      const say = (text, bad) => { if (boothBuiltFor === bid) { msg.textContent = text; msg.classList.toggle('is-error', !!bad); } };
+      if (!st.tag) { say('Pick who you are first.', true); return; }
+      st.photoBusy = true; syncForm(); say('Preparing photo…');
+      let status = 0, data = null;
+      try {
+        const blob = await preparePhoto(file);
+        if (blob.size > MAX_PHOTO_BYTES) status = 413;
+        else {
+          const b64 = await blobToBase64(blob);
+          say('Uploading ' + (blob.size / 1048576).toFixed(1) + ' MB…');
+          const res = await postPhoto({ tag: st.tag, booth_id: bid, jpeg_base64: b64 },
+            f => say('Uploading… ' + Math.round(f * 100) + '%'));
+          status = res.status; data = res.data;
+        }
+      } catch (_) { status = 422; data = { detail: 'That file is not a photo this browser can read.' }; }
+      st.photoBusy = false;
+      if (boothBuiltFor === bid) {
+        syncForm();
+        el.vBooth.querySelector('.ph-file').value = '';
+      }
+      if (status >= 200 && status < 300) { st.visited.add(bid); liveKey = ''; say('Photo added.'); }
+      else say(errorText(status, detailOf(data), 'photo'), true);
+      render();
+    }
+
+    // ------------------------------------------------ wiring
+    root.addEventListener('click', e => {
+      const t = e.target;
+      const open = t.closest('[data-open]');
+      if (open) { openBooth(open.getAttribute('data-open'), false); return; }
+      const mapBooth = t.closest('.pm-booth');
+      if (mapBooth) { openBooth(mapBooth.getAttribute('data-booth'), false); return; }
+      const tab = t.closest('.ph-tabs [data-tab]');
+      if (tab) {
+        if (tab.dataset.tab === 'visits') { setView('visits'); visitsKey = ''; }
+        else { st.open = null; boothBuiltFor = null; setView('map'); nearKey = ''; mapKey = ''; }
+        render();
+        return;
+      }
+      if (t.closest('.ph-back')) { foldToMap(); return; }
+      if (t.closest('.ph-rate')) {
+        st.showForm = !st.showForm; syncForm();
+        if (st.showForm) { const f = el.vBooth.querySelector('[data-star]'); if (f) f.focus(); }
+        return;
+      }
+      const star = t.closest('[data-star]');
+      if (star && st.open) { st.drafts[st.open].stars = Number(star.dataset.star); syncForm(); return; }
+      const pick = t.closest('[data-pick]');
+      if (pick) {
+        st.tag = pick.getAttribute('data-pick');
+        resetSession();
+        try {
+          const url = new URL(location.href);
+          url.searchParams.set('tag', st.tag);
+          history.replaceState(null, '', url);
+        } catch (_) { /* old browser: the tag still works for this page */ }
+        setView('map');
+        render();
+        return;
+      }
+      if (t.closest('.ph-change')) { pickerKey = ''; st.open = null; setView('picker'); render(); }
+    });
+    root.addEventListener('keydown', e => {
+      const g = e.target.closest && e.target.closest('.pm-booth');
+      if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openBooth(g.getAttribute('data-booth'), false); }
+    });
+    root.addEventListener('input', e => {
+      if (e.target.classList.contains('ph-text') && st.open) {
+        st.drafts[st.open].text = e.target.value.slice(0, MAX_TEXT);
+        el.vBooth.querySelector('.ph-count').textContent = st.drafts[st.open].text.length + ' / ' + MAX_TEXT;
+      }
+    });
+    root.addEventListener('submit', e => { e.preventDefault(); postReview(); });
+    root.addEventListener('change', e => {
+      if (e.target.classList.contains('ph-file')) {
+        const f = e.target.files && e.target.files[0];
+        if (f) uploadPhoto(f);
+      }
+    });
+
+    let unsubscribe = () => {};
+    const offConn = source.onConnection(on => { st.connected = on; renderHead(); });
+    Promise.resolve(source.venue).then(v => {
+      if (!v) return;
+      st.venue = v;
+      mapBuilt = false;
+      render();
+    });
+    unsubscribe = source.subscribe(onFrame);
+    setView(st.view);
+    render();
+
+    return {
+      get tag() { return st.tag; },
+      destroy() {
+        unsubscribe(); offConn();
+        if (source.close) source.close();
+        clearTimeout(toastTimer);
+        container.innerHTML = '';
+        container.classList.remove('ph-host');
+      },
+    };
+  }
+
+  window.mountPhone = mountPhone;
+
+  // phone.html: mount full-screen on the page's #phone-root
+  const standaloneRoot = document.getElementById('phone-root');
+  if (standaloneRoot) {
+    const tag = new URLSearchParams(location.search).get('tag');
+    const clean = tag && tag.length <= 32 ? tag : null;   // any tag the hub accepts (escaped everywhere)
+    mountPhone(standaloneRoot, { standalone: true, tag: clean });
+  }
+})();

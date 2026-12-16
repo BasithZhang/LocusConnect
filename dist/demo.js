@@ -1,5 +1,5 @@
 // Attendee Demo (#demo): the presenter's top bar and the organizer monitor (spec 7.2, 7.6, 7.8).
-// One /ws/demo socket per page; window.LocusDemo shares it (and the venue) with the phone panel (Task 10).
+// One /ws/demo socket per page; window.LocusDemo shares it (and the venue) with the phone panel (phone.js).
 // The fog node decides everything (presence, visits, heat); this page only draws snapshots and sends controls.
 (() => {
   'use strict';
@@ -183,6 +183,8 @@
         '<label class="demo-people" for="demo-people"><span class="demo-label">People</span>' +
           '<input type="number" id="demo-people" min="1" max="60" step="1" value="25" inputmode="numeric"></label>' +
         '<span class="demo-bar-end">' +
+          '<span class="demo-plink"><button type="button" class="button demo-small" id="demo-phone-link" aria-expanded="false" aria-controls="demo-qr-pop">Phone link</button>' +
+            '<div class="demo-qr-pop" id="demo-qr-pop" role="dialog" aria-label="Open the phone view on a phone" hidden></div></span>' +
           '<button type="button" class="button demo-small" id="demo-clear">Clear trails</button>' +
           '<label class="demo-auto" title="Reset the mode you switch to, on every mode switch"><input type="checkbox" id="demo-auto-reset"> Auto-reset</label>' +
           '<button type="button" class="button demo-small demo-danger" id="demo-reset">Reset</button>' +
@@ -240,6 +242,7 @@
         '</div>' +
       '</div>';
     wire();
+    if (typeof window.mountPhone === 'function') window.mountPhone($('demo-phone'), { standalone: false, source: api });
   }
 
   function wire() {
@@ -305,6 +308,7 @@
       act('hide', { id: b.dataset.hide }, 'Hidden from the feed and the booth card.');
     });
     wireDrag();
+    wirePhoneLink();
     fitHeight();
     window.addEventListener('resize', fitHeight);
     if (window.ResizeObserver) new ResizeObserver(fitHeight).observe(root.querySelector('.demo-bar'));
@@ -422,6 +426,7 @@
     fitLabels();
     renderBooths(s);
     renderFeed(s);
+    renderPhoneLink();
   }
 
   function renderBar(s) {
@@ -739,6 +744,86 @@
     // fallback: a release outside the map (or a lost capture) still ends the drag with dragging: false
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
+  }
+
+  // ------------------------------------------------------------ phone link (QR when the server is on the LAN)
+  let lanInfo = null, lanIp = null, linkKey = '';
+  async function loadLan() {
+    try {
+      const r = await fetch('/api/demo/lan');
+      if (r.ok) lanInfo = await r.json();
+    } catch (_) { /* keep the last answer */ }
+    linkKey = '';
+    renderPhoneLink();
+  }
+  function phoneUrl() {
+    const s = state.snapshot;
+    const tag = s && s.follow ? '?tag=' + encodeURIComponent(s.follow) : '';
+    if (!lanInfo || !lanInfo.lan) return null;
+    const ips = Array.isArray(lanInfo.ips) ? lanInfo.ips.filter(x => typeof x === 'string') : [];
+    const here = location.hostname;
+    if (!lanIp || !ips.includes(lanIp)) lanIp = ips.includes(here) ? here : ips[0] || null;
+    if (!lanIp && here && here !== 'localhost' && here !== '127.0.0.1') lanIp = here;
+    if (!lanIp) return null;
+    const port = Number.isInteger(lanInfo.port) ? lanInfo.port : 8000;
+    return 'http://' + lanIp + ':' + port + '/phone.html' + tag;
+  }
+  function renderPhoneLink() {
+    const pop = $('demo-qr-pop');
+    if (!pop || pop.hidden) return;
+    const s = state.snapshot;
+    const url = phoneUrl();
+    const ips = lanInfo && Array.isArray(lanInfo.ips) ? lanInfo.ips : [];
+    const k = (lanInfo ? JSON.stringify(lanInfo) : '-') + '|' + (url || '') + '|' + (s && s.follow || '');
+    if (k === linkKey) return;
+    linkKey = k;
+    const local = 'phone.html' + (s && s.follow ? '?tag=' + encodeURIComponent(s.follow) : '');
+    const who = s && s.follow ? 'as <strong>' + esc(s.follow) + '</strong> (the followed person)' : 'with a tag picker (nobody is followed)';
+    let html;
+    if (!lanInfo) html = '<p class="demo-muted">Checking how the server is bound…</p>';
+    else if (!lanInfo.lan) {
+      html = '<p class="demo-qr-note">Phone link: start with <code>LOCUSCONNECT_HOST=0.0.0.0</code> to open on a phone.</p>' +
+        '<p class="demo-muted">On this computer: <a href="' + esc(local) + '" target="_blank" rel="noopener">open the phone view</a> ' + who + '.</p>';
+    } else if (!url) {
+      html = '<p class="demo-qr-note">The server is on the LAN, but this computer\'s IP address was not found. Open <code>http://&lt;this PC\'s Wi-Fi IP&gt;:' + esc(lanInfo.port) + '/' + esc(local) + '</code> on the phone.</p>';
+    } else {
+      let svg = '';
+      try { svg = window.QRCode ? window.QRCode.toSvg(url, { ecl: 'M', border: 4, dark: '#132A46' }) : ''; } catch (_) { svg = ''; }
+      html = (svg ? '<div class="demo-qr" role="img" aria-label="QR code for ' + esc(url) + '">' + svg + '</div>' : '') +
+        '<p class="demo-muted">Scan on a phone on the same Wi-Fi. It opens ' + who + '.</p>' +
+        (ips.length > 1 ? '<label class="demo-qr-ip"><span class="demo-label">Address</span><select id="demo-qr-ip">' +
+          ips.map(ip => '<option value="' + esc(ip) + '"' + (ip === lanIp ? ' selected' : '') + '>' + esc(ip) + '</option>').join('') + '</select></label>' : '') +
+        '<div class="demo-qr-url"><input type="text" id="demo-qr-url" readonly value="' + esc(url) + '" aria-label="Phone link"><button type="button" class="button demo-small" id="demo-qr-copy">Copy</button></div>';
+    }
+    pop.innerHTML = html;
+  }
+  function wirePhoneLink() {
+    const btn = $('demo-phone-link'), pop = $('demo-qr-pop');
+    const close = () => { pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
+    btn.addEventListener('click', () => {
+      const open = pop.hidden;
+      pop.hidden = !open;
+      btn.setAttribute('aria-expanded', String(open));
+      if (open) { linkKey = ''; renderPhoneLink(); loadLan(); }
+    });
+    document.addEventListener('pointerdown', e => {
+      if (!pop.hidden && !pop.contains(e.target) && e.target !== btn && !btn.contains(e.target)) close();
+    });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !pop.hidden) { close(); btn.focus(); } });
+    pop.addEventListener('change', e => {
+      if (e.target.id === 'demo-qr-ip') { lanIp = e.target.value; linkKey = ''; renderPhoneLink(); }
+    });
+    pop.addEventListener('click', async e => {
+      if (e.target.id !== 'demo-qr-copy') return;
+      const input = $('demo-qr-url');
+      let ok = false;
+      try { await navigator.clipboard.writeText(input.value); ok = true; } catch (_) {
+        input.select();
+        try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+      }
+      e.target.textContent = ok ? 'Copied' : 'Select and copy';
+      setTimeout(() => { e.target.textContent = 'Copy'; }, 1800);
+    });
   }
 
   // ------------------------------------------------------------ public API and routing

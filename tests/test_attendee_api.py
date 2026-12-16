@@ -293,3 +293,49 @@ def test_producer_survives_a_failing_frame(client, app, caplog):
             assert set(ws.receive_json()) >= SNAPSHOT_KEYS  # later frames are still broadcast
     assert any("visits.jsonl is locked" in r.getMessage() or (r.exc_info and "locked" in str(r.exc_info[1]))
                for r in caplog.records)
+
+
+# ---------------------------------------------------------------- /api/demo/lan (phone link on the monitor)
+
+def test_lan_default_is_local_only(client, monkeypatch):
+    monkeypatch.delenv("LOCUSCONNECT_HOST", raising=False)
+    monkeypatch.delenv("LOCUSCONNECT_PORT", raising=False)
+    r = client.get("/api/demo/lan")
+    assert r.status_code == 200
+    assert r.json() == {"host": "127.0.0.1", "port": 8000, "lan": False}
+
+
+def test_lan_localhost_is_not_lan(client, monkeypatch):
+    monkeypatch.setenv("LOCUSCONNECT_HOST", "localhost")
+    monkeypatch.setenv("LOCUSCONNECT_PORT", "8013")
+    assert client.get("/api/demo/lan").json() == {"host": "localhost", "port": 8013, "lan": False}
+
+
+def test_lan_bound_lists_ipv4_addresses(client, monkeypatch):
+    import socket
+
+    import backend.attendee_api as api
+    monkeypatch.setenv("LOCUSCONNECT_HOST", "0.0.0.0")
+    monkeypatch.setenv("LOCUSCONNECT_PORT", "8013")
+    monkeypatch.setattr(api.socket, "gethostname", lambda: "demo-pc")
+    infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.168.1.20", 0)),
+             (socket.AF_INET, socket.SOCK_DGRAM, 17, "", ("192.168.1.20", 0)),   # duplicate address
+             (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0)),      # loopback dropped
+             (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("fe80::1", 0, 0, 0)),  # IPv6 dropped
+             (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.5", 0))]
+    monkeypatch.setattr(api.socket, "getaddrinfo", lambda host, port: infos)
+    body = client.get("/api/demo/lan").json()
+    assert body == {"host": "0.0.0.0", "port": 8013, "lan": True, "ips": ["192.168.1.20", "10.0.0.5"]}
+
+
+def test_lan_lookup_failure_gives_empty_ips(client, monkeypatch):
+    import socket
+
+    import backend.attendee_api as api
+    monkeypatch.setenv("LOCUSCONNECT_HOST", "0.0.0.0")
+    monkeypatch.delenv("LOCUSCONNECT_PORT", raising=False)
+
+    def fail(host, port):
+        raise socket.gaierror("no name")
+    monkeypatch.setattr(api.socket, "getaddrinfo", fail)
+    assert client.get("/api/demo/lan").json() == {"host": "0.0.0.0", "port": 8000, "lan": True, "ips": []}
