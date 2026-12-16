@@ -1,0 +1,137 @@
+# Position input (for the UWB adapter)
+
+The attendee demo takes tag positions from one general input. The live
+simulator uses it, and so does your UWB kit. You need no other code.
+
+## Endpoints
+
+| Transport | URL | Use |
+|---|---|---|
+| HTTP | `POST /api/positions/ingest` | simplest; one request per batch |
+| WebSocket | `/ws/positions/ingest` | one connection, one JSON text frame per batch |
+
+Default server: `http://127.0.0.1:8000` (`ws://127.0.0.1:8000/ws/...`). A kit on
+another machine needs the server started on `0.0.0.0` (see `start_windows.bat`).
+
+## Message
+
+```json
+{"source": "uwb-kit-1", "kind": "actual",
+ "positions": [{"tag": "T1", "x": 3.42, "y": 2.10, "t": 1766000000.123}]}
+```
+
+- `source`: your sender's name, 1-64 chars. Alignment and the source list on
+  the monitor are per source.
+- `kind`: `"actual"` for a real kit. `"simulated"` and `"truth"` are for the
+  simulator; do not use them for hardware.
+- `positions`: up to 500 per message. Each has `tag` (1-32 chars), `x`, `y`
+  (numbers, not strings, between -50 and 50) and optionally `t` and `quality`
+  (0 to 1). Extra fields are rejected.
+- Units are **metres**. Origin is the classroom's **top-left corner (the door
+  wall)**, **x to the right, y down**. The room is 9 m x 7 m.
+- Send about **5 Hz per tag**.
+
+## Rules the hub applies
+
+- **Freshness:** a position counts for **1 s after it arrives** (arrival
+  time, not `t`). After that the tag has "no fix" and is never guessed. Keep
+  sending, or the tag drops out.
+- **Clock:** `t` (sender epoch seconds) only orders positions from one tag, so
+  a delayed older one does not replace a newer one. If `|t - server time|` is
+  over **5 s** it is ignored and the arrival time is used, so a kit with a wrong
+  clock still works. You can leave `t` out.
+- **Mode routing:** in Simulation mode only `simulated`/`truth` are used. In
+  Real-time mode `actual` is used when the **Actual** toggle on the monitor is
+  on. Positions of an unused kind are still accepted (HTTP 200) but ignored; the
+  monitor's source list shows them as "not used".
+- **Bad data:** one bad message is rejected as a whole and changes nothing.
+
+## Replies and errors
+
+| Case | HTTP | WebSocket |
+|---|---|---|
+| OK | 200 `{"accepted": n}` | frame `{"accepted": n}` |
+| Invalid message (NaN or infinity, a string for x, out of range, unknown `kind`, unknown field, more than 500 positions, empty `source`/`tag`, bad JSON) | 422 `{"detail": [...]}` (FastAPI format) | frame `{"error": "invalid message: positions.0.x: ..."}`; the socket stays open |
+| Binary frame | - | frame `{"error": "send JSON text frames"}` |
+
+On the WebSocket the server may also send **commands** (`{"cmd": "reset"}`,
+`{"cmd": "people", "n": 25}`, `{"cmd": "place", ...}`). They are for the
+simulator. A plain position sender should ignore every frame that has `cmd`
+(and may ignore `accepted` too).
+
+## Alignment (kit coordinates to room coordinates)
+
+If your kit's coordinates are not already in room coordinates, the hub
+transforms every position of a source before using it. It is set per source in
+`venues/classroom_9x7/room.json`:
+
+```json
+"alignment": {
+  "uwb-kit-1": {"dx": 1.2, "dy": 0.4, "rotation_deg": 90, "flip_y": false, "scale": 1.0}
+}
+```
+
+All fields are optional (defaults `0, 0, 0, false, 1`). Order: multiply x and y
+by `scale`, negate y if `flip_y`, rotate by `rotation_deg` (standard rotation
+matrix `[c -s; s c]` on (x, y), about the origin), then add `dx`, `dy`. Restart the
+server after editing the file. Sources without an entry are not changed.
+
+**How to measure it.** Put a tag on two known spots in the room, for example
+the table corner at (1.0, 1.0) and a point far away like (8.0, 6.0), measured
+with a tape from the top-left corner. Read what the kit reports for each (the
+average of a few seconds).
+
+1. `scale` = true distance between the spots / reported distance.
+2. If the kit's y runs the other way (reported x/y axes are mirrored against
+   the room), set `flip_y: true` and redo from step 1 with the flipped numbers.
+3. `rotation_deg` = angle of the true vector (spot 1 to spot 2) minus the angle
+   of the reported vector, in degrees (`atan2(dy, dx)`).
+4. Apply scale, flip and rotation to the reported spot 1, then
+   `dx, dy` = true spot 1 minus that result.
+5. Check with spot 2, then walk a tag along a wall and watch the monitor.
+
+If the kit is already in metres with the same axes and only offset, just set
+`dx` and `dy` (true minus reported).
+
+## Examples
+
+Python (standard library only):
+
+```python
+import json, time, urllib.request
+
+URL = "http://127.0.0.1:8000/api/positions/ingest"
+
+def send(positions, source="uwb-kit-1"):
+    body = json.dumps({"source": source, "kind": "actual", "positions": positions}).encode()
+    req = urllib.request.Request(URL, body, {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=2) as r:   # HTTPError (422) on a bad message
+        return json.load(r)
+
+while True:
+    send([{"tag": "T1", "x": 3.42, "y": 2.10, "t": time.time()}])
+    time.sleep(0.2)   # 5 Hz
+```
+
+curl (bash):
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/positions/ingest \
+  -H "Content-Type: application/json" \
+  -d '{"source":"uwb-kit-1","kind":"actual","positions":[{"tag":"T1","x":3.42,"y":2.10}]}'
+```
+
+curl (PowerShell: use `curl.exe`, and put the JSON in a single-quoted
+here-string so the quotes survive):
+
+```powershell
+$body = @'
+{"source":"uwb-kit-1","kind":"actual","positions":[{"tag":"T1","x":3.42,"y":2.10}]}
+'@
+$body | curl.exe -X POST http://127.0.0.1:8000/api/positions/ingest `
+  -H "Content-Type: application/json" --data-binary "@-"
+```
+
+Check it worked: open the dashboard `#demo`, switch to **Real-time**, turn
+**Actual** on, and open **Source status**. `uwb-kit-1` should show
+`actual · 0.2 s ago · used`, and the tag appears as a solid dot on the map.

@@ -22,6 +22,15 @@
 .demo-chip.is-ok{background:#E6F4F0;color:#216D61}
 .demo-chip.is-warn{background:#FFF4DF;color:#8E5C11}
 .demo-chip.is-idle{background:#F1F5FA;color:#66788F}
+.demo-srclist{margin:6px 0 0;font-size:12px;color:#3C5573}
+.demo-srclist summary{cursor:pointer;font-weight:600;padding:2px 0}
+.demo-srclist ul{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:3px}
+.demo-srclist li{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1.2fr) auto;gap:10px;align-items:center;padding:5px 9px;border-radius:6px;background:#F1F5FA}
+.demo-srclist li.is-used{background:#E6F4F0;color:#216D61}
+.demo-srclist li.is-empty{display:block;color:#66788F}
+.demo-src-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650}
+.demo-src-meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.demo-src-use{font-weight:650;white-space:nowrap}
 .demo-sim{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%}
 .demo-sim .demo-chip{max-width:340px}
 .demo-people{display:inline-flex;align-items:center;gap:6px}

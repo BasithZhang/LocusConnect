@@ -191,6 +191,8 @@
           '<span class="demo-conn" id="demo-conn" role="status">Connecting…</span>' +
         '</span>' +
       '</div>' +
+      '<details class="demo-srclist" id="demo-srclist" hidden><summary>Source status</summary>' +
+        '<ul id="demo-srclist-rows" aria-label="Sources heard from in the last 30 seconds"></ul></details>' +
       '<p class="demo-feedback" id="demo-feedback" role="status" aria-live="polite"></p>' +
       '<div class="demo-body">' +
         '<div class="demo-phone-col"><div id="demo-phone" class="demo-phone" aria-label="Phone view">' +
@@ -429,6 +431,28 @@
     renderPhoneLink();
   }
 
+  function renderSourceList(st, rt) {
+    const box = $('demo-srclist');
+    box.hidden = !rt;
+    const ul = $('demo-srclist-rows');
+    const rows = st.length ? st.map(x => {
+      const li = document.createElement('li');
+      li.className = x.used ? 'is-used' : 'is-unused';
+      const name = document.createElement('span');
+      name.className = 'demo-src-name';
+      name.textContent = String(x.source);
+      const meta = document.createElement('span');
+      meta.className = 'demo-src-meta';
+      meta.textContent = x.kind + ' · ' + (fin(x.last_age) ? x.last_age.toFixed(1) + ' s ago' : '—');
+      const use = document.createElement('span');
+      use.className = 'demo-src-use';
+      use.textContent = x.used ? 'used' : 'not used';
+      li.append(name, meta, use);
+      return li;
+    }) : [Object.assign(document.createElement('li'), { className: 'is-empty', textContent: 'Nothing is sending positions.' })];
+    ul.replaceChildren(...rows);
+  }
+
   function renderBar(s) {
     const rt = s.mode === 'realtime';
     $('demo-mode-sim').setAttribute('aria-pressed', String(!rt));
@@ -445,6 +469,8 @@
       (unused.length ? ' · ' + unused.length + ' not used in ' + (rt ? 'Real-time' : 'Simulation') : '');
     chip.className = 'demo-chip ' + (live.length ? 'is-ok' : 'is-idle');
     chip.title = st.length ? st.map(x => x.source + ' (' + x.kind + ') · ' + (fin(x.last_age) ? x.last_age.toFixed(1) + ' s ago' : '—') + (x.used ? '' : ' · not used')).join('\n') : 'Nothing is sending positions.';
+
+    renderSourceList(st, rt);
 
     const sim = s.sim || {};
     const simChip = $('demo-sim-chip');

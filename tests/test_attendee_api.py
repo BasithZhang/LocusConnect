@@ -4,12 +4,14 @@ The 4 Hz producer runs for real, but its clock is replaced by a fake one (`strea
 arrive) can be walked through without sleeping; `frame()` is called on the app's event loop via the portal.
 """
 import base64
+import dataclasses
 import time
 
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.app import create_app
+from backend.demo_venue import Alignment
 
 BOOTH = "edgemind"
 BOOTH_SPOT = (1.3, 2.8)  # inside EdgeMind AI's presence strip
@@ -339,3 +341,15 @@ def test_lan_lookup_failure_gives_empty_ips(client, monkeypatch):
         raise socket.gaierror("no name")
     monkeypatch.setattr(api.socket, "getaddrinfo", fail)
     assert client.get("/api/demo/lan").json() == {"host": "0.0.0.0", "port": 8000, "lan": True, "ips": []}
+
+
+def test_alignment_applied_through_the_api(app, client, clock):
+    """room.json `alignment` shifts the positions of that source only, on the way in through POST /api/positions/ingest."""
+    hub = app.state.attendee
+    hub.venue = dataclasses.replace(hub.venue, alignment={"uwb-kit-1": Alignment(dx=1.0, dy=0.5)})
+    ingest(client, "A", 3.0, 2.0, source="uwb-kit-1")
+    ingest(client, "B", 3.0, 2.0, source="uwb-kit-2")
+    snap = hub.snapshot(clock[0])
+    a, b = tag_of(snap, "A"), tag_of(snap, "B")
+    assert (a["x"], a["y"]) == pytest.approx((4.0, 2.5))
+    assert (b["x"], b["y"]) == pytest.approx((3.0, 2.0))
