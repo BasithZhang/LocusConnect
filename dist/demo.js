@@ -130,7 +130,7 @@
     state.snapshot = snap;
 
     for (const e of snap.events || []) {
-      if (e && e.kind === 'arrive') state.events.unshift(e);
+      if (e && (e.kind === 'arrive' || e.kind === 'leave')) state.events.unshift(e);
     }
     if (state.events.length > MAX_EVENTS) state.events.length = MAX_EVENTS;
 
@@ -628,7 +628,7 @@
     for (const e of state.events) items.push({ src: 'visit', t: e.t, e });
     items.sort((a, b) => (b.t || 0) - (a.t || 0));
     items.length = Math.min(items.length, 40);
-    const k = items.map(i => i.src === 'server' ? i.f.id : 'v' + i.e.tag + i.e.booth_id + i.e.t).join('|') + '|' + (state.venue ? 1 : 0);
+    const k = items.map(i => i.src === 'server' ? i.f.id : 'v' + i.e.kind + i.e.tag + i.e.booth_id + i.e.t).join('|') + '|' + (state.venue ? 1 : 0);
     $('demo-feed-count').textContent = items.length ? String(items.length) : '';
     if (k === feedKey) return;
     feedKey = k;
@@ -640,8 +640,9 @@
     ul.innerHTML = items.map(i => {
       if (i.src === 'visit') {
         const e = i.e;
-        return '<li class="demo-item is-visit"><span class="demo-ico" aria-hidden="true">⌖</span><div class="demo-item-body">' +
-          '<span><strong>' + esc(e.tag) + '</strong> arrived at <strong>' + esc(boothName(e.booth_id)) + '</strong></span>' +
+        const left = e.kind === 'leave';
+        return '<li class="demo-item is-visit' + (left ? ' is-leave' : '') + '"><span class="demo-ico" aria-hidden="true">' + (left ? '↩' : '⌖') + '</span><div class="demo-item-body">' +
+          '<span><strong>' + esc(e.tag) + '</strong> ' + (left ? 'left' : 'arrived at') + ' <strong>' + esc(boothName(e.booth_id)) + '</strong></span>' +
           '<span class="demo-meta">Visit · ' + esc(clock(e.t)) + '</span></div></li>';
       }
       const f = i.f;
