@@ -3,6 +3,7 @@
 import asyncio
 import csv
 import json
+import logging
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Literal
@@ -21,6 +22,7 @@ from .simulator import FRAME_INTERVAL, Session, validate_threshold
 from .venue import SPEEDS, TICK_S, VENUE_DIR, VenueRun, VenueSession, run_ids, size_job, start_size_job
 
 
+logger = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parent.parent
 STUDIO_PORT = 8765
 
@@ -235,7 +237,10 @@ def create_app(evaluation_dir=None, attendee_dir=None):
         # Attendee demo: one tick + one snapshot per frame, the same snapshot sent to every /ws/demo client.
         while True:
             await asyncio.sleep(DEMO_FRAME_S)
-            application.state.demo_stream.frame()
+            try:
+                application.state.demo_stream.frame()
+            except Exception:                 # e.g. a locked visits file: log it and keep the demo streaming
+                logger.exception("Attendee demo frame failed")
 
     @asynccontextmanager
     async def lifespan(application):

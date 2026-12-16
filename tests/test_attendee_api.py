@@ -4,6 +4,7 @@ The 4 Hz producer runs for real, but its clock is replaced by a fake one (`strea
 arrive) can be walked through without sleeping; `frame()` is called on the app's event loop via the portal.
 """
 import base64
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -270,3 +271,25 @@ def test_demo_venue(client):
 def test_existing_routes_untouched(client):
     assert client.get("/api/health").status_code == 200
     assert client.get("/api/state").status_code == 200
+
+
+def test_producer_survives_a_failing_frame(client, app, caplog):
+    hub = app.state.attendee
+    real_tick, calls = hub.tick, []
+
+    def tick_once_broken(now):
+        calls.append(now)
+        if len(calls) == 1:
+            raise OSError("visits.jsonl is locked")
+        return real_tick(now)
+
+    with caplog.at_level("ERROR", logger="backend.app"):
+        hub.tick = tick_once_broken
+        deadline = time.monotonic() + 3.0
+        while len(calls) < 3 and time.monotonic() < deadline:  # bounded: a dead producer must not hang the test
+            time.sleep(0.05)
+        assert len(calls) >= 3, "the 4 Hz producer stopped after a failing frame"
+        with client.websocket_connect("/ws/demo") as ws:
+            assert set(ws.receive_json()) >= SNAPSHOT_KEYS  # later frames are still broadcast
+    assert any("visits.jsonl is locked" in r.getMessage() or (r.exc_info and "locked" in str(r.exc_info[1]))
+               for r in caplog.records)
