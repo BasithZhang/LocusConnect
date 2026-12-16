@@ -1,0 +1,270 @@
+"""Attendee-demo positions hub: one general input, freshness, modes, booth presence, snapshots.
+
+Plain object; the FastAPI routes and the 4 Hz loop live in app.py. The loop is expected to call
+`tick(now)` and then `snapshot(now)` once per frame and send that one snapshot to every client
+(`events` in a snapshot are the events since the previous snapshot call).
+"""
+from __future__ import annotations
+
+import math
+import os
+from collections import deque
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from backend.attendee_store import ModeStore
+from backend.demo_venue import ROOT, DemoVenue
+from backend.presence import PresenceEvent, PresenceTracker, Visit
+
+Mode = Literal["simulation", "realtime"]
+MODES = ("simulation", "realtime")
+
+FRESH_S = 1.0          # a position counts while at most this old
+CLOCK_TOLERANCE_S = 5.0  # sender time further than this from arrival -> use arrival
+TAG_SHOW_S = 10.0      # a tag with no fix is still listed (x/y None) this long
+TAG_FORGET_S = 60.0    # then forgotten (unless presence still holds it at a booth)
+SOURCE_SHOW_S = 30.0   # source_status lists sources heard from within this window
+TRAIL_KEEP_S = 30 * 60.0
+FEED_LEN = 30
+
+
+def attendee_root() -> Path:
+    env = os.environ.get("LOCUSCONNECT_ATTENDEE_DIR")
+    return Path(env) if env else ROOT / "data" / "attendee"
+
+
+# ---------------------------------------------------------------- input
+
+class Pos(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tag: str = Field(min_length=1, max_length=32)
+    x: float = Field(ge=-50, le=50, allow_inf_nan=False, strict=True)
+    y: float = Field(ge=-50, le=50, allow_inf_nan=False, strict=True)
+    t: float | None = Field(default=None, allow_inf_nan=False, strict=True)
+    quality: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False, strict=True)
+
+
+class IngestMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source: str = Field(min_length=1, max_length=64)
+    kind: Literal["actual", "simulated", "truth"]
+    positions: list[Pos] = Field(max_length=500)
+
+
+# ---------------------------------------------------------------- state
+
+@dataclass(frozen=True)
+class Fix:
+    tag: str
+    kind: str
+    x: float
+    y: float
+    age: float
+
+
+@dataclass
+class _Latest:
+    kind: str
+    source: str
+    x: float
+    y: float
+    t: float  # position time (sender t, or arrival when missing / clock off)
+
+
+@dataclass
+class _ModeState:
+    store: ModeStore
+    tracker: PresenceTracker
+    latest: dict[str, _Latest] = field(default_factory=dict)
+    truth: dict[str, _Latest] = field(default_factory=dict)
+    trails: dict[str, deque] = field(default_factory=dict)
+    open: dict[str, Visit] = field(default_factory=dict)
+    pending: list[PresenceEvent] = field(default_factory=list)
+
+
+class DemoHub:
+    def __init__(self, venue: DemoVenue, root: Path):
+        self.venue = venue
+        self.root = Path(root)
+        self.mode: Mode = "simulation"
+        self.sources: dict[str, bool] = {"actual": True, "simulated": False}
+        self.auto_reset: bool = False
+        self.follow: str | None = None
+        self.sim: dict = {"status": "stopped", "reason": "", "people": 0}  # filled by the simulator runner
+        self._states = {m: self._new_state(m) for m in MODES}
+        self._seen: dict[tuple[str, str], float] = {}  # (source, kind) -> last arrival
+
+    def _new_state(self, mode: str) -> _ModeState:
+        return _ModeState(ModeStore(self.root / mode), PresenceTracker(self.venue))
+
+    @property
+    def _st(self) -> _ModeState:
+        return self._states[self.mode]
+
+    @property
+    def store(self) -> ModeStore:
+        """The current mode's store."""
+        return self._st.store
+
+    @property
+    def tracker(self) -> PresenceTracker:
+        """The current mode's presence tracker."""
+        return self._st.tracker
+
+    # ---------------------------------------------------------- settings
+
+    def set_mode(self, mode: str) -> None:
+        if mode not in MODES:
+            raise ValueError(f"unknown mode {mode!r}")
+        if mode == self.mode:
+            return
+        self.mode = mode
+        if self.auto_reset:
+            self.reset()
+
+    def set_sources(self, actual: bool, simulated: bool) -> None:
+        if not actual and not simulated:
+            raise ValueError("at least one source (actual or simulated) must be on")
+        self.sources = {"actual": bool(actual), "simulated": bool(simulated)}
+
+    def reset(self) -> None:
+        """Fresh start for the current mode only: files, photos, presence, fixes, trails, test tags."""
+        st = self._st
+        st.store.clear()
+        st.tracker.reset()
+        st.latest.clear()
+        st.truth.clear()
+        st.trails.clear()
+        st.open.clear()
+        st.pending.clear()
+
+    def _used(self, kind: str) -> bool:
+        """Mode routing (spec 7.2)."""
+        if self.mode == "simulation":
+            return kind in ("simulated", "truth")
+        if kind == "actual":
+            return self.sources["actual"]
+        return self.sources["simulated"]  # simulated and truth
+
+    # ---------------------------------------------------------- input
+
+    def ingest(self, msg: IngestMessage, arrival: float) -> None:
+        self._seen[(msg.source, msg.kind)] = arrival
+        if not self._used(msg.kind):
+            return
+        st = self._st
+        align = self.venue.alignment.get(msg.source)
+        target = st.truth if msg.kind == "truth" else st.latest
+        for p in msg.positions:
+            t = arrival if p.t is None or abs(p.t - arrival) > CLOCK_TOLERANCE_S else p.t
+            x, y = align.apply(p.x, p.y) if align else (p.x, p.y)
+            if not (math.isfinite(x) and math.isfinite(y)):
+                continue
+            prev = target.get(p.tag)
+            if prev is not None and t < prev.t:
+                continue  # a delayed, older position: the newest one stays
+            target[p.tag] = _Latest(msg.kind, msg.source, x, y, t)
+            if msg.kind != "truth":
+                self._add_trail(st, p.tag, t, x, y)
+
+    @staticmethod
+    def _add_trail(st: _ModeState, tag: str, t: float, x: float, y: float) -> None:
+        trail = st.trails.setdefault(tag, deque())
+        trail.append((t, x, y))
+        while trail and trail[0][0] < t - TRAIL_KEEP_S:
+            trail.popleft()
+
+    def trails(self) -> dict[str, list[tuple[float, float, float]]]:
+        """Current mode's trails: tag -> [(t, x, y)], oldest first, last 30 min."""
+        return {tag: list(tr) for tag, tr in self._st.trails.items() if tr}
+
+    # ---------------------------------------------------------- output
+
+    def _fresh(self, rec: _Latest, now: float) -> bool:
+        return now - rec.t <= FRESH_S and self._used(rec.kind)
+
+    def fixes(self, now: float) -> dict[str, Fix]:
+        return {tag: Fix(tag, r.kind, r.x, r.y, max(0.0, now - r.t))
+                for tag, r in self._st.latest.items() if self._fresh(r, now)}
+
+    def tick(self, now: float) -> list[PresenceEvent]:
+        """Run presence for every known tag of the current mode (no fix -> None) and store visits."""
+        st = self._st
+        fixes = self.fixes(now)
+        events: list[PresenceEvent] = []
+        for tag, rec in list(st.latest.items()):
+            f = fixes.get(tag)
+            evs = st.tracker.update(tag, rec.kind, f.x if f else None, f.y if f else None, now)
+            for e in evs:
+                if e.kind == "arrive":
+                    v = Visit(tag, rec.kind, e.booth_id, e.t)
+                    st.open[tag] = v
+                    st.store.add_visit(v)
+                else:
+                    v = st.open.pop(tag, None) or Visit(tag, rec.kind, e.booth_id, e.t)
+                    v.end = e.t
+                    st.store.add_visit(v)
+            events += evs
+            if now - rec.t > TAG_FORGET_S and st.tracker.at_booth(tag) is None:
+                del st.latest[tag]
+        st.pending += events
+        return events
+
+    def source_status(self, now: float) -> list[dict]:
+        return [{"source": s, "kind": k, "last_age": round(max(0.0, now - t), 3), "used": self._used(k)}
+                for (s, k), t in sorted(self._seen.items()) if now - t <= SOURCE_SHOW_S]
+
+    def _feed(self) -> list[dict]:
+        items = self.store.reviews() + self.store.photos()
+        items.sort(key=lambda r: r["t"], reverse=True)
+        return items[:FEED_LEN]
+
+    def _booths(self) -> list[dict]:
+        st = self._st
+        people: dict[str, int] = {}
+        for tag, rec in st.latest.items():
+            b = st.tracker.at_booth(tag)
+            if b is not None and self._used(rec.kind):
+                people[b] = people.get(b, 0) + 1
+        visits: dict[str, int] = {}
+        for v in st.store.visits():
+            visits[v.booth_id] = visits.get(v.booth_id, 0) + 1
+        stars: dict[str, list[int]] = {}
+        for r in st.store.reviews():
+            stars.setdefault(r["booth_id"], []).append(r["stars"])
+        out = []
+        for b in self.venue.booths:
+            s = stars.get(b.id, [])
+            out.append({"id": b.id, "people": people.get(b.id, 0), "visits": visits.get(b.id, 0),
+                        "stars_avg": round(sum(s) / len(s), 2) if s else None, "stars_n": len(s)})
+        return out
+
+    def snapshot(self, now: float) -> dict:
+        st = self._st
+        tags = []
+        for tag, r in st.latest.items():
+            age = max(0.0, now - r.t)
+            if not self._used(r.kind) or age > TAG_SHOW_S:
+                continue
+            fresh = age <= FRESH_S
+            tags.append({"tag": tag, "kind": r.kind, "x": r.x if fresh else None, "y": r.y if fresh else None,
+                         "age": round(age, 3), "booth": st.tracker.at_booth(tag)})
+        truth = [{"tag": tag, "x": r.x, "y": r.y} for tag, r in st.truth.items() if self._fresh(r, now)]
+        events = [{"kind": e.kind, "tag": e.tag, "booth_id": e.booth_id, "t": e.t} for e in st.pending]
+        st.pending = []
+        return {
+            "mode": self.mode,
+            "sources": dict(self.sources),
+            "auto_reset": self.auto_reset,
+            "follow": self.follow,
+            "tags": tags,
+            "truth": truth,
+            "booths": self._booths(),
+            "events": events,
+            "feed": self._feed(),
+            "sources_status": self.source_status(now),
+            "sim": dict(self.sim),
+        }
