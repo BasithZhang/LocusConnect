@@ -25,7 +25,8 @@ from backend.demo_venue import Booth, DemoVenue
 
 SIM_DT = 0.05            # JuPedSim step
 CLEARANCE = 0.3          # standing / routing points keep this far from walls and tables (agent radius 0.2)
-MIN_GAP = 0.5            # spawn / place only this far from other agents
+MIN_GAP = 0.5            # standing goals in a booth strip keep this far apart
+GAP_MARGIN = 0.05        # spawn / place / re-add keep r_a + r_b + this between agent centres
 REACHED = 0.3            # goal reached within this distance
 WAYPOINT_REACHED = 0.4
 STUCK_S = 6.0            # no progress this long -> pick another point
@@ -123,11 +124,10 @@ class LiveCrowd:
         p = self.people.get(tag)
         if p is None:
             return
-        spot = self._free_spot(self._snap(x, y), ignore=tag)
         if p.aid is not None:
             self.sim.mark_agent_for_removal(p.aid)
             p.aid = None
-        self._pending[tag] = spot
+        self._pending[tag] = self._snap(x, y)  # re-added at the nearest free spot as soon as there is one
 
     def set_people(self, n: int) -> None:
         self.target = _clamp_people(n)
@@ -158,9 +158,8 @@ class LiveCrowd:
         self.time += self.dt
         for tag, spot in list(self._pending.items()):
             p = self.people.get(tag)
-            if p is not None:
-                self._readd(p, spot)
-        self._pending.clear()
+            if p is None or self._readd(p, spot):
+                del self._pending[tag]  # otherwise the person stays pending and is retried next step
         for p in list(self.people.values()):
             if p.aid is not None:
                 self._update(p)
@@ -194,14 +193,21 @@ class LiveCrowd:
             p.cmd = cmd
             agent.model.desired_speed = cmd
 
-    def _readd(self, p: _Person, spot: tuple[float, float]) -> None:
-        spot = self._free_spot(spot, ignore=p.tag)
-        p.aid = self._add_agent(spot, p)
+    def _readd(self, p: _Person, spot: tuple[float, float]) -> bool:
+        """Put a pending person back into the simulation; False (stay pending) when there is no free spot."""
+        free = self._free_spot(spot, ignore=p.tag)
+        if free is None:
+            return False
+        try:
+            p.aid = self._add_agent(free, p)
+        except RuntimeError:  # jupedsim refused the spot (too close to a neighbour): try again next step
+            return False
         if p.phase == "stay":
             self._end_stay(p)
             self._next_leg(p)
         else:
             self._route(p, p.goal)
+        return True
 
     def _add_agent(self, spot: tuple[float, float], p: _Person) -> int:
         p.cmd = 0.0  # a newly added agent starts from rest; the speed controller ramps it up
@@ -225,13 +231,16 @@ class LiveCrowd:
     def _arrive(self) -> bool:
         d0, d1 = self.venue.door
         spot = (self.rng.uniform(d0 + CLEARANCE, d1 - CLEARANCE), CLEARANCE + 0.05)
-        if not self._is_free(spot, ignore=None):
-            return False
-        self._counter += 1
-        tag = f"{self.tag_prefix}{self._counter:03d}"
+        tag = f"{self.tag_prefix}{self._counter + 1:03d}"
         p = _Person(tag=tag, aid=None, walk=cr.walk_speed(self.rng), radius=cr.radius(self.rng),
                     patience=cr.patience(self.rng), plan=self._choose_booths(), offset=cr.jitter_offset(self.rng))
-        p.aid = self._add_agent(spot, p)
+        if not self._is_free(spot, ignore=None, radius=p.radius):
+            return False
+        try:
+            p.aid = self._add_agent(spot, p)
+        except RuntimeError:
+            return False
+        self._counter += 1
         self.people[tag] = p
         self._next_leg(p, browse=False)
         return True
@@ -347,24 +356,29 @@ class LiveCrowd:
         cand = (q.x + 0.01 * v[0] / n, q.y + 0.01 * v[1] / n)
         return cand if self.safe.contains(Point(cand)) else (q.x, q.y)
 
-    def _is_free(self, spot, ignore: str | None) -> bool:
+    def _is_free(self, spot, ignore: str | None, radius: float | None = None) -> bool:
+        """True when a person of `radius` at `spot` clears every other agent (and pending spot) by r_a + r_b + margin."""
+        if radius is None:
+            radius = self.people[ignore].radius if ignore in self.people else cr.RADIUS_RANGE[1]
         for p in self.people.values():
-            if p.tag == ignore or p.aid is None:
+            if p.tag == ignore:
                 continue
-            if math.dist(self.sim.agent(p.aid).position, spot) < MIN_GAP:
+            other = self.sim.agent(p.aid).position if p.aid is not None else self._pending.get(p.tag)
+            if other is not None and math.dist(other, spot) < radius + p.radius + GAP_MARGIN:
                 return False
-        return all(math.dist(s, spot) >= MIN_GAP for t, s in self._pending.items() if t != ignore)
+        return True
 
-    def _free_spot(self, spot, ignore: str | None) -> tuple[float, float]:
-        if self._is_free(spot, ignore):
+    def _free_spot(self, spot, ignore: str | None, radius: float | None = None) -> tuple[float, float] | None:
+        """`spot` or the nearest free walkable point around it; None when there is none."""
+        if self._is_free(spot, ignore, radius):
             return spot
         for r in (0.3, 0.5, 0.7, 1.0, 1.4):
             for k in range(12):
                 a = 2 * math.pi * k / 12
                 cand = (spot[0] + r * math.cos(a), spot[1] + r * math.sin(a))
-                if self.safe.contains(Point(cand)) and self._is_free(cand, ignore):
+                if self.safe.contains(Point(cand)) and self._is_free(cand, ignore, radius):
                     return cand
-        return spot
+        return None
 
     def _standing_point(self, booth: Booth, ignore: str | None) -> tuple[float, float]:
         taken = [q.goal for q in self.people.values() if q.tag != ignore and q.booth == booth.id]

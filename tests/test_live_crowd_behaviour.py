@@ -62,3 +62,37 @@ def test_sixty_people_within_budget():
         t0 = time.perf_counter(); crowd.step(SIM_DT); times.append((time.perf_counter() - t0) * 1000)
     assert len(crowd.positions()) >= 40                     # needs Task 5 wave: raise to >= 50
     assert statistics.fmean(times) <= 15.0, statistics.fmean(times)
+
+
+def _two_wide_people(seed=3):
+    crowd = LiveCrowd(load_venue(), people=2, seed=seed)
+    while len(crowd.people) < 2:
+        crowd.step(0.2)
+    for p in crowd.people.values():
+        p.radius = 0.25
+    return crowd
+
+
+def test_place_next_to_standing_neighbour_never_raises_and_crowd_keeps_moving():
+    crowd = _two_wide_people()
+    a, b = list(crowd.people.values())[:2]
+    ax, ay = crowd.sim.agent(a.aid).position
+    crowd.place(a.tag, ax, ay)
+    crowd.step(0.1)
+    # re-place b about 0.45 m from where a now is: closer than r_a + r_b
+    ax, ay = crowd.sim.agent(a.aid).position if a.aid is not None else (ax, ay)
+    crowd.place(b.tag, ax + 0.45, ay)
+    t0 = crowd.time
+    for _ in range(200):
+        crowd.step(SIM_DT)                                  # must never raise
+    assert crowd.time > t0 and b.aid is not None            # the placed one was added once a free spot existed
+    pos = {t: (x, y) for t, x, y in crowd.positions()}
+    assert math.dist(pos[a.tag], pos[b.tag]) >= 0.5 - 1e-6
+
+
+def test_free_spot_none_when_area_full():
+    from shapely.geometry import Point
+    crowd = _two_wide_people()
+    x, y = crowd.sim.agent(list(crowd.people.values())[0].aid).position
+    crowd.safe = Point(x, y).buffer(0.5)                    # a tiny walkable area, occupied by that person
+    assert crowd._free_spot((x, y), ignore=None, radius=0.25) is None
