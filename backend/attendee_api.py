@@ -15,6 +15,7 @@ import binascii
 import os
 import socket
 import time
+from collections import deque
 from contextlib import suppress
 from typing import Any, Literal
 
@@ -96,6 +97,40 @@ def _put(queue: asyncio.Queue, item: Any) -> None:
                 queue.get_nowait()
 
 
+MAX_ACKS = 8      # replies ({"accepted": n}, errors) kept for a client that is slow to read; the oldest is dropped
+MAX_COMMANDS = 64
+
+
+class Outbox:
+    """What waits to be sent to one /ws/positions/ingest socket. Commands for the live simulator (messages with
+    "cmd") go first and are only dropped, oldest first, if 64 pile up; replies are lossy: a client that never reads
+    them only ever has the newest few queued. `put` never blocks, so reading the socket never waits on writing it."""
+
+    def __init__(self):
+        self.commands: deque = deque(maxlen=MAX_COMMANDS)
+        self.replies: deque = deque(maxlen=MAX_ACKS)
+        self._ready = asyncio.Event()
+
+    def put(self, item: dict) -> None:
+        (self.commands if "cmd" in item else self.replies).append(item)
+        self._ready.set()
+
+    def get_nowait(self) -> dict | None:
+        if self.commands:
+            return self.commands.popleft()
+        if self.replies:
+            return self.replies.popleft()
+        return None
+
+    async def get(self) -> dict:
+        while True:
+            item = self.get_nowait()
+            if item is not None:
+                return item
+            self._ready.clear()
+            await self._ready.wait()
+
+
 class DemoStream:
     """Fan-out for /ws/demo snapshots and simulator commands. All methods run on the event loop."""
 
@@ -104,7 +139,7 @@ class DemoStream:
         self.sim = sim                  # backend.sim_process.SimProcess, or None
         self.clock = time.time          # tests replace this with a fake clock
         self.viewers: set[asyncio.Queue] = set()   # /ws/demo clients
-        self.senders: set[asyncio.Queue] = set()   # /ws/positions/ingest sockets (live simulator, kits)
+        self.senders: set[Outbox] = set()   # /ws/positions/ingest sockets (live simulator, kits)
 
     def frame(self) -> dict:
         now = self.clock()
@@ -123,14 +158,22 @@ class DemoStream:
         cmds = list(self.hub.commands)
         self.hub.commands.clear()
         for cmd in cmds:
-            for q in self.senders:
-                _put(q, cmd)
+            for box in self.senders:
+                box.put(cmd)
 
 
 async def _pump(websocket: WebSocket, queue: asyncio.Queue) -> None:
     while True:
         item = await queue.get()
         await asyncio.wait_for(websocket.send_json(item), timeout=SEND_TIMEOUT_S)
+
+
+async def _pump_ingest(websocket: WebSocket, box: Outbox) -> None:
+    """Send replies and commands to an ingest socket. A client that never reads makes this wait inside send (no
+    timeout: a sender that ignores replies is allowed); the socket is still read by `receive`, and this task ends
+    with it."""
+    while True:
+        await websocket.send_json(await box.get())
 
 
 async def _until_disconnect(websocket: WebSocket) -> None:
@@ -152,6 +195,34 @@ async def _run_both(*coros) -> None:
         for t in tasks:
             with suppress(asyncio.CancelledError, WebSocketDisconnect, RuntimeError, asyncio.TimeoutError):
                 await t
+
+
+async def serve_ingest(websocket: WebSocket, hub: DemoHub, stream: DemoStream) -> None:
+    await websocket.accept()
+    out = Outbox()
+    stream.senders.add(out)
+
+    async def receive():
+        while True:
+            m = await websocket.receive()
+            if m["type"] == "websocket.disconnect":
+                return
+            text = m.get("text")
+            if text is None:
+                out.put({"error": "send JSON text frames"})
+                continue
+            try:
+                message = IngestMessage.model_validate_json(text)
+            except ValidationError as error:
+                out.put({"error": _short_error(error)})
+                continue
+            hub.ingest(message, stream.clock())
+            out.put({"accepted": len(message.positions)})
+
+    try:
+        await _run_both(receive(), _pump_ingest(websocket, out))
+    finally:
+        stream.senders.discard(out)
 
 
 def venue_json(hub: DemoHub) -> dict:
@@ -225,31 +296,7 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
 
     @application.websocket("/ws/positions/ingest")
     async def positions_ingest_ws(websocket: WebSocket):
-        await websocket.accept()
-        out: asyncio.Queue = asyncio.Queue(maxsize=64)
-        stream.senders.add(out)
-
-        async def receive():
-            while True:
-                m = await websocket.receive()
-                if m["type"] == "websocket.disconnect":
-                    return
-                text = m.get("text")
-                if text is None:
-                    _put(out, {"error": "send JSON text frames"})
-                    continue
-                try:
-                    message = IngestMessage.model_validate_json(text)
-                except ValidationError as error:
-                    _put(out, {"error": _short_error(error)})
-                    continue
-                hub.ingest(message, stream.clock())
-                _put(out, {"accepted": len(message.positions)})
-
-        try:
-            await _run_both(receive(), _pump(websocket, out))
-        finally:
-            stream.senders.discard(out)
+        await serve_ingest(websocket, hub, stream)
 
     @application.websocket("/ws/demo")
     async def demo_ws(websocket: WebSocket):
