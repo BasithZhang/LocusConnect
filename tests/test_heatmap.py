@@ -104,12 +104,12 @@ def test_snapshot_heat_follows_followed_tag(hub):
     send(hub, "simulated", "P1", 1.1, 1.1, 101.0)
     hub.tick(101.0)
     snap2 = hub.snapshot(101.0)
-    assert snap2["heat"]["followed"]["grid"] is None and snap2["heat"]["followed"]["path"]
+    assert snap2["heat"]["followed"]["grid"] is None and snap2["heat"]["followed"]["path"] is None
     assert snap2["heat"]["crowd"]["grid"]
     hub.tick(101.6)
     send(hub, "simulated", "P1", 1.1, 1.1, 101.6)
     snap3 = hub.snapshot(101.6)
-    assert snap3["heat"]["followed"]["grid"] is not None
+    assert snap3["heat"]["followed"]["grid"] is not None and snap3["heat"]["followed"]["path"]
     hub.set_follow(None)
     assert hub.snapshot(102.0)["heat"]["followed"] is None
 

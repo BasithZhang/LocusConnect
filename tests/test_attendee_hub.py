@@ -93,6 +93,8 @@ def test_sender_t_orders_positions(hub):
     assert hub.fixes(100.3)["P1"].x == 5.0
     hub.tick(100.3)  # trail points come from fixes at tick time (Task 5)
     assert hub.trails()["P1"] == [(100.3, 5.0, 3.0)]
+    send(hub, "simulated", "P1", 6.0, 3.0, 100.4, t=101.0)  # t between arrival 100.2 and the future 103.0
+    assert hub.fixes(100.5)["P1"].x == 6.0  # clamped to arrival, so the later arrival wins
 
 
 def test_simulation_mode_ignores_actual(hub):

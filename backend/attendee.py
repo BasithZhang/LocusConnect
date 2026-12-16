@@ -318,12 +318,12 @@ class DemoHub:
         followed = None
         if self.follow is not None:
             send_grid = self._grid_sent is None or now - self._grid_sent >= FOLLOW_GRID_EVERY_S
-            grid = None
+            grid = path = None
             if send_grid:
                 grid = [[round(v, 2) for v in row] for row in st.heat.grid(self.follow)]
+                path = [[round(x, 3), round(y, 3), round(t, 3)] for x, y, t in st.heat.path(self.follow)]
                 self._grid_sent = now
-            followed = {"tag": self.follow, "cell": st.heat.cell, "grid": grid,
-                        "path": [[round(x, 3), round(y, 3), round(t, 3)] for x, y, t in st.heat.path(self.follow)]}
+            followed = {"tag": self.follow, "cell": st.heat.cell, "grid": grid, "path": path}
         crowd = crowd_grid(self.fixes(now), self.venue.width, self.venue.depth, 0.5)
         return {"followed": followed,
                 "crowd": {"cell": 0.5, "grid": [[round(v, 2) for v in row] for row in crowd]}}
