@@ -96,7 +96,12 @@
       needs.textContent = 'Needs: ' + info.needs;
       intro.append(name, purpose, needs);
       intro.title = info.name + '. ' + info.purpose + ' Needs: ' + info.needs;
-      if (part === 'venue') parts.dataStatus().then(st => { if (st && st.present === false) { needs.classList.add('is-missing'); needs.textContent += ' (not found)'; } });
+      if (part === 'venue') parts.dataStatus().then(st => {
+        if (!st || st.present !== false || $('part-intro').firstChild !== name) return;
+        const warn = document.createElement('span'); warn.className = 'part-warning'; warn.id = 'part-warning';
+        warn.textContent = 'data/ folder not found.';
+        name.after(warn);
+      });
     }
   }
   function showPage() {

@@ -149,6 +149,9 @@ def test_missing_data_shows_data_folder_not_found(server, page, monkeypatch, tmp
         panel = page.locator(".data-missing:visible")
         panel.first.wait_for(timeout=10000)
         assert "Data folder not found" in panel.first.inner_text() and "data/" in panel.first.inner_text()
+    page.goto(server + "/#venue")
+    page.locator("#part-warning").wait_for(state="visible", timeout=10000)
+    assert "not found" in page.locator("#part-warning").inner_text()
     page.goto(server + "/#live")
     page.locator("#tag-markers .tag-point").nth(4).wait_for(timeout=20000)
     assert page.locator("#tag-markers .tag-point").count() == 5
