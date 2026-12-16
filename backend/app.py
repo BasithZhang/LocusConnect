@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .attendee import DemoHub, attendee_root
 from .attendee_api import FRAME_S as DEMO_FRAME_S, register as register_attendee
+from . import data_status as data_status_module
 from .demo_venue import load_venue
 from .evaluation import EvaluationConflict, EvaluationRunner, uuid_string
 from .sim_process import SimProcess, default_url as default_sim_url
@@ -482,6 +483,11 @@ def create_app(evaluation_dir=None, attendee_dir=None):
             return start_size_job(request.run, request.people)
         except ValueError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
+
+    @application.get("/api/data-status")
+    async def data_status_route():
+        """What data/ holds (counts), so pages can say what is missing."""
+        return data_status_module.data_status()
 
     @application.get("/api/venue/runs")
     async def venue_runs():

@@ -28,7 +28,7 @@
     jps_mixed: 'JuPedSim run, open lab with an entrance in the north wall (x 2–4 m), a narrow exit in the south wall (x 8.6–9.4 m) and an attraction in the middle of the room: about 35 % gather around the attraction for 40–70 s, 15 % browse, the rest come in through the north door — some stop at the attraction 15–35 s, some pass straight through — and queue out through the narrow exit. People outside the room are shown as outside. Fog input: simulated UWB readings. Plays once (90 s).',
     jps_corridor_mixed: 'JuPedSim run, corridor room: people come in at the end of the north arm and leave at the end of the south arm, crossing the intersection; others stand or browse in the corridors. Fog input: simulated UWB readings. Plays once (90 s).'
   };
-  const pages = { live: 'Live Monitor', experiments: 'Experiments & Results', configuration: 'Configuration', venue: 'Venue Simulation', insights: 'Crowd Insights', operations: 'Live Operations', companion: 'Crowd Companion', demo: 'Attendee Demo', portal: 'Exhibitor Portal' };
+  const pages = { live: 'Live Monitor', experiments: 'Experiments & Results', configuration: 'Architecture & configuration', venue: 'Venue Simulation', insights: 'Crowd Insights', operations: 'Live Operations', companion: 'Crowd Companion', demo: 'Monitor', portal: 'Exhibitor Portal' };
   let state = null;
   let streamInstanceId = null;
   const retiredInstances = new Set();
@@ -74,15 +74,43 @@
     const seconds = (value % 60).toFixed(1).padStart(4, '0');
     return String(minutes).padStart(2, '0') + ':' + seconds;
   };
+  const lastKey = id => 'locus.part.' + id;
+  function renderParts(page, part) {
+    const parts = window.LocusParts;
+    try { if (page !== 'portal') sessionStorage.setItem(lastKey(part), page); } catch (_) { /* storage blocked: links keep their defaults */ }
+    document.querySelectorAll('.part-switcher a').forEach(link => {
+      const current = link.dataset.part === part;
+      let last = null;
+      try { last = sessionStorage.getItem(lastKey(link.dataset.part)); } catch (_) { /* ignore */ }
+      const info = parts.PARTS.find(p => p.id === link.dataset.part);
+      if (last && info.pages.includes(last) && last !== 'portal') link.setAttribute('href', '#' + last);
+      if (current) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
+    });
+    document.querySelectorAll('.sidebar .nav-link[data-part]').forEach(link => { link.hidden = link.dataset.part !== part; });
+    const info = parts.PARTS.find(p => p.id === part), intro = $('part-intro');
+    if (intro) {
+      intro.innerHTML = '';
+      const name = document.createElement('strong'); name.textContent = info.name;
+      const purpose = document.createElement('span'); purpose.textContent = ' ' + info.purpose + ' ';
+      const needs = document.createElement('span'); needs.className = 'part-needs'; needs.id = 'part-needs';
+      needs.textContent = 'Needs: ' + info.needs;
+      intro.append(name, purpose, needs);
+      intro.title = info.name + '. ' + info.purpose + ' Needs: ' + info.needs;
+      if (part === 'venue') parts.dataStatus().then(st => { if (st && st.present === false) { needs.classList.add('is-missing'); needs.textContent += ' (not found)'; } });
+    }
+  }
   function showPage() {
-    const requested = location.hash.slice(1).split('?')[0];
-    const page = pages[requested] ? requested : 'live';
+    const hash = location.hash;
+    const { page, part } = window.LocusParts.resolve(hash);
+    const raw = hash.slice(1).split('?')[0];
+    if (!Object.hasOwn(pages, raw) && raw !== 'architecture') history.replaceState(null, '', '#' + page);
     for (const key of Object.keys(pages)) $('page-' + key).hidden = key !== page;
     document.querySelectorAll('[data-page]').forEach(link => {
       link.classList.toggle('active', link.dataset.page === page);
       if (link.dataset.page === page) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     });
+    renderParts(page, part);
     $('breadcrumb-page').textContent = pages[page];
     document.title = pages[page] + ' · LocusConnect Crowd Monitor';
     if (currentPage !== null && currentPage !== page) {

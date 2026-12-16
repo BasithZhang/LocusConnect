@@ -426,6 +426,7 @@
   async function start() {
     if (started || location.hash !== '#insights') return;
     started = true;
+    LocusParts.needData(document.getElementById('page-insights'), 'insight_runs', 'insights');
     try {
       runs = await (await fetch('/api/venue/insights/runs')).json();
     } catch (_) { runs = []; }

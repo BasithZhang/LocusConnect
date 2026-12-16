@@ -218,6 +218,7 @@
   async function startOps() {
     if (location.hash.split('?')[0] !== '#operations' || started || !root) return;
     started = true;
+    LocusParts.needData(document.getElementById('page-operations'), 'live_runs', 'live data');
     try { const r = await fetch('/api/companion/runs'); runs = r.ok ? await r.json() : null; } catch (_) { runs = null; }
     if (runs === null) { (typeof root !== 'undefined' && root ? root : page.querySelector('#cc-root')).innerHTML = '<p class="ins-empty">The dashboard server is older than this page. Close it and run start_windows.bat again.</p>'; started = false; return; }
     if (!runs.length) { root.innerHTML = '<p class="ins-empty">No live data yet. Run scripts/venue_live.py.</p>'; started = false; return; }
@@ -230,6 +231,7 @@
   const proot = $('portal-root');
   async function startPortal() {
     if (location.hash.split('?')[0] !== '#portal' || !proot) return;
+    LocusParts.needData(document.getElementById('page-portal'), 'live_runs', 'live data');
     const q = new URLSearchParams(location.hash.split('?')[1] || ''), run = q.get('run'), booth = q.get('booth');
     if (!run || !booth) { proot.innerHTML = '<p class="ins-empty">Open the portal from Crowd Insights or Live Operations (a link per booth).</p>'; return; }
     proot.innerHTML = '<p class="ins-empty">Loading…</p>';

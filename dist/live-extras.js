@@ -167,6 +167,16 @@
   new MutationObserver(() => { $('room-select').disabled = $('source-select').disabled = $('lab-speed').disabled = $('scenario-select').disabled; })
     .observe($('scenario-select'), { attributes: true, attributeFilter: ['disabled'] });
 
+  // JuPedSim replays live in data/jupedsim (not in git): without them the JuPedSim positions cannot be chosen.
+  LocusParts.dataStatus().then(st => {
+    if (!st || st.jupedsim_replays > 0) return;
+    for (const o of $('source-select').options) {
+      if (o.value === 'scripted') continue;
+      o.disabled = true;
+      o.title = 'Needs data/jupedsim, which was not found. See README, Data.';
+    }
+  });
+
   window.addEventListener('locus:state', e => {
     try { syncPickers(e.detail); } catch (_) { /* never break the monitor */ }
 

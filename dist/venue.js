@@ -399,6 +399,7 @@
   }
   const runLabel = id => { const r = runs.find(x => x.id === id); return r ? r.behaviour + ' · ' + (r.crowd_size || 'Normal') + ' · ' + (r.people || 0).toLocaleString() + ' people' : id; };
   async function loadRuns() {
+    LocusParts.needData($('page-venue'), 'venue_runs', 'venue recordings');
     try {
       runs = await (await fetch('/api/venue/runs')).json();
       const locations = [...new Set(runs.map(r => r.location))];
