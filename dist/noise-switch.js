@@ -17,13 +17,15 @@
     const buttons = [...el.querySelectorAll('[data-noise]')];
     let current = !!opts.on, enabled = true;
 
-    function set(on) {
-      current = !!on;
-      buttons.forEach(b => b.setAttribute('aria-pressed', String((b.dataset.noise === 'on') === current)));
+    // A disabled switch shows neither button pressed: there is no UWB track, so neither On nor Off is in effect.
+    function paint() {
+      buttons.forEach(b => b.setAttribute('aria-pressed', String(enabled && (b.dataset.noise === 'on') === current)));
     }
+    function set(on) { current = !!on; paint(); }
     function setEnabled(value, reason) {
       enabled = !!value;
       buttons.forEach(b => { b.disabled = !enabled; });
+      paint();
       if (enabled) { el.removeAttribute('aria-disabled'); el.title = ENABLED_TITLE; }
       else { el.setAttribute('aria-disabled', 'true'); el.title = reason || 'Not available here.'; }
     }

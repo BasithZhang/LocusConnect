@@ -50,7 +50,7 @@
     const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': opt.title });
     fig.append(svg);
     const all = opt.series.flatMap(s => s.pts);
-    if (!all.length) { fig.append(h('p', 'ins-note', 'No data.')); host.append(fig); return; }
+    if (!all.length) { fig.append(h('p', 'ins-note', 'No data for this run. Pick another venue run above.')); host.append(fig); return; }
     const x1 = Math.max(...all.map(p => p[0])) || 1, yMax = (Math.max(...all.map(p => p[1])) || 1) * 1.08;
     const X = x => L + x / x1 * (W - L - R), Y = y => T + (1 - y / yMax) * (H - T - B);
     const yf = opt.yFmt || (v => num(v, yMax < 8 ? 1 : 0));
@@ -437,6 +437,12 @@
     const saved = pref('run'), pick = runs.find(r => r.id === saved) || runs.find(r => r.id === 'nycu_studio_midterm_nycu') || runs[0];
     load(pick.id);
   }
-  window.addEventListener('hashchange', start);
+  // The portal can change the shared preference while this page is hidden: read it again when the page is shown.
+  function refreshSrc() {
+    if (!started || !data || location.hash !== '#insights') return;
+    const saved = pref('src');
+    if (saved && saved !== src && data.sources[saved]) { src = saved; render(); }
+  }
+  window.addEventListener('hashchange', () => { start(); refreshSrc(); });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

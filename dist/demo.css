@@ -278,3 +278,5 @@ html.demo-presenting .demo-ico{width:26px;height:26px;font-size:14px}
 html.demo-presenting .demo-stars{font-size:15px}
 html.demo-presenting .demo-empty{font-size:14px}
 html.demo-presenting .demo-map-side{height:150px}
+
+html.demo-presenting .noise-switch button,html.demo-presenting .noise-switch-label{font-size:13px}

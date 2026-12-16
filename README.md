@@ -8,27 +8,9 @@ or database are needed.
 The pipeline is **simulator / JuPedSim replay (+ UWB measurement model) → fog node (FastAPI, `backend/`) → dashboard
 (`dist/`, plain HTML/JS, no build step)**.
 
-## Dashboard pages
-
-| Section | Page | What it does |
-| --- | --- | --- |
-| Research workspace | **Live Monitor** (`#live`) | 12 × 6 m lab, open room or corridor + intersection. Scripted exact paths or JuPedSim + UWB replays (dispersed / convergence / narrow passage), 1–99 people, typed cell size, UWB anchors, true-position overlay, density-over-time chart, threshold events. |
-| | **Experiments & Results** (`#experiments`) | The controlled 20-case evaluation (below), per-scenario results, and the noise and cell-size study. |
-| | **Configuration** (`#configuration`) | Density threshold (persons/m², default 5) and run settings. |
-| Event planning | **Venue Simulation** (`#venue`) | Planned events (NYCU campus festival, Hsinchu City God Temple alleys and others) with thousands of simulated people and UWB anchors. Location / behaviour / crowd-size menus, Plan tab (layout, anchors, expected coverage), Live run tab (replay 1×/5×/10×, loop or continuous mode), offline map designs, organizer zones, missed-crowding check against ground truth. |
-| | **Crowd Insights** (`#insights`) | Booth footfall, engagement and visit length, spot tiers, visitor journeys, show effect, gate flow, post-event zone report. |
-| During the event | **Live Operations** (`#operations`) | Control-room view: risk per zone (density, crowd pressure, modelled heat and sound), sensors, 2–5 min forecast, attendee reports. |
-| | **Crowd Companion** (`#companion`) | Attendee phone app: you-are-here map, calm and shortest routes, nearby booths and waits, alerts, meeting point, help and reports. |
-| | Exhibitor Portal (`#portal?run=…&booth=…`) | One booth's numbers against the venue median. |
-| | **Attendee Demo** (`#demo`) | A visitor's phone beside the organizer's monitor, in a 9 × 7 m classroom tech expo. Simulation (live JuPedSim crowd) or Real-time (actual tags), booth cards by UWB position, visit-gated reviews and photos, heatmap, live feed. Stand-alone phone page at `/phone.html`. See "Attendee Demo" above. |
-
-## Crowding rule
-
-The fog node divides the area into square cells (default 1 m) and counts the people in each. A cell alerts when its
-density reaches the threshold (default **5 persons/m²**, so 5 people in a 1 m cell, 20 in a 2 m cell); cells cut short
-by a wall use their real area. Only positions the fog node has actually received are counted, and a tag without a
-recent reading is never guessed. One EXCEEDED / CLEARED event is raised per state change. The Venue page can also
-alert per named organizer zone. Details: [docs/CELL_GRID_RULE.md](docs/CELL_GRID_RULE.md).
+The package has three parts, switched at the top of every page: **Live demo**, **Venue replay** and **Research lab**.
+Each part opens with a one-line purpose and a dismissible "How to use" hint (the **? Hints** button brings them back);
+abbreviations such as UWB, NLOS or KDE show a plain-language tooltip.
 
 ## Running it
 
@@ -45,18 +27,15 @@ opens http://127.0.0.1:8000.
 The server binds to 127.0.0.1:8000 with a single worker (`LOCUSCONNECT_PORT` selects another port). Opening
 `dist/index.html` as a file does not run the backend.
 
-## Simulation data (not in git)
+## Live demo
 
-The Live Monitor's scripted runs and the 20-case evaluation work from a fresh clone. The JuPedSim replays and the
-venue pages read generated data in `data/jupedsim/` and `data/venues/<run>/` (about 780 MB), which is not committed.
-Generate it with the companion **venue-sim** project (expected at `../Simulation/venue-sim`, or set
-`LOCUSCONNECT_VENUE_SIM`): run `export_to_dashboard.bat` there, then restart the dashboard. The insight, live-operation
-and study files are produced by `scripts/venue_insights.py`, `scripts/venue_live.py`, `scripts/noise_study.py` and
-`scripts/app_tips_study.py` (see the docs below).
+**For:** showing what LocusConnect means for one attendee: a visitor's phone beside the organizer's monitor, in a
+9 m x 7 m classroom expo.
+**Open:** `/` or `#demo` (the **Monitor** page). The visitor's phone as its own page: `/phone.html`.
+**Needs:** nothing to open it. The simulated crowd needs JuPedSim (`requirements-sim.txt`); real tags need the Phone page
+on the same Wi-Fi.
 
-## Attendee Demo
-
-Open the **Attendee Demo** page (`#demo`). It shows what LocusConnect means for one attendee: the visitor's phone beside
+Open the **Monitor** page (`#demo`). It shows what LocusConnect means for one attendee: the visitor's phone beside
 the organizer's monitor, in the **Classroom Tech Expo**, a 9 m × 7 m room with seven booths: EdgeMind AI, RoboForge,
 Immersa XR, ChipCraft Labs, NestSense IoT, GreenCompute and Startup Alley. The venue is defined in `venues/classroom_9x7/`.
 
@@ -117,54 +96,59 @@ Immersa XR, ChipCraft Labs, NestSense IoT, GreenCompute and Startup Alley. The v
 
 Design: [docs/superpowers/specs/2026-12-16-attendee-demo-design.md](docs/superpowers/specs/2026-12-16-attendee-demo-design.md).
 
-**Browser checks.** `checks/verify-demo.py` needs JuPedSim installed (see above) and a server started with an empty temporary data folder, because it writes
-reviews and clicks Reset. In PowerShell, from the repo root:
+## Venue replay
 
-```powershell
-$dir = Join-Path $env:TEMP ("lc-demo-" + [guid]::NewGuid())
-New-Item -ItemType Directory $dir | Out-Null
-$env:LOCUSCONNECT_PORT = "8014"
-$env:LOCUSCONNECT_ATTENDEE_DIR = $dir
-.venv\Scripts\python.exe -m uvicorn backend.app:app --host 127.0.0.1 --port 8014
-```
+**For:** replaying recorded venue crowds (festival, temple alleys and others) with thousands of simulated people: density,
+insights for organizers and booths, a live control-room view and a visitor app.
+**Open:** **Venue Simulation** (`#venue`), **Crowd Insights** (`#insights`), **Live Operations** (`#operations`),
+**Crowd Companion** (`#companion`) and the **Exhibitor portal** (`#portal?run=<run>&booth=<booth>`, opened from a booth link
+in Insights or Operations).
+**Needs:** the `data/` folder (see Data below).
 
-Then in another terminal: `.venv\Scripts\python.exe checks/verify-demo.py --base-url http://127.0.0.1:8014`. Restart
-the server with a new empty folder for each run. The report and screenshots go to `verification/demo/`.
+| Page | What it does |
+| --- | --- |
+| Venue Simulation (`#venue`) | Planned events with UWB anchors. Location / behaviour / crowd-size menus, Plan tab (layout, anchors, expected coverage), Live run tab (replay 1x/5x/10x, loop or continuous mode), offline map designs, organizer zones, missed-crowding check against ground truth. |
+| Crowd Insights (`#insights`) | Booth footfall, engagement and visit length, spot tiers, visitor journeys, show effect, gate flow, post-event zone report. |
+| Live Operations (`#operations`) | Control-room view: risk per zone (density, crowd pressure, modelled heat and sound), sensors, 2-5 min forecast, attendee reports. |
+| Crowd Companion (`#companion`) | Attendee phone app: you-are-here map, calm and shortest routes, nearby booths and waits, alerts, meeting point, help and reports. |
+| Exhibitor portal (`#portal?run=...&booth=...`) | One booth's numbers against the venue median. |
 
-## Tests
+### Data (not in git)
 
-```sh
-.venv\Scripts\python.exe -m pytest -q          # Linux / macOS: .venv/bin/python -m pytest -q
-```
+The Live Monitor's scripted runs and the 20-case evaluation work from a fresh clone. The JuPedSim replays and the
+venue pages read generated data in `data/jupedsim/` and `data/venues/<run>/` (about 780 MB), which is not committed.
+Generate it with the companion **venue-sim** project (expected at `../Simulation/venue-sim`, or set
+`LOCUSCONNECT_VENUE_SIM`): run `export_to_dashboard.bat` there, then restart the dashboard. The insight, live-operation
+and study files are produced by `scripts/venue_insights.py`, `scripts/venue_live.py`, `scripts/noise_study.py` and
+`scripts/app_tips_study.py` (see the docs below).
 
-With the `data/` folder present, 498 tests pass. On a fresh clone without `data/`, 329 pass, 62 are skipped and 19 fail
-(3 in `tests/test_cell_size.py`, 15 in `tests/test_jupedsim_replay.py`, 1 in `tests/test_model.py`), because those tests
-read the generated JuPedSim replays; the skips are the venue, insight and corridor tests that look for exported runs.
-`data/` is produced as described in "Simulation data (not in git)" above. The attendee demo's own tests do not need it.
+Without `data/`, the Venue replay pages show a "Data folder not found" panel that says where to put it (or which piece
+is missing, if `data/` exists but lacks `venues/` or an insights / live file); the Live demo and the Research lab's
+scripted runs are unaffected, and the JuPedSim replay choice on the Live Monitor is disabled with a tooltip.
 
-Browser checks are in `checks/` (Playwright + Chromium). `checks/verify-browser.py` is for the lab pages and
-`checks/verify-demo.py` is for the Attendee Demo (see "Attendee Demo" above). `verify-browser.py` finds Chromium
-only as `chromium` or `chromium-browser` on `PATH`; on Windows put a Chromium build's folder on `PATH`. `verify-demo.py` falls back to Playwright's own Chromium (`playwright install chromium`).
 
-## Documentation
+## Research lab
 
-- [docs/VENUE_SIM_REPLAY.md](docs/VENUE_SIM_REPLAY.md): Venue Simulation page, JuPedSim replays, corridor room, per-scenario results
-- [docs/CELL_GRID_RULE.md](docs/CELL_GRID_RULE.md): the grid-cell crowding rule and its API
-- [docs/CROWD_ANALYTICS.md](docs/CROWD_ANALYTICS.md): Insights, Live Operations, Companion, Exhibitor Portal, and their assumptions
-- [docs/POSITION_INPUT.md](docs/POSITION_INPUT.md): the general position input of the Attendee Demo (HTTP and WebSocket)
-- [docs/superpowers/specs/2026-12-16-attendee-demo-design.md](docs/superpowers/specs/2026-12-16-attendee-demo-design.md): Attendee Demo design
-- [docs/POSITIONS_API.md](docs/POSITIONS_API.md): getting readings, fixes and ground-truth positions for calculations
-- [docs/API_CONTRACT.md](docs/API_CONTRACT.md), [docs/PHASE3_CONTRACT.md](docs/PHASE3_CONTRACT.md): the original lab API and Phase 3 contract
+**For:** testing the fog node's crowd counting with controlled runs and measured accuracy.
+**Open:** **Live Monitor** (`#live`), **Experiments & Results** (`#experiments`), **Architecture & configuration**
+(`#configuration`).
+**Needs:** nothing for scripted runs and the 20-case evaluation; `data/jupedsim` for the JuPedSim replays.
 
-## Scope
+| Page | What it does |
+| --- | --- |
+| Live Monitor (`#live`) | 12 x 6 m lab, open room or corridor + intersection. Scripted exact paths or JuPedSim + UWB replays (dispersed / convergence / narrow passage), 1-99 people, typed cell size, UWB anchors, true-position overlay, density-over-time chart, threshold events. |
+| Experiments & Results (`#experiments`) | The controlled 20-case evaluation (below), per-scenario results, and the noise and cell-size study. |
+| Configuration (`#configuration`) | Density threshold (persons/m2, default 5) and run settings. |
 
-This is a simulation study with experimental thresholds. It is not a validation of UWB radio accuracy or a crowd-safety
-certification. Environmental values (heat, sound, air) are modelled, not measured. Not included: UWB hardware, public
-deployment, authentication, cloud database, or tracking of real participants.
+### Crowding rule
 
----
+The fog node divides the area into square cells (default 1 m) and counts the people in each. A cell alerts when its
+density reaches the threshold (default **5 persons/m²**, so 5 people in a 1 m cell, 20 in a 2 m cell); cells cut short
+by a wall use their real area. Only positions the fog node has actually received are counted, and a tag without a
+recent reading is never guessed. One EXCEEDED / CLEARED event is raised per state change. The Venue page can also
+alert per named organizer zone. Details: [docs/CELL_GRID_RULE.md](docs/CELL_GRID_RULE.md).
 
-# Phase 3 controlled study (original specification)
+### Phase 3 controlled study (original specification)
 
 > The sections below are the original Phase 2/3 specification of the lab prototype. They describe the earlier rule of
 > three zones A / B / C with a 0.01–0.50 threshold; the evaluation has since been regenerated for the grid-cell rule
@@ -175,7 +159,7 @@ Local prototype by Group 9: **Python simulator → Python fog processor → dash
 
 This is a five-tag simulation study with an experimental threshold, not a validation of UWB radio or a crowd-safety certification. It needs no hardware, accounts, database or credentials. Results appear only after a real run has finished; targets may be missed and are never hard-coded as successes.
 
-### Installation and server
+#### Installation and server
 
 Tested on Linux with Python 3.12. Requires Python 3.12+ and `venv`; the PyPI registry is needed for the first installation. Direct and transitive dependencies are pinned in `requirements.txt` and `requirements-dev.txt`.
 
@@ -191,7 +175,7 @@ Readiness check: `curl --fail http://127.0.0.1:8000/api/health`, then `/api/stat
 
 For the runtime only on another machine: `python3 -m venv .venv`, then `.venv/bin/python -m pip install -r requirements.txt`. Chromium and Playwright are only needed to run the automated browser evaluation and QA. This cloud environment provides Chromium; on other Linux systems install Chromium through the OS package manager. `scripts/install.sh` installs the development dependencies, including Playwright.
 
-### Phase 2 demonstration
+#### Phase 2 demonstration
 
 1. Dispersed → Start → Pause at about 24 s: A/B/C **2/2/1**.
 2. Convergence at about 24 s: **3/2/0**; A = 0.125, shown as **0.13 participants/m²**, threshold exceeded.
@@ -200,7 +184,7 @@ For the runtime only on another machine: `python3 -m venv .venv`, then `.venv/bi
 
 Clean presets, seed 9, 2 Hz, 48 s cycle. Pause freezes the source frames; the heartbeat keeps running. Stale means more than 2 s without a frame while running, or without a heartbeat. Disconnected is different from Paused; old values are labelled as historical. The demo never fills in research results.
 
-### Running the 20-case study
+#### Running the 20-case study
 
 On **Experiments & Results**, click **Run controlled evaluation**. This registered browser becomes the measured observer. The UI switches to Live and positions the Threshold events panel in the viewport. Keep the tab and that panel visible for about **135 seconds**; switching pages, scrolling away, a background tab or a lost connection can leave alerts unacknowledged, and they count as failures. The demo controls are locked during the study. Cancel saves the partial evidence as cancelled, not as a completed study.
 
@@ -222,7 +206,7 @@ Immutable per-run results are in `evaluation/runs/<UUID>/`: a copy of the fixtur
 
 The Experiments page loads the last **actually completed** result, including the run ID, hash, denominators and artifact links. If there is no complete run yet, it shows Not run yet. A new run that is in progress or cancelled does not replace an earlier complete result. All traces are anonymous synthetic data only; no trajectories of physical participants are stored.
 
-### Metrics and alert timing
+#### Metrics and alert timing
 
 Case classification: positive if any zone exceeds the threshold at the observation frame. Accuracy = (TP + TN) / 20, recall = TP / (TP + FN), false-alert rate = FP / (FP + TN). Density MAE is the mean absolute error over all 540 zone-frame pairs; the report states the denominator. Noise-free mismatches are compared against an explicit reference; noise and delay are not combined into a claim about radio accuracy.
 
@@ -230,13 +214,13 @@ The alert-response denominator is **all 10 ground-truth crossings**, separate fr
 
 Start time = when the backend receives the crossing update; end time = when the backend receives the ACK, both on the same monotonic server clock. The browser sends the ACK after the alert DOM has been updated and two `requestAnimationFrame` calls, and only when Live, the document and the alert panel are visible in the viewport, the state is unchanged and the connection is fresh. The token is bound to the snapshot actually sent to the selected socket; duplicate, forged, stale or other-viewer ACKs are rejected or idempotent. **This is a proxy for a visible render, not an exact measurement of physical paint or human perception.** HW3 targets: accuracy ≥ 90%, ≥ 90% of crossings acknowledged within ≤ 2 s; actual results are reported even when lower.
 
-### Geometry and controls
+#### Geometry and controls
 
 Space `[0,12)×[0,6)` m, origin at the top left, y pointing down. A `[0,4)` = 24 m²; B `[4,10)` = 36 m²; C `[10,12)` = 12 m². x = 4 → B, x = 10 → C, x = 12 or y = 6 → outside. Exactly tag_01 … tag_05; invalid or missing coordinates are reported as invalid with no made-up fallback. Python computes occupancy, density and status with **strict `density > threshold` and no rounding**; the browser shows two decimals. Demo threshold 0.01–0.50 in steps of 0.01; the study fixtures always use 0.10.
 
 One EXCEEDED/CLEARED event per transition, at most 100 in the demo, with the latest eight shown. Reset or reconfiguration makes the first frame the baseline, with no movement events. `instance_id` distinguishes restarts, `session_id` distinguishes resets, and the revision orders states. `event_time`, `received_at`, `processed_at` and `emitted_at` are UTC timestamps; browser freshness uses its own monotonic arrival age.
 
-### Validation and evidence
+#### Validation and evidence
 
 ```sh
 .venv/bin/python -m pytest -q
@@ -258,3 +242,70 @@ Phase 3 source and results: [verification/PHASE3_QA.md](verification/PHASE3_QA.m
 The GitHub source and the cloud snapshot are separate. Each cloud task is already isolated; use the available checkout without a Git worktree unless asked. Dependencies and the filesystem can be snapshotted, but the server process must be started again. Publishing or restoring the cloud environment is not proven by pushing the source; see `verification/ENVIRONMENT_SETUP.md`.
 
 Not yet included: DBSCAN, UWB hardware, radio accuracy, public deployment, auth, a cloud database, surveillance of physical participants, or safety certification. None of these are needed for this core simulation study.
+
+## UWB noise switch
+
+Every page that shows simulated UWB positions has the same **UWB noise On / Off** switch: On shows the simulated error
+(jitter, blocked links, dropouts, delay), Off shows exact positions. Where there is no true track it is disabled and its
+tooltip says why.
+
+| Page | Switch | How |
+| --- | --- | --- |
+| Monitor `#demo` (and `/phone.html`) | enabled | `/api/demo/control` action `noise`; the phone follows it |
+| Live Monitor `#live` | enabled for JuPedSim replays; disabled for scripted runs ("exact paths, no UWB track") | `/api/control` `fog_input` `uwb` / `truth` |
+| Venue Simulation `#venue` | enabled when a run is loaded | `/api/venue/control` `fog_input` |
+| Crowd Insights `#insights`, Exhibitor portal | enabled when the run's `insights.json` has a UWB source (they share one setting) | the page shows `sources.uwb` or `sources.truth` |
+| Live Operations `#operations`, Crowd Companion `#companion` | disabled: the live view was computed from exact positions only | `live.json` has no UWB track |
+| Experiments & Results, Configuration | none: no positions shown | |
+
+The noise study on Experiments & Results compares the lab with and without UWB noise.
+
+## Tests
+
+```sh
+.venv\Scripts\python.exe -m pytest -q          # Linux / macOS: .venv/bin/python -m pytest -q
+```
+
+With the `data/` folder present: 556 tests pass. Without `data/`: 0 fail; the tests that need it are skipped with a reason that
+names the missing `data/...` path (372 pass, 103 skipped). `data/` is produced as described in "Data" above.
+
+## Browser checks
+
+All use Playwright's own Chromium (`.venv\Scripts\python.exe -m playwright install chromium`) and live in `checks/`.
+Start a server for each as shown below (an empty temporary attendee folder, because some write reviews or click Reset):
+
+```powershell
+$dir = Join-Path $env:TEMP ("lc-demo-" + [guid]::NewGuid())
+New-Item -ItemType Directory $dir | Out-Null
+$env:LOCUSCONNECT_PORT = "8014"
+$env:LOCUSCONNECT_ATTENDEE_DIR = $dir
+.venv\Scripts\python.exe -m uvicorn backend.app:app --host 127.0.0.1 --port 8014
+```
+
+Restart the server with a new empty folder for each run. Then, in another terminal:
+
+- `checks/verify-demo.py --base-url http://127.0.0.1:8014` (Live demo; needs JuPedSim; writes `verification/demo/`).
+- `checks/verify-browser.py --base-url ... --output ...` (Research lab pages): also set `LOCUSCONNECT_EVALUATION_DIR` to
+  another new empty directory, so the not-yet-evaluated state is checked.
+- `checks/verify-parts.py --base-url ...` (every page of every part at 1920x1080 and 1280x800: no page errors, no
+  horizontal overflow, a tooltip on every control; writes `verification/parts/`).
+- `checks/verify-qr.py` (the phone-link QR code), `checks/verify-restart.py` (starts and restarts its own backend; takes
+  about a minute because it warms `/api/validation` after each start), `checks/verify-study.py <run directory>` (re-checks a
+  recorded evaluation run).
+
+## Documentation
+
+- [docs/INVENTORY.md](docs/INVENTORY.md): every tracked file, the part that uses it, and the UWB noise table
+- [docs/VENUE_SIM_REPLAY.md](docs/VENUE_SIM_REPLAY.md): Venue Simulation page, JuPedSim replays, corridor room, per-scenario results
+- [docs/CELL_GRID_RULE.md](docs/CELL_GRID_RULE.md): the grid-cell crowding rule and its API
+- [docs/CROWD_ANALYTICS.md](docs/CROWD_ANALYTICS.md): Insights, Live Operations, Companion, Exhibitor Portal, and their assumptions
+- [docs/POSITION_INPUT.md](docs/POSITION_INPUT.md): the general position input of the Live demo (HTTP and WebSocket)
+- [docs/superpowers/specs/2026-12-16-attendee-demo-design.md](docs/superpowers/specs/2026-12-16-attendee-demo-design.md): Live demo design
+- [docs/POSITIONS_API.md](docs/POSITIONS_API.md): getting readings, fixes and ground-truth positions for calculations
+- [docs/API_CONTRACT.md](docs/API_CONTRACT.md), [docs/PHASE3_CONTRACT.md](docs/PHASE3_CONTRACT.md): the original lab API and Phase 3 contract
+
+## Scope
+
+This is a simulation study with experimental thresholds. It is not a validation of UWB radio accuracy or a crowd-safety
+certification. Environmental values (heat, sound, air) are modelled, not measured. Not included: UWB hardware, public
+deployment, authentication, cloud database, or tracking of real participants.

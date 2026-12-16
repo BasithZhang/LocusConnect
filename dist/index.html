@@ -26,6 +26,7 @@
 <script src="testtag.js" defer></script>
 <script src="phone.js" defer></script>
 <script src="demo.js" defer></script>
+<script src="ui-help.js" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -54,7 +55,7 @@
     <header class="topbar">
       <nav class="part-switcher" aria-label="Parts"><a href="#demo" data-part="demo" title="Live demo: a simulated crowd beside a visitor's phone">Live demo</a><a href="#venue" data-part="venue" title="Venue replay: recorded venue crowds, insights and the visitor app">Venue replay</a><a href="#live" data-part="lab" title="Research lab: controlled runs and measured accuracy">Research lab</a></nav>
       <div class="breadcrumb"><strong id="breadcrumb-page">Monitor</strong></div>
-      <div class="topbar-badges"><span class="badge simulation" id="mode-badge"><span class="status-dot"></span> <span id="mode-badge-text">SIMULATION</span></span><span class="badge connection" id="connection-badge" role="status">CONNECTING</span></div>
+      <div class="topbar-badges"><button type="button" id="show-hints" class="help-button" title="Show the how-to hints again" aria-label="Show the how-to hints again">? Hints</button><span class="badge simulation" id="mode-badge"><span class="status-dot"></span> <span id="mode-badge-text">SIMULATION</span></span><span class="badge connection" id="connection-badge" role="status">CONNECTING</span></div>
     </header>
     <div id="part-intro" aria-live="polite"></div>
     <main id="main-content" tabindex="-1">

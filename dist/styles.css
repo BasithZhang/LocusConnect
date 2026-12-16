@@ -48,3 +48,20 @@ html.demo-presenting #part-intro{display:none}
 .noise-switch-note.is-error{color:#B3261E}
 .venue-noise-host,#cc-noise-host{display:flex;align-items:flex-end}
 .ops-controls .noise-switch,.ins-controls .noise-switch{align-self:flex-end}
+
+/* How-to hints, glossary terms and the "?" button (dist/ui-help.js) */
+.howto{display:flex;align-items:flex-start;gap:12px;margin:0 0 14px;padding:9px 12px;background:#EEF4FB;border:1px solid #D5E0EC;border-left:3px solid var(--blue);border-radius:8px;font-size:13px;line-height:1.45;color:#2B4260}
+.howto strong{color:var(--navy);margin-right:4px}
+.howto-hide{margin-left:auto;flex:none;border:1px solid #C5D3E3;background:#fff;color:#526780;border-radius:6px;padding:3px 10px;font-size:12px;font-weight:650;cursor:pointer}
+.howto-hide:hover{background:#E1E9F3}
+abbr.term{text-decoration:underline dotted #7C93AE;text-underline-offset:2px;cursor:help}
+.help-button{border:1px solid #C5D3E3;background:#fff;color:var(--navy);border-radius:999px;padding:4px 11px;font-size:12px;font-weight:650;cursor:pointer;margin-right:8px}
+.help-button:hover{background:#E1E9F3}
+.nav-label{white-space:normal;min-width:0;line-height:1.25}
+/* The Live demo hint sits in the top bar (dist/ui-help.js): one line, no vertical space. */
+.topbar .breadcrumb{flex:0 0 auto}.topbar .howto{flex:1 1 auto;min-width:0;font-size:12px;margin:0 14px;padding:3px 8px 3px 10px}
+.topbar .howto-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html.demo-presenting .howto{display:none}
+.topbar .howto strong{display:none}
+.topbar .howto-hide{padding:2px 8px}
+.help-button{white-space:nowrap;flex:none}

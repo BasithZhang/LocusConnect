@@ -208,7 +208,7 @@
     play(false); runId = id; selZone = null;
     try { localStorage.setItem('ops.run', id); } catch (_) { /* private */ }
     const res = await fetch('/api/companion/data?run=' + encodeURIComponent(id));
-    if (!res.ok) { root.innerHTML = '<p class="ins-empty">No live data for this run.</p>'; return; }
+    if (!res.ok) { root.innerHTML = '<p class="ins-empty">No live data for this run. Reload the page to pick another run, or compute it with scripts/venue_live.py.</p>'; return; }
     D = await res.json();
     await loadReports();
     const peak = D.moments.find(m => m.kind === 'peak');
@@ -246,7 +246,7 @@
         fetch('/api/companion/data?run=' + encodeURIComponent(run)).then(r => r.ok ? r.json() : null).catch(() => null)]);
       let S = ins.sources[portalSrc()] || ins.sources.truth, b = S.booths.find(x => x.id === booth);
       if (!b && S !== ins.sources.truth) { S = ins.sources.truth; b = S.booths.find(x => x.id === booth); }
-      if (!b) throw new Error('Unknown booth.');
+      if (!b) throw new Error('Unknown booth. Open the portal from a booth link in Crowd Insights or Live Operations.');
       const uwb = S === ins.sources.uwb;
       const cat = live ? live.booths.find(x => x.id === booth) : null;
       const med = k => { const a = S.booths.map(x => x[k]).filter(Number.isFinite).sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : null; };

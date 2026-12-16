@@ -1,10 +1,10 @@
 {
-  "started_at": "2026-10-18T08:34:27.433741+00:00",
+  "started_at": "2026-12-16T19:52:41.750242+00:00",
   "passed": [
     "Real process restart accepts new instance with lower revision without a page reload",
     "Delayed old-instance HTTP success cannot overwrite or falsely confirm new-instance state",
     "Controls operate on the new Python source after recovery"
   ],
   "failed": null,
-  "completed_at": "2026-10-18T08:34:31.840138+00:00"
+  "completed_at": "2026-12-16T19:53:40.986390+00:00"
 }

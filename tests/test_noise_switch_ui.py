@@ -45,6 +45,19 @@ def test_lab_switch_disabled_for_scripted(server, page):
     switch = page.locator('#live-noise[aria-disabled="true"]')
     switch.wait_for()
     assert "exact paths" in switch.get_attribute("title")
+    # Disabled means neither On nor Off is in effect, so neither button looks pressed.
+    assert pressed(page, "#live-noise", "on") == "false"
+    assert pressed(page, "#live-noise", "off") == "false"
+
+
+def test_demo_switch_looks_like_the_others(server, page):
+    page.goto(f"{server}/#demo")
+    switch = page.locator("#demo-noise")
+    switch.wait_for()
+    assert "noise-switch" in switch.get_attribute("class")
+    assert "demo-seg" not in switch.get_attribute("class")
+    assert switch.locator(".noise-switch-label").count() == 1
+    assert pressed(page, "#demo-noise", "on") in ("true", "false")
 
 
 @needs_data("jupedsim/convergence.json")
@@ -103,3 +116,35 @@ def test_rejected_noise_change_reverts(server, page):
     page.wait_for_function("document.querySelector('#live-noise-note').textContent.includes('locked')")
     assert pressed(page, "#live-noise", "on") == "true"
     assert pressed(page, "#live-noise", "off") == "false"
+
+
+def insights_run_and_booth(server):
+    for run in get(server, "/api/venue/insights/runs"):
+        data = get(server, "/api/venue/insights?run=" + run["id"])
+        sources = data.get("sources", {})
+        if sources.get("uwb") and sources["uwb"].get("booths") and sources.get("truth", {}).get("booths"):
+            return run["id"], sources["uwb"]["booths"][0]["id"]
+    pytest.skip("needs a venue run whose insights hold a UWB source")
+
+
+@needs_data("venues")
+def test_portal_switch_changes_source_and_insights_follows(server, page):
+    run, booth = insights_run_and_booth(server)
+    page.goto(f"{server}/#portal?run={run}&booth={booth}")
+    page.locator("#portal-noise:not([aria-disabled])").wait_for(timeout=20000)
+    page.locator("#portal-noise [data-noise=on]").click()
+    page.locator("#portal-noise [data-noise=on][aria-pressed=true]").wait_for(timeout=20000)
+    assert page.evaluate("localStorage.getItem('ins.src')") == "uwb"
+    page.locator("#portal-noise [data-noise=off]").click()
+    page.locator("#portal-noise [data-noise=off][aria-pressed=true]").wait_for(timeout=20000)
+    assert page.evaluate("localStorage.getItem('ins.src')") == "truth"
+    # Crowd Insights, opened first with UWB, must pick up the portal's later choice when it is shown again.
+    page.evaluate("localStorage.setItem('ins.src', 'uwb')")
+    page.goto(f"{server}/#insights")
+    page.locator("#insights-noise [data-noise=on][aria-pressed=true]").wait_for(timeout=20000)
+    page.evaluate("location.hash = '#portal?run=%s&booth=%s'" % (run, booth))
+    page.locator("#portal-noise [data-noise=on][aria-pressed=true]").wait_for(timeout=20000)
+    page.locator("#portal-noise [data-noise=off]").click()
+    page.wait_for_function("localStorage.getItem('ins.src') === 'truth'")
+    page.evaluate("location.hash = '#insights'")
+    page.locator("#insights-noise [data-noise=off][aria-pressed=true]").wait_for(timeout=10000)

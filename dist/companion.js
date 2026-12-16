@@ -578,7 +578,7 @@
     try { localStorage.setItem('cc.run', id); } catch (_) { /* private mode */ }
     $('cc-run').value = id;
     const res = await fetch('/api/companion/data?run=' + encodeURIComponent(id));
-    if (!res.ok) { $('cc-app').innerHTML = '<p class="cc-empty">No live data for this run.</p>'; return; }
+    if (!res.ok) { $('cc-app').innerHTML = '<p class="cc-empty">No live data for this run. Pick another run under Venue run, or compute it with scripts/venue_live.py.</p>'; return; }
     D = await res.json();
     buildGrid();
     custom = null; dest = null; routes = null; sheet = null; meeting = null; sent = []; tab = 'map'; resetEngage(); fi = 0;

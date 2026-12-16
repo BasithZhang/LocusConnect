@@ -1,0 +1,180 @@
+{
+  "started_at": "2026-12-16T20:10:02.498780+00:00",
+  "base_url": "http://127.0.0.1:8016",
+  "results": [
+    {
+      "part": "demo",
+      "page": "demo",
+      "viewport": "1920x1080",
+      "screenshot": "demo-demo-1920x1080.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "venue",
+      "page": "venue",
+      "viewport": "1920x1080",
+      "screenshot": "venue-venue-1920x1080.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "venue",
+      "page": "insights",
+      "viewport": "1920x1080",
+      "screenshot": "venue-insights-1920x1080.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "venue",
+      "page": "operations",
+      "viewport": "1920x1080",
+      "screenshot": "venue-operations-1920x1080.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "venue",
+      "page": "companion",
+      "viewport": "1920x1080",
+      "screenshot": "venue-companion-1920x1080.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "venue",
+      "page": "portal",
+      "viewport": "1920x1080",
+      "screenshot": "venue-portal-1920x1080.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "lab",
+      "page": "live",
+      "viewport": "1920x1080",
+      "screenshot": "lab-live-1920x1080.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "lab",
+      "page": "experiments",
+      "viewport": "1920x1080",
+      "screenshot": "lab-experiments-1920x1080.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "lab",
+      "page": "configuration",
+      "viewport": "1920x1080",
+      "screenshot": "lab-configuration-1920x1080.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "demo",
+      "page": "demo",
+      "viewport": "1280x800",
+      "screenshot": "demo-demo-1280x800.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "venue",
+      "page": "venue",
+      "viewport": "1280x800",
+      "screenshot": "venue-venue-1280x800.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "venue",
+      "page": "insights",
+      "viewport": "1280x800",
+      "screenshot": "venue-insights-1280x800.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "venue",
+      "page": "operations",
+      "viewport": "1280x800",
+      "screenshot": "venue-operations-1280x800.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "venue",
+      "page": "companion",
+      "viewport": "1280x800",
+      "screenshot": "venue-companion-1280x800.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "venue",
+      "page": "portal",
+      "viewport": "1280x800",
+      "screenshot": "venue-portal-1280x800.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "lab",
+      "page": "live",
+      "viewport": "1280x800",
+      "screenshot": "lab-live-1280x800.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "lab",
+      "page": "experiments",
+      "viewport": "1280x800",
+      "screenshot": "lab-experiments-1280x800.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "lab",
+      "page": "configuration",
+      "viewport": "1280x800",
+      "screenshot": "lab-configuration-1280x800.png",
+      "passed": true,
+      "problems": []
+    }
+  ],
+  "failed": [],
+  "finished_at": "2026-12-16T20:11:34.131142+00:00",
+  "all_passed": true,
+  "usability_pass": {
+    "date": "2026-12-17",
+    "viewports": [
+      "1920x1080",
+      "1280x800"
+    ],
+    "checked": "every screenshot of every page of the three parts against spec 3a: label and tooltip on each control, one-line purpose and dismissible hint per page, part switcher and mode at the top, empty states naming the next action, jargon tooltips, the same UWB noise switch everywhere",
+    "findings": [
+      "The disabled Live Monitor noise switch still showed On pressed, contradicting its tooltip (no UWB track)",
+      "Crowd Insights read the shared ins.src preference once, so it could be stale after the exhibitor portal changed it",
+      "The Live demo noise switch kept its own .demo-seg look",
+      "Glossary wrapping inside flex KPI labels spread \"Tags with a UWB fix\" into separate columns",
+      "Sidebar label \"Architecture & configuration\" was cut off at 1280 px",
+      "Empty states \"No live data for this run.\", \"Unknown booth.\" and \"No data.\" named no next action",
+      "The Live demo sources empty state did not say what to do",
+      "Many dynamic controls (table sort headers, zone rows, moments, phone tabs) had no tooltip"
+    ],
+    "fixes": [
+      "Disabled switch shows neither button pressed (dist/noise-switch.js)",
+      "Insights re-reads ins.src on hashchange (dist/insights.js)",
+      "#demo-noise uses the shared .noise-switch look, keeping [data-noise=on|off]",
+      "KPI labels are not glossary-annotated",
+      "Sidebar labels wrap",
+      "Empty states reworded to name the next step",
+      "Tooltips for all controls via LocusHelp.TOOLTIPS, applied synchronously when a page rebuilds its controls"
+    ]
+  }
+}

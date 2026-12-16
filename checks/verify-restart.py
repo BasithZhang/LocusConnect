@@ -2,6 +2,7 @@
 """Browser recovery after a real local backend restart and a delayed old reply."""
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import shutil
 import socket
@@ -23,7 +24,9 @@ def main():
         reservation.bind(('127.0.0.1', 0))
         port = reservation.getsockname()[1]
     base = f'http://127.0.0.1:{port}'
-    command = [str(ROOT / '.venv/bin/python'), '-m', 'uvicorn', 'backend.app:app',
+    # The virtual environment's interpreter: Scripts/python.exe on Windows, bin/python elsewhere.
+    venv_python = ROOT / ('.venv/Scripts/python.exe' if os.name == 'nt' else '.venv/bin/python')
+    command = [str(venv_python), '-m', 'uvicorn', 'backend.app:app',
                '--host', '127.0.0.1', '--port', str(port), '--workers', '1']
     log = (runtime / 'restart-qa.log').open('w')
 
@@ -36,11 +39,15 @@ def main():
                 raise RuntimeError('Restart QA backend failed to start; see .runtime/restart-qa.log')
             try:
                 if httpx.get(base + '/api/health', timeout=.5).status_code == 200:
-                    return
+                    break
             except httpx.TransportError:
                 pass
             time.sleep(.1)
-        raise RuntimeError('Restart QA health timeout')
+        else:
+            raise RuntimeError('Restart QA health timeout')
+        # /api/validation is computed once per process (about 45 s cold) and blocks the single worker:
+        # do it here, before the page and its 15 s waits depend on the server.
+        httpx.get(base + '/api/validation', timeout=300)
 
     def stop():
         nonlocal process

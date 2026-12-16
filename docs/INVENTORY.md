@@ -27,6 +27,7 @@ design documents are listed once below. Generated evidence folders are one row e
 | Path | Part | Used by (evidence) | Verdict |
 | --- | --- | --- | --- |
 | `README.md` | Package | The entry document | keep |
+| `docs/INVENTORY.md` | Package | This file: the inventory behind the cleanup; linked from `README.md` Documentation | keep |
 | `.gitignore` | Package | Keeps `data/`, `.venv/` out of git | keep |
 | `start_windows.bat` | Package | `README.md` Running; starts `backend.app:app` (`start_windows.bat:20`); reads `requirements-sim.txt` | keep |
 | `requirements.txt` | Package | `README.md`, `scripts/install.sh`, `start_windows.bat`; unchanged by plan constraint | keep |
@@ -36,6 +37,7 @@ design documents are listed once below. Generated evidence folders are one row e
 | `PHASE2_WORK_PROMPT.txt` | Package | Byte-identical (hash 4002...) to `reference/phase1/PHASE2_WORK_PROMPT.txt`, which stays. Only other path reference is `requirements/PHASE1_REVIEW_AND_PHASE2_ADDENDUM.md` (itself unused) | unused |
 | `backend/__init__.py` | Package | Package marker | keep |
 | `backend/app.py` | Package | The server (`uvicorn backend.app:app`, `start_windows.bat:20`, `scripts/start.sh`) | keep |
+| `backend/data_status.py` | Package | `backend/app.py` (`/api/data-status`), `dist/workspaces.js`, `tests/test_data_status.py` | keep |
 | `backend/attendee.py` | Live demo | `backend/app.py:17` | keep |
 | `backend/attendee_api.py` | Live demo | `backend/app.py:18`, `tests/test_attendee_api.py` | keep |
 | `backend/attendee_store.py` | Live demo | `backend/attendee.py:18` | keep |
@@ -53,6 +55,9 @@ design documents are listed once below. Generated evidence folders are one row e
 | `backend/venue.py` | Venue replay | `backend/app.py:23`, `tests/test_venue.py` | keep |
 | `dist/index.html` | Package | Served at `/`; entry for all pages | keep |
 | `dist/phone.html` | Live demo | `README.md`, `checks/verify-demo.py`, `docs/POSITION_INPUT.md` (phone view) | keep |
+| `dist/workspaces.js` | Package | `dist/index.html`; `dist/app.js` (part switcher, routing), `tests/test_parts_ui.py` | keep |
+| `dist/noise-switch.js` | Package | `dist/index.html`; every page with a UWB noise switch, `tests/test_noise_switch_ui.py` | keep |
+| `dist/ui-help.js` | Package | `dist/index.html` (loaded last); `tests/test_ui_help.py`, `checks/verify-parts.py` | keep |
 | `dist/app.js` | Package | `dist/index.html:10` | keep |
 | `dist/styles.css` | Package | `dist/index.html:9`, `dist/phone.html:8` | keep |
 | `dist/architecture-extras.js` | Research lab | `dist/index.html:14` (Architecture page) | keep |
@@ -85,6 +90,7 @@ design documents are listed once below. Generated evidence folders are one row e
 | `checks/verify-restart.py` | Research lab | `README.md`; writes `verification/restart-report.json` (`:117`) | keep |
 | `checks/verify-study.py` | Research lab | `README.md` (re-verify run `4f383311...`) | keep |
 | `checks/verify-qr.py` | Live demo | `tests/test_qr_vectors.py`, `tests/qr_vectors.json` | keep |
+| `checks/verify-parts.py` | Package | `README.md` Browser checks; writes `verification/parts/` | keep |
 | `tests/test_*.py`, `tests/conftest.py`, `tests/qr_vectors.json` | Package | The test suite (`README.md` Tests); every file is collected by pytest | keep |
 | `venues/classroom_9x7/booths.json`, `room.json` | Live demo | `backend/demo_venue.py`, `scripts/send_positions.py`, `tests/test_attendee_api.py` | keep |
 | `docs/API_CONTRACT.md` | Research lab | `README.md` Documentation | keep |
@@ -113,6 +119,7 @@ design documents are listed once below. Generated evidence folders are one row e
 | `evaluation/runs/4956876b-0e15-4295-b739-e2ca323ac661/**` | Research lab | Same | unused |
 | `evaluation/runs/ce32e381-1b0e-4d99-90ac-f5055162b338/**` | Research lab | Same | unused |
 | `verification/demo/**` | Live demo | Default output of `checks/verify-demo.py:651`; refreshed by every dist task | keep |
+| `verification/parts/**` | Package | Default output of `checks/verify-parts.py` (screenshots, `report.json` with the usability pass) | keep |
 | `verification/screenshots/**` | Research lab | Default output of `checks/verify-browser.py:313` | keep |
 | `verification/restart-report.json` | Research lab | Written by `checks/verify-restart.py:117` | keep |
 | `verification/ENVIRONMENT_SETUP.md` | Research lab | `README.md:258` | keep |
