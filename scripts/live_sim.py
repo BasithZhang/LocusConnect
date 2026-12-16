@@ -36,6 +36,7 @@ from backend.uwb_model import Reading, UwbModel  # noqa: E402
 SOURCE = "live-sim"
 SEND_DT = 0.2
 CHUNK = 500
+RESYNC_S = 1.0           # wall clock this far off the send grid -> re-base the grid on it
 BODY_M = 0.4             # a person this close to the tag-anchor line is "between"
 REVIEW_PROB = 0.3
 REVIEW_MIN_STAY_S = 20.0
@@ -96,9 +97,20 @@ class LiveSim:
         self.rng = random.Random(None if seed is None else seed + 2)
         self.in_flight: list[Reading] = []
         self.reviews: list[dict] = []
+        self._grid: float | None = None  # time of the last send on the 0.2 s grid
 
-    def advance(self, now: float) -> list[dict]:
-        """Step SEND_DT, measure every tag at `now`, return the messages to send at `now`."""
+    def grid_time(self, now: float) -> float:
+        """Send time on a fixed grid (base + k * SEND_DT), so timer jitter never makes two sends < 0.2 s apart
+        (which the 5 Hz UWB rate limit would drop). Re-based on `now` when the wall clock is > RESYNC_S off."""
+        t = now if self._grid is None else self._grid + SEND_DT
+        if abs(now - t) > RESYNC_S:
+            t = now
+        self._grid = t
+        return t
+
+    def advance(self, wall_now: float) -> list[dict]:
+        """Step SEND_DT, measure every tag at the grid time for `wall_now`, return the messages to send then."""
+        now = self.grid_time(wall_now)
         exact = self.crowd.step(SEND_DT)
         pts = [(x, y) for _, x, y in exact]
         for i, (tag, x, y) in enumerate(exact):

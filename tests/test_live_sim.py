@@ -144,3 +144,40 @@ def test_dry_run_cli_outputs_messages():
     assert all(m.source == "live-sim" for m in messages)
     assert any(m.kind == "simulated" and m.positions for m in messages)
     assert all(p.t is not None for m in messages if m.kind == "simulated" for p in m.positions)
+
+
+def _live_sim_module():
+    pytest.importorskip("jupedsim")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("live_sim", ROOT / "scripts" / "live_sim.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_jittered_wall_clock_keeps_5hz_per_tag():
+    """Live sends wake up with timer jitter; every tag must still get a reading on every 0.2 s tick."""
+    live_sim = _live_sim_module()
+    sim = live_sim.LiveSim(load_venue(), people=8, seed=9)
+    sim.uwb.dropout = 0.0
+    base = 1_000_000.0
+    jitter = [0.03, -0.03, 0.02, -0.025, 0.0, 0.029, -0.01, -0.03]  # deterministic, +-30 ms
+    truth, measured = [], set()
+    for k in range(300):  # 60 s
+        for m in sim.advance(base + (k + 1) * live_sim.SEND_DT + jitter[k % len(jitter)]):
+            pairs = {(p.tag, p.t) for p in IngestMessage.model_validate(m).positions}
+            (measured.update(pairs) if m["kind"] == "simulated" else truth.append(pairs))
+    measured |= {(r.tag, round(r.t_measured, 3)) for r in sim.in_flight}
+    expected = set().union(*truth)
+    assert len(expected) > 200
+    missing = expected - measured
+    assert not missing, sorted(missing)[:5]
+
+
+def test_grid_time_rebases_after_a_long_stall():
+    live_sim = _live_sim_module()
+    sim = live_sim.LiveSim(load_venue(), people=1, seed=10)
+    assert sim.grid_time(100.0) == 100.0
+    assert sim.grid_time(100.23) == pytest.approx(100.2)
+    assert sim.grid_time(105.0) == 105.0   # fell > 1 s behind: re-based on the wall clock
+    assert sim.grid_time(105.19) == pytest.approx(105.2)
