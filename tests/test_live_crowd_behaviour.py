@@ -223,3 +223,25 @@ def test_waypoint_jitter_stays_in_safe_area():
                 for off in [(0.3, 0.3), (-0.3, 0.3), (0.3, -0.3), (-0.3, -0.3)]:
                     jx, jy = crowd._jittered((x, y), off)
                     assert crowd.safe.contains(Point(jx, jy)) and math.dist((x, y), (jx, jy)) <= 0.43
+
+
+def test_door_booth_still_gets_stops_and_queues():
+    """EdgeMind sits by the door; the doorway rule must not remove its stops or its queue."""
+    stops, waited = 0, False
+    for seed in (31, 32, 33):
+        v = load_venue(); v = replace(v, booths=[replace(b, capacity=1) if b.id == "edgemind" else b for b in v.booths])
+        crowd = LiveCrowd(v, people=40, seed=seed)
+        def check(t, agents):
+            nonlocal waited
+            waited = waited or any(a.phase == "wait" and a.booth == "edgemind" for a in agents)
+        run(crowd, 240, every=check)
+        stops += sum(1 for _, b, _ in crowd.stops if b == "edgemind")
+    assert stops >= 1 and waited, (stops, waited)
+
+
+def test_no_queue_spot_means_move_on():
+    crowd = LiveCrowd(load_venue(), people=20, seed=34)
+    crowd._queue_spot = lambda booth, p: None
+    seen = set()
+    run(crowd, 120, every=lambda t, a: seen.update(x.phase for x in a))
+    assert "wait" not in seen and not crowd.skipped and crowd.people

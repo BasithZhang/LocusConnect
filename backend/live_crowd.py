@@ -32,6 +32,8 @@ WAYPOINT_REACHED = 0.4
 STUCK_S = 6.0            # no progress this long -> pick another point
 BOOTHS_PER_PERSON = (2, 5)
 ENTRY_DEPTHS = (CLEARANCE + 0.05, 0.8, 1.2, 1.6)  # arrival spots, metres inside the door wall
+ENTRY_MARGIN_Y = 0.1      # the doorway zone reaches this far past the deepest arrival spot ...
+ENTRY_MARGIN_X = 0.3      # ... and this far beside the door
 BROWSE_PROB = 0.25       # chance of a short wander between two booths
 PEOPLE_MIN, PEOPLE_MAX = 1, 60
 DEFAULT_MODEL = "cfsm"
@@ -354,7 +356,7 @@ class LiveCrowd:
 
     def _roll_stops(self, p: _Person, pos) -> bool:
         """Each booth passed within the browse zone rolls once for an unplanned stop; True when one starts."""
-        if self._in_entry(pos):
+        if self._in_entry(pos) or self._in_aisle(pos):
             return False  # nobody pauses in the doorway; the roll waits until they are further in
         for b in self._booths.values():
             if b.id in p.rolled or b.id == p.booth or b.area.distance_outside(*pos) > cr.BROWSE_ZONE_M:
@@ -381,8 +383,9 @@ class LiveCrowd:
         for _ in range(10):
             r, a = self.rng.uniform(0.0, cr.SHUFFLE_M), self.rng.uniform(0.0, 2 * math.pi)
             cand = (p.anchor[0] + r * math.cos(a), p.anchor[1] + r * math.sin(a))
-            if booth is not None and not _in_area(booth, *cand):
-                continue
+            if booth is not None and not (_in_area(booth, *cand) and booth.area.x0 + 0.1 <= cand[0] <= booth.area.x1 - 0.1
+                                          and booth.area.y0 + 0.1 <= cand[1] <= booth.area.y1 - 0.1):
+                continue  # inside the strip with a 0.1 m margin, so a neighbour's push does not take them out
             if self.safe.contains(Point(cand)) and self._is_free(cand, ignore=p.tag, margin=0.1):
                 p.shuffle_to = cand
                 self.sim.agent(p.aid).target = cand
@@ -404,7 +407,11 @@ class LiveCrowd:
         elif p.phase == "leave":
             self._route(p, self._door_point())
         elif p.phase == "wait" and booth is not None:
-            self._route(p, self._queue_spot(booth, p))
+            spot = self._queue_spot(booth, p)
+            if spot is None:
+                self._next_leg(p, browse=False)  # nowhere to queue: move on
+            else:
+                self._route(p, spot)
         elif booth is not None:
             self._route(p, self._standing_point(booth, ignore=p.tag))
         else:
@@ -435,8 +442,12 @@ class LiveCrowd:
         booth = self._booths[p.plan.pop(0)]
         p.booth = booth.id
         if self._occupancy(booth.id) >= booth_capacity(booth):  # full: queue nearby until room or patience ends
+            spot = self._queue_spot(booth, p)
+            if spot is None:  # nowhere to queue: skip this booth
+                self._next_leg(p, browse=False)
+                return
             p.phase, p.anchor, p.wait_until = "wait", None, self.time + p.patience
-            self._route(p, self._queue_spot(booth, p))
+            self._route(p, spot)
             return
         self._route(p, self._standing_point(booth, ignore=p.tag))
 
@@ -501,10 +512,16 @@ class LiveCrowd:
                     return cand
         return None
 
+    def _in_aisle(self, pt) -> bool:
+        """The entry aisle: the walkway just inside the door, not counting a booth's own strip."""
+        d0, d1 = self.venue.door
+        return (pt[1] < ENTRY_DEPTHS[-1] + 1.2 and d0 - 0.4 <= pt[0] <= d1 + 1.5
+                and not any(b.area.contains(*pt) for b in self._booths.values()))
+
     def _in_entry(self, pt) -> bool:
         """The doorway zone: arrivals appear here, so nobody stops or queues in it."""
         d0, d1 = self.venue.door
-        return pt[1] < ENTRY_DEPTHS[-1] + 1.2 and d0 - 0.4 <= pt[0] <= d1 + 1.5
+        return pt[1] < ENTRY_DEPTHS[-1] + ENTRY_MARGIN_Y and d0 - ENTRY_MARGIN_X <= pt[0] <= d1 + ENTRY_MARGIN_X
 
     def _jittered(self, pt, offset) -> tuple[float, float]:
         """pt shifted by offset, else by half of it, else pt itself: the first that is inside the safe area."""
@@ -514,15 +531,15 @@ class LiveCrowd:
                 return cand
         return (pt[0], pt[1])
 
-    def _queue_spot(self, booth: Booth, p: _Person) -> tuple[float, float]:
-        """A walkable point just outside the booth's strip (within 1 m of it); the person's own position if none."""
+    def _queue_spot(self, booth: Booth, p: _Person) -> tuple[float, float] | None:
+        """A free walkable point just outside the booth's strip (within 1 m of it, not in the doorway); None if none."""
         a = booth.area
         for _ in range(30):
             cand = (self.rng.uniform(a.x0 - 1.0, a.x1 + 1.0), self.rng.uniform(a.y0 - 1.0, a.y1 + 1.0))
             if (self.safe.contains(Point(cand)) and 0.0 < a.distance_outside(*cand) <= 1.0
-                    and not self._in_entry(cand)):
+                    and not self._in_entry(cand) and not self._in_aisle(cand) and self._is_free(cand, ignore=p.tag)):
                 return cand
-        return tuple(self.sim.agent(p.aid).position)
+        return None
 
     def _standing_point(self, booth: Booth, ignore: str | None) -> tuple[float, float]:
         taken = [q.goal for q in self.people.values() if q.tag != ignore and q.booth == booth.id and q.phase != "wait"]
