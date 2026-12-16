@@ -15,7 +15,7 @@
   };
 
   const HINTS = {
-    demo: 'Pick Simulation or Real-time, then walk into a booth.',
+    demo: 'Pick a mode, then walk into a booth.',
     venue: 'Choose a location and crowd behaviour, read the Plan tab, then open Live run and press Start to replay the crowd. Click a zone to see its numbers.',
     insights: 'Pick a venue run, then read booth footfall, visitor journeys and gate flow. Use the UWB noise switch to compare simulated readings with exact positions.',
     operations: 'This is the organizer\'s control room: each zone shows its risk now, with a 2 to 5 minute forecast. Click a zone for details.',

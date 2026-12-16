@@ -122,7 +122,10 @@ def run(base_url, output):
 
     # /api/validation is computed once per server process (about 45 s cold) and the
     # page loads it on start; wait for it so the first page load can reach networkidle.
-    urllib.request.urlopen(base_url + '/api/validation', timeout=300).read()
+    try:
+        urllib.request.urlopen(base_url.rstrip('/') + '/api/validation', timeout=300).read()
+    except Exception:  # no data/ folder: the page then shows its own message
+        pass
     try:
         with sync_playwright() as playwright:
             # A system chromium if present, else None: Playwright's own Chromium.

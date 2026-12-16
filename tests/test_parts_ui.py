@@ -110,3 +110,13 @@ def test_partial_data_says_what_is_missing(server, page, monkeypatch, tmp_path):
     panel.wait_for(timeout=10000)
     text = panel.inner_text()
     assert "No " in text and "data/" in text and "Data folder not found" not in text
+
+
+def test_experiments_validation_panel_says_data_is_missing(server, page, monkeypatch, tmp_path):
+    monkeypatch.setattr(data_status_module, "DATA_DIR", tmp_path / "none")
+    page.goto(server + "/#experiments")
+    note = page.locator("#page-experiments .data-needed")
+    note.wait_for(timeout=10000)
+    assert "data/jupedsim" in note.inner_text()
+    assert "Needs data/jupedsim" in page.locator("#validation-badge").inner_text()
+    assert page.locator("#validation-body").count() == 0

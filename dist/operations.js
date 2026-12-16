@@ -235,7 +235,7 @@
   const setPortalSrc = v => { portalPref = v; try { localStorage.setItem('ins.src', v); } catch (_) { /* session only */ } };
   async function startPortal() {
     if (location.hash.split('?')[0] !== '#portal' || !proot) return;
-    LocusParts.needData(document.getElementById('page-portal'), 'live_runs', 'live data');
+    LocusParts.needData(document.getElementById('page-portal'), 'insight_runs', 'insights');
     const q = new URLSearchParams(location.hash.split('?')[1] || ''), run = q.get('run'), booth = q.get('booth');
     if (!run || !booth) { proot.innerHTML = '<p class="ins-empty">Open the portal from Crowd Insights or Live Operations (a link per booth).</p>'; return; }
     proot.innerHTML = '<p class="ins-empty">Loading…</p>';

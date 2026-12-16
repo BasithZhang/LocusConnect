@@ -31,3 +31,21 @@ def test_data_status_route(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "DATA_DIR", tmp_path / "none")
     body = TestClient(create_app(evaluation_dir=tmp_path)).get("/api/data-status").json()
     assert body["present"] is False
+
+
+def test_validation_without_data_is_a_valid_empty_result(monkeypatch, tmp_path):
+    from backend import results, simulator
+    monkeypatch.setattr(simulator, "REPLAY_DIR", tmp_path / "none")
+    monkeypatch.setattr(module, "DATA_DIR", tmp_path / "none")
+    results.validation.cache_clear()
+    results.cell_size_comparison.cache_clear()
+    try:
+        response = TestClient(create_app(evaluation_dir=tmp_path / "evaluation")).get("/api/validation")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["runs"] == []
+        assert body["summary"]["UWB model"]["runs"] == 0 and body["summary"]["UWB model"]["accuracy"] is None
+        assert all(r["accuracy"] is None for r in body["cell_sizes"])
+    finally:  # do not leave the empty result cached for the other tests
+        results.validation.cache_clear()
+        results.cell_size_comparison.cache_clear()

@@ -71,6 +71,17 @@
   const sec = v => v === null || v === undefined ? '—' : v.toFixed(1) + ' s';
   (async () => {
     try {
+      const st = await LocusParts.dataStatus();
+      if (st && st.jupedsim_replays === 0) {
+        document.getElementById('validation-badge').textContent = 'Needs data/jupedsim';
+        val.querySelectorAll('.scenario-results-scroll, .scenario-results-note, .validation-findings, .cell-size-title').forEach(e => e.remove());
+        const none = document.createElement('p');
+        none.className = 'data-needed';
+        none.setAttribute('role', 'status');
+        none.textContent = 'This panel needs data/jupedsim, which was not found. Put the group\'s data/ folder in the repo root (see README, Data), then reload this page.';
+        document.getElementById('validation-cards').replaceWith(none);
+        return;
+      }
       const v = await (await fetch('/api/validation')).json();
       document.getElementById('validation-cards').innerHTML = Object.entries(v.summary).map(([k, s]) =>
         '<div class="validation-card"><h3>' + esc(k) + '</h3>' +

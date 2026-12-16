@@ -264,7 +264,7 @@
     const s = state;
     if (!s) return;
     const ready = !!s.run && !!map;
-    noise.setEnabled(ready, 'Load a venue run first.');
+    noise.setEnabled(ready && !s.locked, ready ? 'Locked while a controlled run is in progress.' : 'Load a venue run first.');
     for (const id of ['venue-location', 'venue-behaviour', 'venue-run', 'venue-start', 'venue-pause', 'venue-reset', 'venue-speed', 'venue-time']) $(id).disabled = !ready || s.locked;
     $('venue-start').disabled = !ready || s.locked || s.running;
     $('venue-pause').disabled = !ready || s.locked || !s.running;

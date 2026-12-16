@@ -180,18 +180,19 @@ def validation():
     for src in ("True positions", "UWB model"):
         r = [x for x in rows if x["input"] == src]
         tp, fn, fp, tn = (sum(x[k] for x in r) for k in ("TP", "FN", "FP", "TN"))
+        n = tp + fn + fp + tn
         crossings = sum(x["crossings"] for x in r)
         within = sum(x["detected_within_2s"] for x in r)
         summary[src] = {"runs": len(r), "people_sizes": sorted({x["people"] for x in r}), "frames": tp + fn + fp + tn, "congested_frames": tp + fn,
-                        "normal_frames": tn + fp, "accuracy": (tp + tn) / (tp + fn + fp + tn),
+                        "normal_frames": tn + fp, "accuracy": (tp + tn) / n if n else None,
                         "recall": tp / (tp + fn) if tp + fn else None, "false_alert_rate": fp / (fp + tn) if fp + tn else None,
                         "crossings": crossings, "detected_within_2s": within,
                         "alert_success_rate": within / crossings if crossings else None,
                         "false_alerts": sum(x["false_alerts"] for x in r),
-                        "peak_true_cell": max(x["peak_true_cell"] for x in r),
-                        "peak_fog_cell": max(x["peak_fog_cell"] for x in r),
-                        "processing_max_ms": max(x["processing_max_ms"] for x in r),
-                        "classification_target_met": (tp + tn) / (tp + fn + fp + tn) >= 0.90,
+                        "peak_true_cell": max((x["peak_true_cell"] for x in r), default=0),
+                        "peak_fog_cell": max((x["peak_fog_cell"] for x in r), default=0),
+                        "processing_max_ms": max((x["processing_max_ms"] for x in r), default=0),
+                        "classification_target_met": n > 0 and (tp + tn) / n >= 0.90,
                         "alert_target_met": crossings > 0 and within / crossings >= 0.90}
     return {"window_s": CROSSING_WINDOW_S, "threshold": THRESHOLD, "cell_m": 1, "summary": summary, "runs": rows,
             "cell_sizes": cell_size_comparison()}
@@ -232,7 +233,7 @@ def cell_size_comparison():
             n = tp + fn + fp + tn
             out.append({"cell_m": m, "threshold": people_needed(thr, m * m), "density": thr,
                         "input": "True positions" if src == "truth" else "UWB model", "runs": len(runs), "frames": n,
-                        "congested_frames": tp + fn, "accuracy": (tp + tn) / n,
+                        "congested_frames": tp + fn, "accuracy": (tp + tn) / n if n else None,
                         "recall": tp / (tp + fn) if tp + fn else None,
                         "false_alert_rate": fp / (fp + tn) if fp + tn else None,
                         "crossings": crossings, "detected_within_2s": found, "false_alerts": false})
