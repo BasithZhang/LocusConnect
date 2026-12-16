@@ -1,0 +1,767 @@
+// Attendee Demo (#demo): the presenter's top bar and the organizer monitor (spec 7.2, 7.6, 7.8).
+// One /ws/demo socket per page; window.LocusDemo shares it (and the venue) with the phone panel (Task 10).
+// The fog node decides everything (presence, visits, heat); this page only draws snapshots and sends controls.
+(() => {
+  'use strict';
+  const page = document.getElementById('page-demo');
+  const root = document.getElementById('demo-root');
+  if (!page || !root) return;
+
+  const $ = id => document.getElementById(id);
+  const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const S = 100;                          // SVG user units per metre
+  const u = m => Math.round(m * S * 10) / 10;
+  const fin = v => typeof v === 'number' && Number.isFinite(v);
+  const clock = t => fin(t) ? new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—';
+  const MAX_EVENTS = 60;
+  const PLACE_EVERY_MS = 100;             // ~10 Hz while dragging
+
+  const listeners = new Set();
+  const state = {
+    venue: null,
+    snapshot: null,
+    connected: false,
+    heatMode: 'followed',                 // 'followed' | 'crowd' | 'off' (client-side only)
+    showTruth: false,
+    tab: 'booths',                        // lower-row tab when the layout uses tabs
+    events: [],                           // accumulated arrive events (client-side), newest first
+    followed: { tag: null, grid: null, path: null, cell: 0.25 },
+  };
+
+  // ------------------------------------------------------------ control API
+  async function control(action, body) {
+    const r = await fetch('/api/demo/control', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign({ action }, body || {})),
+    });
+    let data = null;
+    try { data = await r.json(); } catch (_) { /* empty body */ }
+    if (!r.ok) {
+      const d = data && data.detail;
+      const msg = typeof d === 'string' ? d : Array.isArray(d) && d[0] && d[0].msg ? d[0].msg : 'Request failed (' + r.status + ')';
+      throw new Error(msg);
+    }
+    return data;
+  }
+
+  let feedbackTimer = null;
+  function say(text, isError) {
+    const el = $('demo-feedback');
+    if (!el) return;
+    el.textContent = text || '';
+    el.classList.toggle('is-error', !!isError);
+    clearTimeout(feedbackTimer);
+    if (text) feedbackTimer = setTimeout(() => { el.textContent = ''; }, 6000);
+  }
+  async function act(action, body, okText) {
+    try {
+      const res = await control(action, body);
+      if (okText) say(okText, false);
+      return res;
+    } catch (e) {
+      say(e.message, true);
+      return null;
+    }
+  }
+
+  // ------------------------------------------------------------ socket
+  let socket = null, started = false, retryMs = 1000, retryTimer = null;
+  function connect() {
+    clearTimeout(retryTimer);
+    let ws;
+    try {
+      ws = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/ws/demo');
+    } catch (_) { scheduleReconnect(); return; }
+    socket = ws;
+    ws.onopen = () => { retryMs = 1000; state.connected = true; renderConnection(); };
+    ws.onmessage = ev => {
+      let snap;
+      try { snap = JSON.parse(ev.data); } catch (_) { return; }
+      if (!snap || !Array.isArray(snap.tags)) return;
+      onFrame(snap);
+    };
+    ws.onclose = () => {
+      if (socket !== ws) return;
+      state.connected = false;
+      renderConnection();
+      scheduleReconnect();
+    };
+    ws.onerror = () => { try { ws.close(); } catch (_) { /* already closed */ } };
+  }
+  function scheduleReconnect() {
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(connect, retryMs);
+    retryMs = Math.min(10000, Math.round(retryMs * 1.7));
+  }
+
+  let venueTries = 0;
+  async function loadVenue() {
+    try {
+      const r = await fetch('/api/demo/venue');
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      state.venue = await r.json();
+      api.venue = state.venue;
+      resolveVenue(state.venue);
+      buildStatic();
+      if (state.snapshot) render();
+    } catch (_) {
+      venueTries++;
+      setTimeout(loadVenue, Math.min(10000, 1500 * venueTries));
+    }
+  }
+
+  function start() {
+    if (started) return;
+    started = true;
+    buildShell();
+    loadVenue();
+    connect();
+  }
+
+  // ------------------------------------------------------------ frames
+  let lastMode = null, followPendingUntil = 0;
+  function onFrame(snap) {
+    if (lastMode !== null && snap.mode !== lastMode) {   // the other mode keeps separate data: start the view afresh
+      state.events = [];
+      clearFollowedCache();
+      endDrag(false);
+    }
+    lastMode = snap.mode;
+    state.snapshot = snap;
+
+    for (const e of snap.events || []) {
+      if (e && e.kind === 'arrive') state.events.unshift(e);
+    }
+    if (state.events.length > MAX_EVENTS) state.events.length = MAX_EVENTS;
+
+    const hf = snap.heat && snap.heat.followed;
+    if (!hf) clearFollowedCache();
+    else {
+      if (hf.tag !== state.followed.tag) { clearFollowedCache(); state.followed.tag = hf.tag; }
+      if (fin(hf.cell)) state.followed.cell = hf.cell;
+      if (hf.grid) state.followed.grid = hf.grid;
+      if (hf.path) state.followed.path = hf.path;
+    }
+
+    autoFollow(snap);
+    for (const fn of listeners) {
+      try { fn(snap); } catch (err) { console.error(err); }   // a faulty listener must not stop the monitor
+    }
+    if (!page.hidden) render();
+  }
+  function clearFollowedCache() {
+    state.followed.tag = null; state.followed.grid = null; state.followed.path = null;
+  }
+
+  // In Simulation, follow the first simulated person when nobody (or a person who left) is followed.
+  function autoFollow(snap) {
+    if (snap.mode !== 'simulation' || Date.now() < followPendingUntil || drag) return;
+    const tags = snap.tags.filter(t => t.kind === 'simulated').map(t => t.tag).sort();
+    if (!tags.length) return;
+    if (snap.follow && snap.tags.some(t => t.tag === snap.follow)) return;
+    followPendingUntil = Date.now() + 2000;
+    control('follow', { tag: tags[0] }).catch(e => say(e.message, true));
+  }
+
+  // ------------------------------------------------------------ shell
+  let built = false;
+  function buildShell() {
+    if (built) return;
+    built = true;
+    root.innerHTML =
+      '<div class="demo-bar" role="group" aria-label="Demo controls">' +
+        '<div class="demo-seg" role="group" aria-label="Mode">' +
+          '<button type="button" id="demo-mode-sim" data-mode="simulation" aria-pressed="false">Simulation</button>' +
+          '<button type="button" id="demo-mode-rt" data-mode="realtime" aria-pressed="false">Real-time</button>' +
+        '</div>' +
+        '<div class="demo-sources" id="demo-sources" hidden><span class="demo-label">Sources</span>' +
+          '<label><input type="checkbox" id="demo-src-actual"> Actual</label>' +
+          '<label><input type="checkbox" id="demo-src-sim"> Simulated</label></div>' +
+        '<span class="demo-chip" id="demo-src-status" title="">Sources: —</span>' +
+        '<span class="demo-sim"><span class="demo-chip" id="demo-sim-chip">Simulator —</span>' +
+          '<button type="button" class="button demo-small" id="demo-sim-restart">Restart</button></span>' +
+        '<label class="demo-people" for="demo-people"><span class="demo-label">People</span>' +
+          '<input type="number" id="demo-people" min="1" max="60" step="1" value="25" inputmode="numeric"></label>' +
+        '<span class="demo-bar-end">' +
+          '<button type="button" class="button demo-small" id="demo-clear">Clear trails</button>' +
+          '<label class="demo-auto" title="Reset the mode you switch to, on every mode switch"><input type="checkbox" id="demo-auto-reset"> Auto-reset</label>' +
+          '<button type="button" class="button demo-small demo-danger" id="demo-reset">Reset</button>' +
+          '<span class="demo-conn" id="demo-conn" role="status">Connecting…</span>' +
+        '</span>' +
+      '</div>' +
+      '<p class="demo-feedback" id="demo-feedback" role="status" aria-live="polite"></p>' +
+      '<div class="demo-body">' +
+        '<div class="demo-phone-col"><div id="demo-phone" class="demo-phone" aria-label="Phone view">' +
+          '<div class="demo-phone-placeholder"><span class="demo-phone-notch" aria-hidden="true"></span>Phone view</div></div></div>' +
+        '<div class="demo-monitor">' +
+          '<article class="panel demo-map-panel">' +
+            '<div class="demo-map-head"><div><h2>Organizer monitor</h2><p id="demo-map-sub">Classroom · 9 m × 7 m</p></div>' +
+              '<div class="demo-map-tools">' +
+                '<div class="demo-seg demo-seg-sm" role="group" aria-label="Heatmap" id="demo-heat">' +
+                  '<span class="demo-label">Heatmap</span>' +
+                  '<button type="button" data-heat="followed" aria-pressed="true">Followed person</button>' +
+                  '<button type="button" data-heat="crowd" aria-pressed="false">Crowd</button>' +
+                  '<button type="button" data-heat="off" aria-pressed="false">Off</button></div>' +
+                '<label class="demo-follow" for="demo-follow"><span class="demo-label">Follow</span><select id="demo-follow"><option value="">Nobody</option></select></label>' +
+                '<label class="demo-truth"><input type="checkbox" id="demo-truth"> Truth</label>' +
+              '</div></div>' +
+            '<div class="demo-map-body">' +
+              '<div class="demo-map-wrap"><svg id="demo-map" class="demo-map" viewBox="-30 -42 960 784" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Classroom map with booths, tags and heatmap">' +
+                '<defs><filter id="demo-blur-crowd" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="9"/></filter>' +
+                '<filter id="demo-blur-follow" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="4"/></filter></defs>' +
+                '<g id="demo-l-base"></g><g id="demo-l-booths"></g><g id="demo-l-heat"></g><g id="demo-l-furniture"></g>' +
+                '<g id="demo-l-counts"></g><g id="demo-l-path"></g><g id="demo-l-truth"></g><g id="demo-l-tags"></g>' +
+              '</svg><span class="demo-offline" id="demo-offline" hidden>Disconnected · reconnecting…</span></div>' +
+              '<aside class="demo-map-side" aria-label="Map legend and followed person">' +
+                '<div class="demo-side-block"><span class="mini-label">FOLLOWED</span><div id="demo-followed">Nobody yet</div></div>' +
+                '<div class="demo-side-block"><span class="mini-label">LEGEND</span><ul class="demo-legend">' +
+                  '<li><i class="lg-actual"></i>Actual tag</li><li><i class="lg-sim"></i>Simulated person</li>' +
+                  '<li><i class="lg-follow"></i>Followed · drag to move</li><li><i class="lg-truth"></i>True position</li>' +
+                  '<li><i class="lg-area"></i>Booth presence area</li><li><i class="lg-anchor"></i>UWB anchor</li></ul>' +
+                  '<div class="demo-heat-key" id="demo-heat-key"></div></div>' +
+                '<div class="demo-side-block" id="demo-nofix-block" hidden><span class="mini-label">NO FIX</span><div id="demo-nofix"></div></div>' +
+              '</aside>' +
+            '</div>' +
+          '</article>' +
+          '<div class="demo-lower" id="demo-lower" data-tab="booths">' +
+            '<div class="demo-tabs" role="tablist" aria-label="Booths and live feed">' +
+              '<button type="button" role="tab" id="demo-tab-booths" data-tab="booths" aria-selected="true" aria-controls="demo-booths">Booths</button>' +
+              '<button type="button" role="tab" id="demo-tab-feed" data-tab="feed" aria-selected="false" aria-controls="demo-feed-panel">Live feed <span class="demo-count" id="demo-feed-count"></span></button>' +
+            '</div>' +
+            '<section class="panel demo-booths" id="demo-booths" aria-labelledby="demo-booths-title">' +
+              '<div class="demo-panel-head"><h2 id="demo-booths-title">Booths</h2><span class="mini-label" id="demo-booths-sub">PEOPLE NOW · VISITS · ★</span></div>' +
+              '<div class="demo-scroll"><table class="demo-table"><thead><tr><th>Booth</th><th>Now</th><th>Visits</th><th>★ Avg</th></tr></thead><tbody id="demo-booth-rows"></tbody></table></div>' +
+            '</section>' +
+            '<section class="panel demo-feed-panel" id="demo-feed-panel" aria-labelledby="demo-feed-title">' +
+              '<div class="demo-panel-head"><h2 id="demo-feed-title">Live feed</h2><span class="mini-label">VISITS · REVIEWS · PHOTOS</span></div>' +
+              '<div class="demo-scroll"><ul class="demo-feed" id="demo-feed"><li class="demo-empty">Nothing yet. Visits, reviews and photos appear here as they happen.</li></ul></div>' +
+            '</section>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    wire();
+  }
+
+  function wire() {
+    root.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => {
+      const s = state.snapshot;
+      if (s && s.mode === b.dataset.mode) return;
+      act('mode', { mode: b.dataset.mode });
+    }));
+    const srcChange = () => {
+      const actual = $('demo-src-actual').checked, simulated = $('demo-src-sim').checked;
+      if (!actual && !simulated) {
+        say('At least one source must stay on.', true);
+        syncSources(true);
+        return;
+      }
+      sourcesPendingUntil = Date.now() + 1500;
+      act('sources', { actual, simulated });
+    };
+    $('demo-src-actual').addEventListener('change', srcChange);
+    $('demo-src-sim').addEventListener('change', srcChange);
+    $('demo-sim-restart').addEventListener('click', () => act('sim_restart', {}, 'Restarting the simulator…'));
+    $('demo-people').addEventListener('change', () => {
+      const el = $('demo-people');
+      const n = Math.round(Number(el.value));
+      if (!Number.isFinite(n) || n < 1 || n > 60) { say('People must be between 1 and 60.', true); return; }
+      el.value = n;
+      act('people', { n }, 'Crowd size set to ' + n + '.');
+    });
+    $('demo-clear').addEventListener('click', async () => {
+      if (await act('clear_trails', {}, 'Trails cleared.')) { clearFollowedCache(); render(); }
+    });
+    $('demo-auto-reset').addEventListener('change', e => {
+      autoPendingUntil = Date.now() + 1500;
+      act('auto_reset', { on: e.target.checked });
+    });
+    $('demo-reset').addEventListener('click', async () => {
+      const mode = state.snapshot && state.snapshot.mode === 'realtime' ? 'Real-time' : 'Simulation';
+      if (!window.confirm('Reset ' + mode + '? This deletes its visits, reviews, photos and trails and restarts the crowd. The other mode is not touched.')) return;
+      if (await act('reset', {}, mode + ' reset.')) {
+        state.events = []; clearFollowedCache(); followPendingUntil = 0; render();
+      }
+    });
+    $('demo-heat').addEventListener('click', e => {
+      const b = e.target.closest('[data-heat]');
+      if (!b) return;
+      state.heatMode = b.dataset.heat;
+      render();
+    });
+    $('demo-truth').addEventListener('change', e => { state.showTruth = e.target.checked; render(); });
+    $('demo-follow').addEventListener('change', e => {
+      followPendingUntil = Date.now() + 2000;
+      act('follow', { tag: e.target.value || null });
+    });
+    root.querySelectorAll('.demo-tabs [data-tab]').forEach(b => b.addEventListener('click', () => {
+      state.tab = b.dataset.tab;
+      $('demo-lower').dataset.tab = state.tab;
+      root.querySelectorAll('.demo-tabs [data-tab]').forEach(x => x.setAttribute('aria-selected', String(x === b)));
+    }));
+    $('demo-feed').addEventListener('click', e => {
+      const b = e.target.closest('[data-hide]');
+      if (!b) return;
+      b.disabled = true;
+      act('hide', { id: b.dataset.hide }, 'Hidden from the feed and the booth card.');
+    });
+    wireDrag();
+    fitHeight();
+    window.addEventListener('resize', fitHeight);
+    if (window.ResizeObserver) new ResizeObserver(fitHeight).observe(root.querySelector('.demo-bar'));
+  }
+
+  // side-by-side layouts: phone and monitor take the height left below the bar (the bar may wrap to two rows)
+  function fitHeight() {
+    const body = root.querySelector('.demo-body');
+    if (!body || page.hidden) return;
+    const top = body.getBoundingClientRect().top + window.scrollY;
+    const h = Math.max(420, Math.min(900, window.innerHeight - top - 22));
+    body.style.setProperty('--demo-h', h + 'px');
+  }
+
+  // ------------------------------------------------------------ static map
+  function buildStatic() {
+    const v = state.venue;
+    if (!v || !built) return;
+    const W = v.room.width, D = v.room.depth;
+    $('demo-map').setAttribute('viewBox', [-30, -42, u(W) + 60, u(D) + 84].join(' '));
+    $('demo-map-sub').textContent = (v.name || 'Classroom') + ' · ' + W + ' m × ' + D + ' m';
+    const tables = new Set(v.booths.map(b => b.table.join(',')));
+    let base = '<rect x="0" y="0" width="' + u(W) + '" height="' + u(D) + '" class="dm-floor"/>';
+    for (let x = 1; x < W; x++) base += '<line x1="' + u(x) + '" y1="0" x2="' + u(x) + '" y2="' + u(D) + '" class="dm-grid"/>';
+    for (let y = 1; y < D; y++) base += '<line x1="0" y1="' + u(y) + '" x2="' + u(W) + '" y2="' + u(y) + '" class="dm-grid"/>';
+    for (const b of v.booths) {
+      const [x0, y0, x1, y1] = b.area;
+      base += '<rect x="' + u(x0) + '" y="' + u(y0) + '" width="' + u(x1 - x0) + '" height="' + u(y1 - y0) + '" rx="6" class="dm-area"/>';
+    }
+    base += '<rect x="0" y="0" width="' + u(W) + '" height="' + u(D) + '" class="dm-wall"/>';
+    if (Array.isArray(v.door) && v.door.length === 2) {
+      const [d0, d1] = v.door;
+      base += '<line x1="' + u(d0) + '" y1="0" x2="' + u(d1) + '" y2="0" class="dm-door"/>' +
+        '<text x="' + u((d0 + d1) / 2) + '" y="-14" text-anchor="middle" class="dm-axis">Door</text>';
+    }
+    base += '<text x="' + u(W) + '" y="-14" text-anchor="end" class="dm-axis">' + esc(W) + ' m × ' + esc(D) + ' m · 1 m grid</text>';
+    $('demo-l-base').innerHTML = base;
+
+    let fur = '';
+    for (const o of v.obstacles) {
+      if (tables.has(o.join(','))) continue;
+      const [x0, y0, x1, y1] = o;
+      fur += '<rect x="' + u(x0) + '" y="' + u(y0) + '" width="' + u(x1 - x0) + '" height="' + u(y1 - y0) + '" rx="4" class="dm-desk"/>' +
+        '<text x="' + u((x0 + x1) / 2) + '" y="' + (u((y0 + y1) / 2) + 6) + '" text-anchor="middle" class="dm-desk-label">Desk</text>';
+    }
+    for (const b of v.booths) {
+      const [x0, y0, x1, y1] = b.table;
+      const cx = u((x0 + x1) / 2), cy = u((y0 + y1) / 2), tall = (y1 - y0) > (x1 - x0);
+      const room = u(Math.max(x1 - x0, y1 - y0)) - 12;
+      fur += '<g data-booth="' + esc(b.id) + '"><title>' + esc(b.name) + ' · ' + esc(b.category_label) + '</title>' +
+        '<rect x="' + u(x0) + '" y="' + u(y0) + '" width="' + u(x1 - x0) + '" height="' + u(y1 - y0) + '" rx="5" class="dm-table"/>' +
+        '<g transform="translate(' + cx + ' ' + cy + ')' + (tall ? ' rotate(-90)' : '') + '">' +
+        fitText(b.name, -4, 'dm-booth', 23, room) + fitText(b.category_label, 19, 'dm-cat', 16, room) + '</g></g>';
+    }
+    for (const a of v.anchors || []) {
+      const ax = u(a[0]), ay = u(a[1]);
+      fur += '<path d="M' + ax + ' ' + (ay - 11) + 'L' + (ax + 10) + ' ' + (ay + 7) + 'L' + (ax - 10) + ' ' + (ay + 7) + 'Z" class="dm-anchor"><title>UWB anchor</title></path>';
+    }
+    $('demo-l-furniture').innerHTML = fur;
+    labelsFitted = false;
+  }
+
+  // a label that is squeezed (never overflows its table) when the estimated width is too long
+  function fitText(text, y, cls, size, room) {
+    return '<text y="' + y + '" text-anchor="middle" class="' + cls + '" data-room="' + Math.round(room) + '">' + esc(text) + '</text>';
+  }
+  // squeeze a label only when its measured width is wider than its table (needs the page to be visible)
+  let labelsFitted = false;
+  function fitLabels() {
+    if (labelsFitted || page.hidden) return;
+    const texts = $('demo-l-furniture').querySelectorAll('text[data-room]');   // font-size is in SVG user units
+    if (!texts.length) return;
+    for (const t of texts) {
+      const w = t.getComputedTextLength();
+      if (!w) return;                       // not laid out yet: try again on the next frame
+      const room = Number(t.getAttribute('data-room'));
+      if (w > room) {                       // shrink the font (squeezing glyphs looks broken in rotated text)
+        const size = parseFloat(getComputedStyle(t).fontSize) || 20;
+        t.style.fontSize = (size * room / w).toFixed(1) + 'px';
+      }
+    }
+    labelsFitted = true;
+  }
+
+  // ------------------------------------------------------------ render
+  const boothName = id => {
+    const b = state.venue && state.venue.booths.find(x => x.id === id);
+    return b ? b.name : String(id ?? '');
+  };
+  let sourcesPendingUntil = 0, autoPendingUntil = 0;
+
+  function syncSources(force) {
+    const s = state.snapshot;
+    if (!s) return;
+    if (!force && Date.now() < sourcesPendingUntil) return;
+    $('demo-src-actual').checked = !!s.sources.actual;
+    $('demo-src-sim').checked = !!s.sources.simulated;
+  }
+
+  function renderConnection() {
+    if (!built) return;
+    const c = $('demo-conn');
+    c.textContent = state.connected ? 'Live' : (started ? 'Disconnected' : 'Connecting…');
+    c.classList.toggle('is-live', state.connected);
+    c.classList.toggle('is-down', !state.connected);
+    $('demo-offline').hidden = state.connected;
+  }
+
+  function render() {
+    const s = state.snapshot;
+    if (!built || !s) return;
+    renderConnection();
+    renderBar(s);
+    renderMap(s);
+    fitLabels();
+    renderBooths(s);
+    renderFeed(s);
+  }
+
+  function renderBar(s) {
+    const rt = s.mode === 'realtime';
+    $('demo-mode-sim').setAttribute('aria-pressed', String(!rt));
+    $('demo-mode-rt').setAttribute('aria-pressed', String(rt));
+    $('demo-sources').hidden = !rt;
+    syncSources(false);
+    if (Date.now() >= autoPendingUntil) $('demo-auto-reset').checked = !!s.auto_reset;
+
+    const st = Array.isArray(s.sources_status) ? s.sources_status : [];
+    const live = st.filter(x => x.used && fin(x.last_age) && x.last_age <= 1.0);
+    const unused = st.filter(x => !x.used);
+    const chip = $('demo-src-status');
+    chip.textContent = (live.length ? live.length + (live.length === 1 ? ' source live' : ' sources live') : 'No source live') +
+      (unused.length ? ' · ' + unused.length + ' not used in ' + (rt ? 'Real-time' : 'Simulation') : '');
+    chip.className = 'demo-chip ' + (live.length ? 'is-ok' : 'is-idle');
+    chip.title = st.length ? st.map(x => x.source + ' (' + x.kind + ') · ' + (fin(x.last_age) ? x.last_age.toFixed(1) + ' s ago' : '—') + (x.used ? '' : ' · not used')).join('\n') : 'Nothing is sending positions.';
+
+    const sim = s.sim || {};
+    const simChip = $('demo-sim-chip');
+    const reason = sim.reason ? ': ' + sim.reason : '';
+    if (sim.status === 'running') {
+      simChip.textContent = 'Simulator running' + (fin(sim.people) ? ' · ' + sim.people + ' people' : '');
+      simChip.className = 'demo-chip is-ok';
+    } else if (sim.status === 'missing') {
+      simChip.textContent = 'Simulator missing' + reason;
+      simChip.className = 'demo-chip is-warn';
+    } else {
+      simChip.textContent = 'Simulator stopped' + reason;
+      simChip.className = 'demo-chip is-idle';
+    }
+    simChip.title = simChip.textContent;
+    const people = $('demo-people');
+    if (document.activeElement !== people && fin(sim.people) && sim.people >= 1) people.value = sim.people;
+    people.disabled = rt && !s.sources.simulated;
+  }
+
+  function tagPos(t) {
+    if (drag && drag.tag === t.tag && drag.moved) return [drag.x, drag.y];
+    if (dropped && dropped.tag === t.tag && Date.now() < dropped.until) return [dropped.x, dropped.y];
+    return fin(t.x) && fin(t.y) ? [t.x, t.y] : null;
+  }
+
+  function renderMap(s) {
+    const v = state.venue;
+    const tags = s.tags;
+    const followTag = s.follow;
+    const single = tags.length <= 1;
+
+    // heatmap toggle: a single tag only offers the followed-person map
+    const crowdBtn = root.querySelector('[data-heat="crowd"]');
+    crowdBtn.hidden = single;
+    if (single && state.heatMode === 'crowd') state.heatMode = 'followed';
+    root.querySelectorAll('[data-heat]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.heat === state.heatMode)));
+    $('demo-truth').checked = state.showTruth;
+
+    renderFollowSelect(tags, followTag);
+    if (!v) return;
+
+    // booth highlights and people counts
+    const bs = new Map((s.booths || []).map(b => [b.id, b]));
+    let hl = '', counts = '';
+    for (const b of v.booths) {
+      const n = (bs.get(b.id) || {}).people || 0;
+      if (!n) continue;
+      const [x0, y0, x1, y1] = b.area;
+      hl += '<rect x="' + u(x0) + '" y="' + u(y0) + '" width="' + u(x1 - x0) + '" height="' + u(y1 - y0) + '" rx="6" class="dm-area-on"/>';
+      counts += '<g transform="translate(' + (u(x0) + 19) + ' ' + (u(y0) + 19) + ')"><circle r="15" class="dm-count"/><text y="5" text-anchor="middle" class="dm-count-text">' + n + '</text><title>' + esc(b.name) + ': ' + n + ' at the booth now</title></g>';
+    }
+    $('demo-l-booths').innerHTML = hl;
+    $('demo-l-counts').innerHTML = counts;
+
+    // heatmap
+    renderHeat(s);
+
+    // followed trail on top
+    const path = state.followed.path;
+    let pathSvg = '';
+    if (followTag && path && path.length > 1 && state.heatMode !== 'off') {
+      const raw = path.filter(p => fin(p[0]) && fin(p[1]));
+      const pts = raw.map((p, i) => {          // 5-point moving average: the line shows the walk, not the UWB noise
+        const w = raw.slice(Math.max(0, i - 2), i + 3);
+        return u(w.reduce((a, q) => a + q[0], 0) / w.length) + ',' + u(w.reduce((a, q) => a + q[1], 0) / w.length);
+      }).join(' ');
+      pathSvg = '<polyline points="' + pts + '" class="dm-path"/>';
+    }
+    $('demo-l-path').innerHTML = pathSvg;
+
+    // truth overlay
+    let tr = '';
+    if (state.showTruth) {
+      for (const t of s.truth || []) {
+        if (!fin(t.x) || !fin(t.y)) continue;
+        const x = u(t.x), y = u(t.y);
+        tr += '<path d="M' + (x - 7) + ' ' + (y - 7) + 'L' + (x + 7) + ' ' + (y + 7) + 'M' + (x + 7) + ' ' + (y - 7) + 'L' + (x - 7) + ' ' + (y + 7) + '" class="dm-truth"/>';
+      }
+    }
+    $('demo-l-truth').innerHTML = tr;
+
+    // tags (followed one last, so it is on top)
+    const ordered = tags.slice().sort((a, b) => (a.tag === followTag) - (b.tag === followTag));
+    let tg = '';
+    const noFix = [];
+    for (const t of ordered) {
+      const p = tagPos(t);
+      if (!p) { noFix.push(t); continue; }
+      const x = u(p[0]), y = u(p[1]);
+      const isF = t.tag === followTag;
+      const cls = 'dm-tag ' + (t.kind === 'simulated' ? 'is-sim' : 'is-actual') + (isF ? ' is-followed' : '');
+      const label = esc(t.tag) + ' · ' + (t.kind === 'simulated' ? 'simulated' : 'actual') + (t.booth ? ' · at ' + esc(boothName(t.booth)) : '') + (isF ? ' · followed (drag to move)' : ' · click to follow');
+      tg += '<g class="' + cls + '" data-tag="' + esc(t.tag) + '" transform="translate(' + x + ' ' + y + ')"><title>' + label + '</title>' +
+        '<circle r="' + (isF ? 32 : 24) + '" class="dm-hit"/>' +
+        (isF ? '<circle r="25" class="dm-ring"/>' : '') +
+        '<circle r="12" class="dm-dot"/>' +
+        (isF ? '<text y="-34" text-anchor="middle" class="dm-tag-label">' + esc(t.tag) + '</text>' : '') + '</g>';
+    }
+    $('demo-l-tags').innerHTML = tg;
+
+    // side panel
+    const ft = tags.find(t => t.tag === followTag);
+    const fEl = $('demo-followed');
+    if (!followTag) fEl.innerHTML = '<span class="demo-muted">Nobody. Click a tag on the map.</span>';
+    else if (!ft) fEl.innerHTML = '<strong>' + esc(followTag) + '</strong><span class="demo-muted">Not seen right now</span>';
+    else {
+      fEl.innerHTML = '<strong>' + esc(ft.tag) + '</strong><span class="demo-muted">' + (ft.kind === 'simulated' ? 'Simulated person' : 'Actual tag') + '</span>' +
+        '<span>' + (tagPos(ft) ? (ft.booth ? 'At ' + esc(boothName(ft.booth)) : 'Walking') : 'No fix') + '</span>';
+    }
+    $('demo-nofix-block').hidden = !noFix.length;
+    $('demo-nofix').innerHTML = noFix.map(t => '<span class="demo-nofix-item">' + esc(t.tag) + ' <small>no fix · ' + (fin(t.age) ? t.age.toFixed(1) + ' s' : '—') + '</small></span>').join('');
+
+    const key = $('demo-heat-key');
+    if (state.heatMode === 'followed') key.innerHTML = '<span class="demo-ramp is-follow"></span><span class="demo-ramp-label"><span>brief</span><span>long stay</span></span>';
+    else if (state.heatMode === 'crowd') key.innerHTML = '<span class="demo-ramp is-crowd"></span><span class="demo-ramp-label"><span>few</span><span>crowded</span></span>';
+    else key.innerHTML = '';
+  }
+
+  let heatKey = '';
+  function renderHeat(s) {
+    const layer = $('demo-l-heat');
+    let grid = null, cell = 0.25, kind = state.heatMode;
+    if (kind === 'followed') { grid = state.followed.grid; cell = state.followed.cell || 0.25; }
+    else if (kind === 'crowd' && s.heat && s.heat.crowd) { grid = s.heat.crowd.grid; cell = s.heat.crowd.cell || 0.5; }
+    // repaint only when the grid object changed (the followed grid arrives at most once per second)
+    const k = kind + '|' + (grid ? '' : 'none');
+    if (grid && grid === renderHeat.lastGrid && k === heatKey) return;
+    renderHeat.lastGrid = grid;
+    heatKey = k;
+    if (!grid || kind === 'off') { layer.innerHTML = ''; return; }
+    let max = 0;
+    for (const row of grid) for (const val of row) if (fin(val) && val > max) max = val;
+    if (max <= 0) { layer.innerHTML = ''; return; }
+    const scale = kind === 'crowd' ? Math.max(max, 8) : max;
+    const w = u(cell);
+    let out = '<g filter="url(#' + (kind === 'crowd' ? 'demo-blur-crowd' : 'demo-blur-follow') + ')" class="' + (kind === 'crowd' ? 'dm-heat-crowd' : 'dm-heat-follow') + '">';
+    for (let r = 0; r < grid.length; r++) {
+      const row = grid[r];
+      for (let c = 0; c < row.length; c++) {
+        const val = row[c];
+        if (!fin(val) || val <= 0) continue;
+        const o = kind === 'crowd' ? Math.min(0.7, 0.12 + 0.6 * (val / scale)) : 0.1 + 0.72 * Math.sqrt(val / scale);
+        out += '<rect x="' + u(c * cell) + '" y="' + u(r * cell) + '" width="' + w + '" height="' + w + '" fill-opacity="' + o.toFixed(2) + '"/>';
+      }
+    }
+    layer.innerHTML = out + '</g>';
+  }
+
+  let followOptsKey = '';
+  function renderFollowSelect(tags, followTag) {
+    const sel = $('demo-follow');
+    const list = tags.slice().sort((a, b) => String(a.tag).localeCompare(String(b.tag)));
+    const k = (followTag || '') + '|' + list.map(t => t.tag + (fin(t.x) ? '' : '!') + (t.kind === 'simulated' ? 's' : 'a')).join(',');
+    if (k === followOptsKey || document.activeElement === sel) return;
+    followOptsKey = k;
+    let html = '<option value="">Nobody</option>';
+    if (followTag && !list.some(t => t.tag === followTag)) html += '<option value="' + esc(followTag) + '">' + esc(followTag) + ' (not seen)</option>';
+    for (const t of list) {
+      html += '<option value="' + esc(t.tag) + '">' + esc(t.tag) + (t.kind === 'simulated' ? ' · sim' : ' · actual') + (fin(t.x) ? '' : ' (no fix)') + '</option>';
+    }
+    sel.innerHTML = html;
+    sel.value = followTag || '';
+  }
+
+  let boothKey = '';
+  function renderBooths(s) {
+    const v = state.venue;
+    if (!v) return;
+    const bs = new Map((s.booths || []).map(b => [b.id, b]));
+    const k = JSON.stringify(s.booths || []);
+    if (k === boothKey) return;
+    boothKey = k;
+    $('demo-booth-rows').innerHTML = v.booths.map(b => {
+      const x = bs.get(b.id) || {};
+      const stars = fin(x.stars_avg) ? '<span class="demo-star">★</span> ' + x.stars_avg.toFixed(1) + ' <small>(' + (x.stars_n | 0) + ')</small>' : '<span class="demo-muted">—</span>';
+      return '<tr' + (x.people ? ' class="is-busy"' : '') + '><td><span class="demo-bname">' + esc(b.name) + '</span><span class="demo-bcat">' + esc(b.category_label) + '</span></td>' +
+        '<td class="num">' + (x.people | 0) + '</td><td class="num">' + (x.visits | 0) + '</td><td class="num">' + stars + '</td></tr>';
+    }).join('');
+  }
+
+  let feedKey = '';
+  function renderFeed(s) {
+    const items = [];
+    for (const f of s.feed || []) items.push({ src: 'server', t: f.t, f });
+    for (const e of state.events) items.push({ src: 'visit', t: e.t, e });
+    items.sort((a, b) => (b.t || 0) - (a.t || 0));
+    items.length = Math.min(items.length, 40);
+    const k = items.map(i => i.src === 'server' ? i.f.id : 'v' + i.e.tag + i.e.booth_id + i.e.t).join('|') + '|' + (state.venue ? 1 : 0);
+    $('demo-feed-count').textContent = items.length ? String(items.length) : '';
+    if (k === feedKey) return;
+    feedKey = k;
+    const ul = $('demo-feed');
+    if (!items.length) {
+      ul.innerHTML = '<li class="demo-empty">Nothing yet. Visits, reviews and photos appear here as they happen.</li>';
+      return;
+    }
+    ul.innerHTML = items.map(i => {
+      if (i.src === 'visit') {
+        const e = i.e;
+        return '<li class="demo-item is-visit"><span class="demo-ico" aria-hidden="true">⌖</span><div class="demo-item-body">' +
+          '<span><strong>' + esc(e.tag) + '</strong> arrived at <strong>' + esc(boothName(e.booth_id)) + '</strong></span>' +
+          '<span class="demo-meta">Visit · ' + esc(clock(e.t)) + '</span></div></li>';
+      }
+      const f = i.f;
+      const who = esc(f.tag) + (f.kind === 'simulated' ? ' <span class="demo-kind">sim</span>' : '');
+      const meta = '<span class="demo-meta">' + who + ' · ' + esc(boothName(f.booth_id)) + ' · ' + esc(clock(f.t)) + '</span>';
+      const hide = '<button type="button" class="demo-hide" data-hide="' + esc(f.id) + '" aria-label="Hide this ' + (f.type === 'photo' ? 'photo' : 'review') + '">Hide</button>';
+      if (f.type === 'photo') {
+        return '<li class="demo-item is-photo"><img class="demo-thumb" src="' + esc(f.url) + '" alt="Photo at ' + esc(boothName(f.booth_id)) + '" loading="lazy" width="56" height="56">' +
+          '<div class="demo-item-body"><strong>Photo</strong>' + meta + '</div>' + hide + '</li>';
+      }
+      const n = Math.max(0, Math.min(5, Math.round(Number(f.stars) || 0)));
+      return '<li class="demo-item is-review"><span class="demo-ico demo-star" aria-hidden="true">★</span><div class="demo-item-body">' +
+        '<span class="demo-stars" aria-label="' + n + ' of 5 stars">' + '★'.repeat(n) + '<span class="demo-stars-off">' + '★'.repeat(5 - n) + '</span></span>' +
+        (f.text ? '<span class="demo-review-text">' + esc(f.text) + '</span>' : '') + meta + '</div>' + hide + '</li>';
+    }).join('');
+  }
+
+  // ------------------------------------------------------------ drag and follow on the map
+  let dropped = null;   // where the followed tag was released, shown until the server has it
+  let drag = null;      // {tag, pointerId, startX, startY, x, y, moved, followed, lastSent}
+  function toMetres(e) {
+    const svg = $('demo-map');
+    const ctm = svg.getScreenCTM();
+    if (!ctm) return null;
+    const pt = svg.createSVGPoint();
+    pt.x = e.clientX; pt.y = e.clientY;
+    const m = pt.matrixTransform(ctm.inverse());
+    const v = state.venue;
+    const W = v ? v.room.width : 9, D = v ? v.room.depth : 7;
+    return [Math.max(0.05, Math.min(W - 0.05, m.x / S)), Math.max(0.05, Math.min(D - 0.05, m.y / S))];
+  }
+  function sendPlace(d, dragging) {
+    d.lastSent = Date.now();
+    control('place', { tag: d.tag, x: Math.round(d.x * 1000) / 1000, y: Math.round(d.y * 1000) / 1000, dragging })
+      .catch(e => say(e.message, true));
+  }
+  function endDrag(send) {
+    const d = drag;
+    if (!d) return;
+    drag = null;
+    clearTimeout(d.timer);
+    if (send && d.followed && d.moved) {
+      sendPlace(d, false);
+      dropped = { tag: d.tag, x: d.x, y: d.y, until: Date.now() + 700 };   // no jump back before the next frame
+    }
+  }
+  function wireDrag() {
+    const svg = $('demo-map');
+    svg.addEventListener('pointerdown', e => {
+      const g = e.target.closest('[data-tag]');
+      const s = state.snapshot;
+      if (!g || !s || e.button > 0) return;
+      const tag = g.getAttribute('data-tag');
+      const known = s.tags.find(t => t.tag === tag);
+      if (!known) return;
+      const p = toMetres(e);
+      if (!p) return;
+      drag = { tag, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, x: p[0], y: p[1], moved: false, followed: tag === s.follow, lastSent: 0, timer: null };
+      try { svg.setPointerCapture(e.pointerId); } catch (_) { /* pointer already gone */ }
+      e.preventDefault();
+    });
+    svg.addEventListener('pointermove', e => {
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 4) return;
+      if (!drag.followed) return;            // only the followed tag can be dragged
+      const p = toMetres(e);
+      if (!p) return;
+      drag.moved = true;
+      drag.x = p[0]; drag.y = p[1];
+      if (state.snapshot) renderMap(state.snapshot);
+      const wait = PLACE_EVERY_MS - (Date.now() - drag.lastSent);
+      if (wait <= 0) sendPlace(drag, true);
+      else if (!drag.timer) {
+        const d = drag;
+        d.timer = setTimeout(() => { d.timer = null; if (drag === d) sendPlace(d, true); }, wait);
+      }
+    });
+    const up = e => {
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      const d = drag;
+      if (!d.moved && !d.followed && e.type === 'pointerup') {
+        drag = null;
+        followPendingUntil = Date.now() + 2000;
+        act('follow', { tag: d.tag });
+      } else {
+        endDrag(true);                       // release (or a lost pointer) ends the drag: dragging false
+      }
+      try { svg.releasePointerCapture(e.pointerId); } catch (_) { /* not captured */ }
+      if (state.snapshot) renderMap(state.snapshot);
+    };
+    svg.addEventListener('pointerup', up);
+    svg.addEventListener('pointercancel', up);
+    svg.addEventListener('lostpointercapture', up);
+    // fallback: a release outside the map (or a lost capture) still ends the drag with dragging: false
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }
+
+  // ------------------------------------------------------------ public API and routing
+  let resolveVenue;
+  const venueReady = new Promise(r => { resolveVenue = r; });
+  const api = {
+    venue: null,
+    ready: venueReady,                    // resolves with the venue once loaded
+    state,
+    onSnapshot(fn) {
+      if (typeof fn !== 'function') return () => {};
+      listeners.add(fn);
+      start();
+      if (state.snapshot) { try { fn(state.snapshot); } catch (err) { console.error(err); } }
+      return () => listeners.delete(fn);
+    },
+    control,
+  };
+  window.LocusDemo = api;
+
+  function onRoute() {
+    const isDemo = location.hash.slice(1).split('?')[0] === 'demo';
+    if (isDemo) { start(); requestAnimationFrame(fitHeight); render(); }
+  }
+  window.addEventListener('hashchange', onRoute);
+  onRoute();
+})();
