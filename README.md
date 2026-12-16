@@ -20,6 +20,7 @@ The pipeline is **simulator / JuPedSim replay (+ UWB measurement model) → fog 
 | During the event | **Live Operations** (`#operations`) | Control-room view: risk per zone (density, crowd pressure, modelled heat and sound), sensors, 2–5 min forecast, attendee reports. |
 | | **Crowd Companion** (`#companion`) | Attendee phone app: you-are-here map, calm and shortest routes, nearby booths and waits, alerts, meeting point, help and reports. |
 | | Exhibitor Portal (`#portal?run=…&booth=…`) | One booth's numbers against the venue median. |
+| | **Attendee Demo** (`#demo`) | A visitor's phone beside the organizer's monitor, in a 9 × 7 m classroom tech expo. Simulation (live JuPedSim crowd) or Real-time (actual tags), booth cards by UWB position, visit-gated reviews and photos, heatmap, live feed. Stand-alone phone page at `/phone.html`. See "Attendee Demo" below. |
 
 ## Crowding rule
 
@@ -53,19 +54,86 @@ Generate it with the companion **venue-sim** project (expected at `../Simulation
 and study files are produced by `scripts/venue_insights.py`, `scripts/venue_live.py`, `scripts/noise_study.py` and
 `scripts/app_tips_study.py` (see the docs below).
 
+## Attendee Demo
+
+Open the **Attendee Demo** page (`#demo`). It shows what LocusConnect means for one attendee: the visitor's phone beside
+the organizer's monitor, in the **Classroom Tech Expo**, a 9 m × 7 m room with seven booths: EdgeMind AI, RoboForge,
+Immersa XR, ChipCraft Labs, NestSense IoT, GreenCompute and Startup Alley. The venue is defined in `venues/classroom_9x7/`.
+
+- **Simulation | Real-time.** Simulation runs a live JuPedSim crowd (default 25 people, 1-60 in the **People** box) and
+  the phone follows one simulated person. Real-time uses positions sent to the general position input. In Real-time,
+  the **Actual** and **Simulated** toggles choose the sources: actual tags, simulated people, or both. Each mode keeps
+  its own visits, reviews, photos and trails in `data/attendee/simulation/` and `data/attendee/realtime/`
+  (`LOCUSCONNECT_ATTENDEE_DIR` changes that root). Simulated people are drawn hollow, actual tags solid.
+- **Reset** (asks for confirmation) clears the current mode: visits, reviews, photos and trails, and restarts the crowd.
+  The other mode is not touched. **Auto-reset** does the same for the mode you switch to, on every mode switch.
+  **Clear trails** only clears the trails.
+- **Booth cards by position.** Standing in a booth's presence strip (about 4 s) opens its card on the phone. A
+  **review** (1-5 stars, up to 280 characters) or **photo** is accepted only for a booth that tag has visited in the
+  current mode; otherwise the server answers 409 "Visit this booth first". Photos are resized to 1600 px in the
+  browser and sent as base64 JPEG, at most 2 MB.
+- **Heatmap:** **Followed person** (where the person selected under **Follow** has been), **Crowd** (density of
+  everyone) or **Off**. Trails are kept 30 minutes.
+- **Phone.** The phone panel on the page follows the selected tag. `/phone.html` is the same phone view as a stand-alone
+  page for a real phone (`/phone.html?tag=<id>` picks the tag). The **Phone link** button on the monitor shows a QR
+  code and address for it.
+- **LAN option.** By default the server listens on 127.0.0.1, so only this computer can open it. To let phones on the
+  same Wi-Fi connect, remove `rem` from the `set LOCUSCONNECT_HOST=0.0.0.0` line in `start_windows.bat` (or set
+  `LOCUSCONNECT_HOST=0.0.0.0` yourself), restart, and open `http://<this PC's Wi-Fi IP>:8000/phone.html` on the phone.
+  There is no login, so use it only on a network you trust.
+- **Test tag and Move me.** **Add test tag** creates a `TEST#` tag you can drag on the map (or move with the arrow
+  keys) in Real-time. On the phone, **Move me** lets you drag your own dot on the phone's map.
+- **Send positions from a script** (standard library only), then switch to Real-time and turn **Actual** on:
+
+  ```sh
+  .venv\Scripts\python.exe scripts/send_positions.py --walk                    # a loop past every booth
+  .venv\Scripts\python.exe scripts/send_positions.py --csv path.csv --tag T01  # replay a CSV with columns t,x,y
+  ```
+
+  On Linux / macOS use `.venv/bin/python`. The message format for a real UWB kit is in
+  [docs/POSITION_INPUT.md](docs/POSITION_INPUT.md).
+- **JuPedSim is optional.** `requirements-sim.txt` (`jupedsim==1.4.3`, which brings numpy and shapely) is installed by
+  `start_windows.bat` if missing, and on Linux / macOS with `.venv/bin/python -m pip install -r requirements-sim.txt`.
+  Without it the simulated crowd is unavailable (the page shows "Simulator missing"), but Real-time with **Actual**
+  still works.
+
+Design: [docs/superpowers/specs/2026-12-16-attendee-demo-design.md](docs/superpowers/specs/2026-12-16-attendee-demo-design.md).
+
+**Browser checks.** `checks/verify-demo.py` needs a server started with an empty temporary data folder, because it writes
+reviews and clicks Reset. In PowerShell, from the repo root:
+
+```powershell
+$dir = Join-Path $env:TEMP ("lc-demo-" + [guid]::NewGuid())
+New-Item -ItemType Directory $dir | Out-Null
+$env:LOCUSCONNECT_PORT = "8014"
+$env:LOCUSCONNECT_ATTENDEE_DIR = $dir
+.venv\Scripts\python.exe -m uvicorn backend.app:app --host 127.0.0.1 --port 8014
+```
+
+Then in another terminal: `.venv\Scripts\python.exe checks/verify-demo.py --base-url http://127.0.0.1:8014`. Restart
+the server with a new empty folder for each run. The report and screenshots go to `verification/demo/`.
+
 ## Tests
 
 ```sh
 .venv/bin/python -m pytest -q          # Windows: .venv\Scripts\python.exe -m pytest -q
 ```
 
-366 tests pass, with or without the `data/` folder. Browser checks are in `checks/` (Playwright + Chromium).
+With the `data/` folder present, 491 tests pass. On a fresh clone without `data/`, 329 pass, 62 are skipped and 19 fail
+(3 in `tests/test_cell_size.py`, 15 in `tests/test_jupedsim_replay.py`, 1 in `tests/test_model.py`), because those tests
+read the generated JuPedSim replays; the skips are the venue, insight and corridor tests that look for exported runs.
+`data/` is produced as described in "Simulation data (not in git)" above. The attendee demo's own tests do not need it.
+
+Browser checks are in `checks/` (Playwright + Chromium). `checks/verify-browser.py` is for the lab pages and
+`checks/verify-demo.py` is for the Attendee Demo (see below).
 
 ## Documentation
 
 - [docs/VENUE_SIM_REPLAY.md](docs/VENUE_SIM_REPLAY.md): Venue Simulation page, JuPedSim replays, corridor room, per-scenario results
 - [docs/CELL_GRID_RULE.md](docs/CELL_GRID_RULE.md): the grid-cell crowding rule and its API
 - [docs/CROWD_ANALYTICS.md](docs/CROWD_ANALYTICS.md): Insights, Live Operations, Companion, Exhibitor Portal, and their assumptions
+- [docs/POSITION_INPUT.md](docs/POSITION_INPUT.md): the general position input of the Attendee Demo (HTTP and WebSocket)
+- [docs/superpowers/specs/2026-12-16-attendee-demo-design.md](docs/superpowers/specs/2026-12-16-attendee-demo-design.md): Attendee Demo design
 - [docs/POSITIONS_API.md](docs/POSITIONS_API.md): getting readings, fixes and ground-truth positions for calculations
 - [docs/API_CONTRACT.md](docs/API_CONTRACT.md), [docs/PHASE3_CONTRACT.md](docs/PHASE3_CONTRACT.md): the original lab API and Phase 3 contract
 
