@@ -6,7 +6,10 @@ from fastapi.testclient import TestClient
 from backend import simulator
 from backend.app import create_app
 from backend.model import DEFAULT_THRESHOLD, analyze, exceeded_ids, ids_for
-from backend.simulator import REPLAYS, Session, people_available, replay_frames
+from backend.simulator import REPLAYS, Session, people_available, replay_frames, replay_path
+from data_marks import needs_data
+
+pytestmark = needs_data(*sorted({f"jupedsim/{replay_path(s).name}" for s in REPLAYS}))
 
 # The JuPedSim runs were authored to reach the same gathering cells as the scripted presets (24 s = frame 47 of the
 # export, which starts at 0.5 s once the first UWB readings have arrived). corridor_narrow: the five people queue

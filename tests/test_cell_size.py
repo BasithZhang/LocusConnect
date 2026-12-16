@@ -8,6 +8,7 @@ from backend.app import create_app
 from backend.model import CELL_SIZES, analyze, cell_at, ids_for
 from backend.simulator import CORRIDOR_WALLS, PEOPLE_CHOICES, PRESETS, Session, people_available, positions
 from backend.venue import VenueSession
+from data_marks import needs_data
 
 
 def test_changing_cell_size_keeps_the_people_per_cell_threshold():
@@ -164,6 +165,7 @@ def test_any_people_count_from_1_to_99_and_scripted_crowds_beyond_the_cell_count
             valid_people(bad)
 
 
+@needs_data("jupedsim/mixed.json", "jupedsim/corridor_mixed.json")
 def test_mixed_room_has_doors_and_people_outside_but_never_invalid_positions():
     from backend.simulator import replay_doors, replay_frames
     for scenario in ("jps_mixed", "jps_corridor_mixed"):
@@ -179,6 +181,7 @@ def test_mixed_room_has_doors_and_people_outside_but_never_invalid_positions():
                     assert t["y"] in (-0.5, 6.5)               # parked just outside a door, never invented inside
 
 
+@needs_data("jupedsim/mixed.json")
 def test_missing_jupedsim_size_plays_five_until_generated(monkeypatch):
     import backend.simulator as sim
     started = []
@@ -191,6 +194,7 @@ def test_missing_jupedsim_size_plays_five_until_generated(monkeypatch):
     assert snap["people_choice"] == 77 and snap["people"] == 5 and not s.poll_generation()
 
 
+@needs_data("venues/nycu_festival/meta.json", "venues/nycu_festival/map.json")
 def test_venue_organizer_zones_hold_every_red_cell():
     v = VenueSession()
     v.load("nycu_festival")

@@ -8,6 +8,7 @@ import pytest
 
 from backend.model import DEFAULT_THRESHOLD, IDS, THRESHOLD_RANGE, analyze, cell_at, exceeded_ids
 from backend.simulator import Session, positions, source_frame, validate_threshold
+from data_marks import needs_data
 
 
 @pytest.mark.parametrize("x,y,expected", [
@@ -269,6 +270,7 @@ def test_baseline_frames_never_create_events_even_when_already_congested():
     assert session.events == []
 
 
+@needs_data("jupedsim/corridor_convergence_n20.json")
 def test_threshold_change_reestablishes_baseline_without_events():
     session = Session()
     session.set_people(20)
