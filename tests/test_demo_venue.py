@@ -64,3 +64,35 @@ def test_alignment_identity_and_transform():
     assert Alignment().apply(2.0, 3.0) == (2.0, 3.0)
     a = Alignment(dx=1, dy=0, rotation_deg=90, flip_y=False, scale=1)
     assert a.apply(1.0, 0.0) == pytest.approx((1.0, 1.0))
+
+
+def _copy_venue(tmp_path, monkeypatch, capacity):
+    import json, shutil
+    from backend import demo_venue
+    if not (tmp_path / "classroom_9x7").exists():
+        shutil.copytree(demo_venue.VENUES_DIR / "classroom_9x7", tmp_path / "classroom_9x7")
+        monkeypatch.setattr(demo_venue, "VENUES_DIR", tmp_path)
+    f = tmp_path / "classroom_9x7" / "booths.json"
+    data = json.loads(f.read_text(encoding="utf-8"))
+    data["booths"]["edgemind"]["capacity"] = capacity
+    f.write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_capacity_default_and_override(tmp_path, monkeypatch):
+    from backend.demo_venue import booth_capacity, strip_area
+    v = load_venue()
+    b = {x.id: x for x in v.booths}
+    assert booth_capacity(b["edgemind"]) == 3            # 1.0 x 2.2 = 2.2 m2 / 0.8 -> 2.75 -> 3
+    assert abs(strip_area(b["startup"]) - 8.8) < 1e-9    # 3.6 x 2.8 - 1.6 x 0.8
+    assert booth_capacity(b["startup"]) == 11
+    for cap in (2, 2.0):
+        _copy_venue(tmp_path, monkeypatch, cap)
+        e = {x.id: x for x in load_venue().booths}["edgemind"]
+        assert e.capacity == 2 and booth_capacity(e) == 2
+
+
+@pytest.mark.parametrize("bad", [0, -1, "lots", 2.5, True])
+def test_capacity_invalid_raises(tmp_path, monkeypatch, bad):
+    _copy_venue(tmp_path, monkeypatch, bad)
+    with pytest.raises(ValueError, match="edgemind"):
+        load_venue()

@@ -67,6 +67,7 @@ class Booth:
     table: Rect
     area: Rect  # presence strip; for the island it is the outer rect (exclude table.contains)
     popularity: float = 1.0  # relative draw for the live simulator's crowd (booths.json "popularity", optional)
+    capacity: int | None = None  # max people at the booth at once (booths.json "capacity", optional)
 
 
 @dataclass(frozen=True)
@@ -86,6 +87,33 @@ def _read(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _capacity(bid: str, raw) -> int | None:
+    if raw is None:
+        return None
+    ok = isinstance(raw, int) and not isinstance(raw, bool)
+    if isinstance(raw, float) and raw.is_integer():
+        raw, ok = int(raw), True
+    if not ok or raw < 1:
+        raise ValueError(f"booth {bid}: capacity must be a whole number >= 1")
+    return raw
+
+
+CAPACITY_M2 = 0.8  # default: one person per 0.8 m2 of presence strip
+
+
+def strip_area(b: Booth) -> float:
+    """Area rectangle minus the table when the table sits inside it (the island)."""
+    a, t = b.area, b.table
+    area = (a.x1 - a.x0) * (a.y1 - a.y0)
+    if a.x0 <= t.x0 and t.x1 <= a.x1 and a.y0 <= t.y0 and t.y1 <= a.y1:
+        area -= (t.x1 - t.x0) * (t.y1 - t.y0)
+    return area
+
+
+def booth_capacity(b: Booth) -> int:
+    return b.capacity if b.capacity is not None else max(1, round(strip_area(b) / CAPACITY_M2))
+
+
 def load_venue(name: str = "classroom_9x7") -> DemoVenue:
     folder = VENUES_DIR / name
     room = _read(folder / "room.json")
@@ -101,6 +129,7 @@ def load_venue(name: str = "classroom_9x7") -> DemoVenue:
             table=Rect(*b["table"]),
             area=Rect(*b["area"]),
             popularity=float(b.get("popularity", 1.0)),
+            capacity=_capacity(bid, b.get("capacity")),
         )
         for bid, b in _read(folder / "booths.json")["booths"].items()
     ]
