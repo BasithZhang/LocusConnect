@@ -132,7 +132,7 @@ def test_set_people_and_reset():
         crowd.step(0.2)
     crowd.reset()
     tags = [t for t, _, _ in crowd.step(0.2)]
-    assert all(t == "S001" for t in tags)  # room empty, counter restarted
+    assert tags and set(tags) <= {"S001", "S002", "S003"}  # room empty, counter restarted (a group of up to 3 may come first)
     for _ in range(150):
         tags = [t for t, _, _ in crowd.step(0.2)]
     assert 1 <= len(tags) <= 3

@@ -149,8 +149,9 @@ def test_raising_people_starts_a_new_wave():
 
 def test_gaps_after_the_wave_are_at_least_0_3_s():
     crowd = LiveCrowd(load_venue(), people=10, seed=13); first = {}
-    run(crowd, 400, dt=SIM_DT, every=lambda t, a: [first.setdefault(x.tag, t) for x in a])
-    late = sorted(t for t in first.values() if t > 70)
+    run(crowd, 400, dt=SIM_DT, every=lambda t, a: [first.setdefault(x.tag, (t, x.group)) for x in a])
+    # arrivals: a solo person or a group leader (members come in right behind their leader)
+    late = sorted(t for tag, (t, g) in first.items() if t > 70 and g in (None, tag))
     assert len(late) >= 5 and all(b - a >= 0.3 - SIM_DT - 1e-9 for a, b in zip(late, late[1:]))
 
 
@@ -245,3 +246,71 @@ def test_no_queue_spot_means_move_on():
     seen = set()
     run(crowd, 120, every=lambda t, a: seen.update(x.phase for x in a))
     assert "wait" not in seen and not crowd.skipped and crowd.people
+
+
+from backend import crowd_metrics as cm
+
+
+def test_groups_arrive_share_and_stay_close():
+    crowd = LiveCrowd(load_venue(), people=40, seed=31); frames = []; near = total = 0
+    def rec(t, agents):
+        nonlocal near, total
+        frames.append((t, agents)); pos = {a.tag: a for a in agents}
+        for a in agents:
+            if a.phase == "follow" and a.group in pos and pos[a.group].phase == "walk":
+                total += 1; near += math.dist((a.x, a.y), (pos[a.group].x, pos[a.group].y)) <= cr.FOLLOW_M
+    run(crowd, 180, every=rec)
+    assert 0.4 <= cm.group_share(frames) <= 0.8
+    assert total > 100 and near / total >= 0.8
+
+
+def test_group_members_end_a_stay_together():
+    crowd = LiveCrowd(load_venue(), people=30, seed=32); ends = {}
+    for i in range(1500):
+        crowd.step(0.2)
+        for tag, booth, _ in crowd.pop_finished():
+            ends.setdefault((i, booth), set()).add(tag)
+    assert any(len(tags) >= 2 for tags in ends.values())
+
+
+def test_stuck_member_is_dropped_after_ten_seconds(monkeypatch):
+    crowd = LiveCrowd(load_venue(), people=20, seed=33); run(crowd, 20)
+    leader, members = next((l, m) for l, m in crowd.groups().items() if m)
+    victim = members[-1]; real = LiveCrowd._target_speed
+    monkeypatch.setattr(LiveCrowd, "_target_speed", lambda self, p: 0.0 if p.tag == victim else real(self, p))
+    t = 0.0
+    while t < 90 and crowd.people[victim].group is not None:    # the clock runs while it is > FOLLOW_M from its slot
+        crowd.step(0.2); t += 0.2
+    assert crowd.people[victim].group is None and victim not in crowd.groups().get(leader, [])
+    assert t >= cr.MEMBER_STUCK_S                                # not before it has been stuck that long
+
+
+def test_place_detaches_group_member_and_promotes_leader():
+    crowd = LiveCrowd(load_venue(), people=20, seed=34); run(crowd, 25)
+    leader, members = next((l, m) for l, m in crowd.groups().items() if len(m) >= 2)
+    for _ in range(13):                                # a drag burst
+        crowd.place(leader, 4.5, 2.0); crowd.step(0.05)
+    g = crowd.groups()
+    assert crowd.people[leader].group is None and members[0] in g and members[1] in g[members[0]]
+    run(crowd, 30)                                      # no exception, everyone still routed
+
+
+def test_lowering_people_removes_whole_groups():
+    crowd = LiveCrowd(load_venue(), people=30, seed=35); run(crowd, 30)
+    crowd.set_people(4); run(crowd, 120)
+    active = [a for a in crowd.agents() if a.phase != "leave"]
+    assert len(active) <= 4 and not crowd._door_queue
+
+
+def test_reset_clears_door_queue_and_waiters():
+    crowd = LiveCrowd(load_venue(), people=40, seed=36); run(crowd, 3)
+    crowd.reset(); tags = [t for t, _, _ in crowd.step(0.2)]
+    assert tags and set(tags) <= {"S001", "S002", "S003", "S004"}
+    assert not crowd.skipped and all(p.tag <= "S004" for p in crowd._door_queue)
+
+
+def test_sixty_people_no_overlap_no_stuck():
+    crowd = LiveCrowd(load_venue(), people=60, seed=37); frames = []
+    for i in range(1800):                               # 180 s at 0.1 s
+        crowd.step(0.1); frames.append((i * 0.1, crowd.agents()))
+    assert cm.overlaps(frames) == 0 and cm.stuck_agents(frames) == 0
