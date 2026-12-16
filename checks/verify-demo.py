@@ -21,7 +21,7 @@ Restart the server (with a fresh empty folder) for a clean run. Because groups
 or photos, against auto-reset being on, or against a non-loopback --base-url.
 --allow-nonempty overrides all of that (it WILL wipe that data). Groups: layout
 (4 viewports), simulation crowd, review flow, drag release, reset,
-test tag (Add test tag, arrow keys, drag, remove). The JSON
+test tag (Add test tag, arrow keys, drag, remove), move me (phone: embedded and stand-alone). The JSON
 report and screenshots go to verification/demo/. Exit code 0 only if every
 group passes. At the end the server is put back in Simulation, actual on /
 simulated off.
@@ -426,6 +426,63 @@ def run(base_url, output):
                 wait_for(page, lambda: tag_x('TEST1') is None, 'TEST1 fading out after the 1 s freshness', 6)
             group('test tag', test_tag)
 
+            # 7. phone "Move me" (Real-time, Actual on): embedded phone, then the stand-alone phone page.
+            def move_me():
+                def snap_tag(tag):
+                    return next((t for t in ws_snapshot(base, 'realtime')['tags'] if t['tag'] == tag), None)
+
+                def drag_on(ph, mx, my):
+                    # drag across the phone map and end on room point (mx, my) metres
+                    px = ph.locator('.ph-map').evaluate(
+                        '(svg, m) => { const c = svg.getScreenCTM(); return [m[0]*100*c.a + c.e, m[1]*100*c.d + c.f]; }', [mx, my])
+                    box = ph.locator('.ph-map').bounding_box()
+                    ph.page.mouse.move(box['x'] + box['width'] * 0.3, box['y'] + box['height'] * 0.4)
+                    ph.page.mouse.down()
+                    ph.page.mouse.move((box['x'] + box['width'] * 0.3 + px[0]) / 2, (box['y'] + box['height'] * 0.4 + px[1]) / 2, steps=4)
+                    ph.page.mouse.move(px[0], px[1], steps=4)
+                    ph.page.mouse.up()
+                    ph.page.wait_for_timeout(800)
+
+                set_mode(page, 'realtime', actual=True, simulated=False)
+                control(base, 'follow', tag=None)
+                wait_for(page, lambda: page.evaluate('!window.LocusDemo.state.snapshot.follow'), 'nobody followed on the page', 10)
+                ph = page.locator('#demo-phone')
+                ph.scroll_into_view_if_needed()
+                wait_for(page, lambda: ph.locator('.ph-move-cb').is_enabled(), 'Move me enabled in Real-time', 10)
+                ph.locator('.ph-move-cb').check()
+                wait_for(page, lambda: 'TEST' in ph.locator('.ph-who').inner_text(), 'Move me made a test tag', 10)
+                tag = ph.locator('.ph-who').inner_text().split()[1]
+                assert ph.locator('.ph-map').evaluate('e => getComputedStyle(e).touchAction') == 'none', 'touch-action is not none while Move me is on'
+                drag_on(ph, 6.5, 4.5)
+                t = snap_tag(tag)
+                assert t and t['kind'] == 'actual' and t['x'] is not None, 'server has no actual fix for %s' % tag
+                assert abs(t['x'] - 6.5) < 0.6 and abs(t['y'] - 4.5) < 0.6, '%s at (%r, %r), expected near (6.5, 4.5)' % (tag, t['x'], t['y'])
+                shot(page, 'move-me.png')
+                ph.locator('.ph-move-cb').uncheck()
+                wait_for(page, lambda: (snap_tag(tag) or {}).get('x') is None, tag + ' losing its fix after Move me is turned off', 4)
+
+                # stand-alone phone page: no tag yet, so the picker offers Move me and makes the next free TEST#
+                control(base, 'follow', tag=None)
+                page2 = browser.new_page(viewport={'width': 390, 'height': 844}, has_touch=True)
+                try:
+                    page2.on('pageerror', lambda e: report['page_errors'].append('phone.html: %s' % e))
+                    page2.goto(base + '/phone.html', wait_until='domcontentloaded', timeout=60000)
+                    page2.wait_for_selector('[data-move-new]', timeout=15000)
+                    page2.click('[data-move-new]')
+                    wait_for(page2, lambda: 'TEST' in page2.locator('.ph-who').inner_text(), 'stand-alone Move me made a test tag', 10)
+                    tag2 = page2.locator('.ph-who').inner_text().split()[1]
+                    class P:   # a locator-like wrapper so drag_on can reach the page
+                        def __init__(self, pg): self.page = pg
+                        def locator(self, sel): return self.page.locator(sel)
+                    drag_on(P(page2), 2.5, 5.0)
+                    t = snap_tag(tag2)
+                    assert t and t['kind'] == 'actual' and abs(t['x'] - 2.5) < 0.6 and abs(t['y'] - 5.0) < 0.6, \
+                        'stand-alone %s at %r, expected near (2.5, 5.0)' % (tag2, t and (t['x'], t['y']))
+                finally:
+                    page2.close()
+                wait_for(page, lambda: (snap_tag(tag2) or {}).get('x') is None, 'the stand-alone test tag fading after its page closed', 5)
+            group('move me', move_me)
+
             browser.close()
         # a page or console error anywhere in the run is a failure
         if report['page_errors'] or report['console_errors']:
@@ -444,7 +501,7 @@ def run(base_url, output):
             print('Could not restore the server state:', error, file=sys.stderr)
         report['place_requests_last'] = place_requests[-3:]
         report['finished_at'] = datetime.now(timezone.utc).isoformat()
-        report['all_passed'] = not report['failed'] and not report['fatal'] and len(report['groups']) == 6
+        report['all_passed'] = not report['failed'] and not report['fatal'] and len(report['groups']) == 7
         (output / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
         print('Report:', output / 'report.json')
     return 0 if report['all_passed'] else 1
