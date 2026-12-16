@@ -20,7 +20,8 @@ Restart the server (with a fresh empty folder) for a clean run. Because groups
 (exit 2) against a server whose Simulation or Real-time data already has reviews
 or photos, against auto-reset being on, or against a non-loopback --base-url.
 --allow-nonempty overrides all of that (it WILL wipe that data). Groups: layout
-(4 viewports), simulation crowd, review flow, drag release, reset. The JSON
+(4 viewports), simulation crowd, review flow, drag release, reset,
+test tag (Add test tag, arrow keys, drag, remove). The JSON
 report and screenshots go to verification/demo/. Exit code 0 only if every
 group passes. At the end the server is put back in Simulation, actual on /
 simulated off.
@@ -380,6 +381,51 @@ def run(base_url, output):
                 shot(page, 'reset.png')
             group('reset', reset)
 
+            # 6. test tag (Real-time, Actual on): add, arrow keys, drag, remove. Runs after the reset, so TEST1 is free.
+            def test_tag():
+                def tag_x(tag):
+                    t = next((t for t in ws_snapshot(base, 'realtime')['tags'] if t['tag'] == tag), None)
+                    return t['x'] if t and t['x'] is not None else None
+                set_mode(page, 'simulation', actual=False, simulated=True)
+                assert page.locator('#demo-add-test').is_disabled(), 'Add test tag should be disabled in Simulation'
+                assert 'Real-time' in (page.get_attribute('#demo-add-test', 'title') or ''), 'disabled button has no reason'
+                set_mode(page, 'realtime', actual=True, simulated=False)
+                control(base, 'follow', tag=None)
+                wait_for(page, lambda: page.locator('#demo-add-test').is_enabled(), 'Add test tag enabled in Real-time', 10)
+                wait_for(page, lambda: page.evaluate('!window.LocusDemo.state.snapshot.follow'), 'nobody followed on the page', 10)
+                del place_requests[:]
+                page.click('#demo-add-test')
+                wait_for(page, lambda: page.locator('#demo-map .dm-tag.is-actual[data-tag="TEST1"]').count() == 1,
+                         'TEST1 drawn solid', 10)
+                wait_for(page, lambda: 'TEST1' in page.locator('#demo-phone .ph-who').inner_text(),
+                         'the phone panel following the first test tag', 10)
+                x0 = None
+                wait_for(page, lambda: tag_x('TEST1') is not None, 'a TEST1 position in the snapshot', 5)
+                x0 = tag_x('TEST1')
+                page.keyboard.down('ArrowRight')
+                page.wait_for_timeout(1000)
+                page.keyboard.up('ArrowRight')
+                page.wait_for_timeout(700)
+                x1 = tag_x('TEST1')
+                assert x1 is not None and 0.6 < x1 - x0 < 1.9, 'ArrowRight for ~1 s moved x by %r (expected ~1.2)' % (None if x1 is None else x1 - x0,)
+                box = page.locator('#demo-map .dm-tag[data-tag="TEST1"] .dm-dot').bounding_box()
+                bx, by = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+                page.mouse.move(bx, by)
+                page.mouse.down()
+                for i in range(1, 9):
+                    page.mouse.move(bx + 12 * i, by + 6 * i)
+                    page.wait_for_timeout(50)
+                page.mouse.up()
+                page.wait_for_timeout(700)
+                x2 = tag_x('TEST1')
+                assert x2 is not None and x2 > x1 + 0.3, 'dragging TEST1 right moved x from %r to %r' % (x1, x2)
+                assert not any(p.get('tag') == 'TEST1' for p in place_requests), 'a test tag drag must not use place'
+                shot(page, 'test-tag.png')
+                page.click('[data-tt-rm="TEST1"]')
+                wait_for(page, lambda: page.locator('.demo-tt').count() == 0, 'the test tag chip removed', 5)
+                wait_for(page, lambda: tag_x('TEST1') is None, 'TEST1 fading out after the 1 s freshness', 6)
+            group('test tag', test_tag)
+
             browser.close()
         # a page or console error anywhere in the run is a failure
         if report['page_errors'] or report['console_errors']:
@@ -398,7 +444,7 @@ def run(base_url, output):
             print('Could not restore the server state:', error, file=sys.stderr)
         report['place_requests_last'] = place_requests[-3:]
         report['finished_at'] = datetime.now(timezone.utc).isoformat()
-        report['all_passed'] = not report['failed'] and not report['fatal'] and len(report['groups']) == 5
+        report['all_passed'] = not report['failed'] and not report['fatal'] and len(report['groups']) == 6
         (output / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
         print('Report:', output / 'report.json')
     return 0 if report['all_passed'] else 1

@@ -143,3 +143,39 @@ $body | curl.exe -X POST http://127.0.0.1:8000/api/positions/ingest `
 Check it worked: open the dashboard `#demo`, switch to **Real-time**, turn
 **Actual** on, and open **Source status**. `uwb-kit-1` should show
 `actual · 0.2 s ago · used`, and the tag appears as a solid dot on the map.
+
+## No hardware? Use the test tag or scripts/send_positions.py
+
+Both send positions as `source: "test"` or `"script"`, `kind: "actual"`, with
+Gaussian noise (sigma 0.10 m per axis) every 0.2 s, so the fog node treats them
+like a real kit. They show up only in **Real-time with Actual on**.
+
+**Test tag (in the browser).** On `#demo`, switch to Real-time, turn Actual on
+and press **Add test tag**. You get `TEST1`, `TEST2`, ... as solid dots by the
+door. Drag one with the mouse or a finger, or select it (click its chip) and
+hold the arrow keys: it walks at 1.2 m/s. The faint dashed ring is its true
+position; the solid dot is what the server reports. Press the **×** on a chip
+to remove it. The first test tag is followed automatically, so the phone panel
+shows it. On the phone page (`phone.html`, or the panel in the monitor), the
+**Move me** switch (Real-time only) lets you drag your own dot on the phone map.
+
+**Script (from a terminal, standard library only):**
+
+```bash
+# Walk past all 7 booths, 8 s at each, until Ctrl+C
+python scripts/send_positions.py --walk
+
+# One round only, as tag T01, exact positions (no noise)
+python scripts/send_positions.py --walk --once --noise 0 --tag T01
+
+# Replay a recorded path (header row t,x,y; t in seconds) at real speed, then stop
+python scripts/send_positions.py --csv path.csv --tag T02
+
+# A server on another computer
+python scripts/send_positions.py --walk --url http://192.168.0.20:8000
+```
+
+The `--walk` route goes door, then the middle of each booth's presence strip in
+`booths.json` order, then back to the door, going round the tables. It
+stops with a one-line error (exit status 1) if the server rejects a message
+(HTTP 422) or cannot be reached.

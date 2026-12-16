@@ -128,6 +128,7 @@
     }
     lastMode = snap.mode;
     state.snapshot = snap;
+    if (snap.mode !== 'realtime' && testNames().length) releaseTestTags();   // test tags exist only in Real-time
 
     for (const e of snap.events || []) {
       if (e && (e.kind === 'arrive' || e.kind === 'leave')) state.events.unshift(e);
@@ -182,6 +183,8 @@
           '<button type="button" class="button demo-small" id="demo-sim-restart">Restart</button></span>' +
         '<label class="demo-people" for="demo-people"><span class="demo-label">People</span>' +
           '<input type="number" id="demo-people" min="1" max="60" step="1" value="25" inputmode="numeric"></label>' +
+        '<span class="demo-test" id="demo-test"><button type="button" class="button demo-small" id="demo-add-test">Add test tag</button>' +
+          '<span class="demo-test-list" id="demo-test-list" aria-label="Test tags"></span></span>' +
         '<span class="demo-bar-end">' +
           '<span class="demo-plink"><button type="button" class="button demo-small" id="demo-phone-link" aria-expanded="false" aria-controls="demo-qr-pop">Phone link</button>' +
             '<div class="demo-qr-pop" id="demo-qr-pop" role="dialog" aria-label="Open the phone view on a phone" hidden></div></span>' +
@@ -214,7 +217,7 @@
                 '<defs><filter id="demo-blur-crowd" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="9"/></filter>' +
                 '<filter id="demo-blur-follow" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="4"/></filter></defs>' +
                 '<g id="demo-l-base"></g><g id="demo-l-booths"></g><g id="demo-l-heat"></g><g id="demo-l-furniture"></g>' +
-                '<g id="demo-l-counts"></g><g id="demo-l-path"></g><g id="demo-l-truth"></g><g id="demo-l-tags"></g>' +
+                '<g id="demo-l-counts"></g><g id="demo-l-path"></g><g id="demo-l-truth"></g><g id="demo-l-test"></g><g id="demo-l-tags"></g>' +
               '</svg><span class="demo-offline" id="demo-offline" hidden>Disconnected · reconnecting…</span></div>' +
               '<aside class="demo-map-side" aria-label="Map legend and followed person">' +
                 '<div class="demo-side-block"><span class="mini-label">FOLLOWED</span><div id="demo-followed">Nobody yet</div></div>' +
@@ -310,6 +313,7 @@
       act('hide', { id: b.dataset.hide }, 'Hidden from the feed and the booth card.');
     });
     wireDrag();
+    wireTestTags();
     wirePhoneLink();
     fitHeight();
     window.addEventListener('resize', fitHeight);
@@ -469,6 +473,7 @@
     chip.title = st.length ? st.map(x => x.source + ' (' + x.kind + ') · ' + (fin(x.last_age) ? x.last_age.toFixed(1) + ' s ago' : '—') + (x.used ? '' : ' · not used')).join('\n') : 'Nothing is sending positions.';
 
     renderSourceList(st);
+    renderTestUi(s);
 
     const sim = s.sim || {};
     const simChip = $('demo-sim-chip');
@@ -560,8 +565,9 @@
       if (!p) { noFix.push(t); continue; }
       const x = u(p[0]), y = u(p[1]);
       const isF = t.tag === followTag;
-      const cls = 'dm-tag ' + (t.kind === 'simulated' ? 'is-sim' : 'is-actual') + (isF ? ' is-followed' : '');
-      const label = esc(t.tag) + ' · ' + (t.kind === 'simulated' ? 'simulated' : 'actual') + (t.booth ? ' · at ' + esc(boothName(t.booth)) : '') + (isF ? ' · followed (drag to move)' : ' · click to follow');
+      const isT = isTestOwned(t.tag);
+      const cls = 'dm-tag ' + (t.kind === 'simulated' ? 'is-sim' : 'is-actual') + (isF ? ' is-followed' : '') + (isT ? ' is-test' : '');
+      const label = esc(t.tag) + ' · ' + (t.kind === 'simulated' ? 'simulated' : 'actual') + (t.booth ? ' · at ' + esc(boothName(t.booth)) : '') + (isT ? ' · test tag (drag, or arrow keys)' : isF ? ' · followed (drag to move)' : ' · click to follow');
       tg += '<g class="' + cls + '" data-tag="' + esc(t.tag) + '" transform="translate(' + x + ' ' + y + ')"><title>' + label + '</title>' +
         '<circle r="' + (isF ? 32 : 24) + '" class="dm-hit"/>' +
         (isF ? '<circle r="25" class="dm-ring"/>' : '') +
@@ -569,6 +575,7 @@
         (isF ? '<text y="-34" text-anchor="middle" class="dm-tag-label">' + esc(t.tag) + '</text>' : '') + '</g>';
     }
     $('demo-l-tags').innerHTML = tg;
+    renderTestTrue();
 
     // side panel
     const ft = tags.find(t => t.tag === followTag);
@@ -713,7 +720,7 @@
     if (!d) return;
     drag = null;
     clearTimeout(d.timer);
-    if (send && d.followed && d.moved) {
+    if (send && d.followed && d.moved && !d.test) {
       sendPlace(d, false);
       dropped = { tag: d.tag, x: d.x, y: d.y, until: Date.now() + 700 };   // no jump back before the next frame
     }
@@ -729,17 +736,23 @@
       if (!known) return;
       const p = toMetres(e);
       if (!p) return;
-      drag = { tag, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, x: p[0], y: p[1], moved: false, followed: tag === s.follow, lastSent: 0, timer: null };
+      drag = { tag, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, x: p[0], y: p[1], moved: false, followed: tag === s.follow, lastSent: 0, timer: null, test: isTestOwned(tag) };
+      if (drag.test) selectTest(tag);
       try { svg.setPointerCapture(e.pointerId); } catch (_) { /* pointer already gone */ }
       e.preventDefault();
     });
     svg.addEventListener('pointermove', e => {
       if (!drag || e.pointerId !== drag.pointerId) return;
       if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 4) return;
-      if (!drag.followed) return;            // only the followed tag can be dragged
+      if (!drag.followed && !drag.test) return;   // only the followed tag (or a test tag) can be dragged
       const p = toMetres(e);
       if (!p) return;
       drag.moved = true;
+      if (drag.test) {                       // a test tag is moved here, not on the server: its samples carry the move
+        window.LocusTestTag.set(drag.tag, p[0], p[1], 'monitor');
+        renderTestTrue();
+        return;
+      }
       drag.x = p[0]; drag.y = p[1];
       if (state.snapshot) renderMap(state.snapshot);
       const wait = PLACE_EVERY_MS - (Date.now() - drag.lastSent);
@@ -768,6 +781,110 @@
     // fallback: a release outside the map (or a lost capture) still ends the drag with dragging: false
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
+  }
+
+  // ------------------------------------------------------------ test tags (a demo without UWB hardware)
+  // The page owns each test tag's true position (window.LocusTestTag) and posts noisy samples of it; the map shows the
+  // server's noisy position like any actual tag, plus a faint ring at the true position.
+  const TT_SPEED = 1.2;                    // m/s with an arrow key held
+  const TT_WHY = 'Switch to Real-time with Actual on';
+  let selTest = null, ttKey = '';
+  const testNames = () => window.LocusTestTag ? window.LocusTestTag.ownedBy('monitor') : [];
+  const isTestOwned = tag => testNames().includes(tag);
+  function canTest(s) { return !!s && s.mode === 'realtime' && !!(s.sources && s.sources.actual); }
+  function selectTest(tag) { selTest = tag; ttKey = ''; if (state.snapshot) renderTestUi(state.snapshot); }
+  function releaseTestTags() {
+    if (window.LocusTestTag) window.LocusTestTag.releaseAll('monitor');
+    selTest = null; ttKey = '';
+    renderTestTrue();
+    if (state.snapshot) renderTestUi(state.snapshot);
+  }
+  async function addTestTag() {
+    const s = state.snapshot, T = window.LocusTestTag;
+    if (!T || !state.venue || !canTest(s)) { say(TT_WHY + '.', true); return; }
+    T.setRoom(state.venue.room.width, state.venue.room.depth);
+    const name = T.nextName(s.tags.map(t => t.tag));
+    const k = testNames().length, door = state.venue.door || [0.5, 1.5];
+    T.set(name, door[0] + 0.3, Math.max(0.3, door[1] - 0.2 * (k % 6)), 'monitor');   // near the door, inside the room
+    selectTest(name);
+    renderTestTrue();
+    if (!s.follow) {                       // nothing followed yet: the phone panel shows the new tag
+      followPendingUntil = Date.now() + 2000;
+      await T.flush();                     // the hub knows the tag before it is asked to follow it
+      act('follow', { tag: name });
+    }
+  }
+  function renderTestUi(s) {
+    const btn = $('demo-add-test');
+    if (!btn) return;
+    const ok = canTest(s);
+    btn.disabled = !ok;
+    btn.title = ok ? 'Add a tag you can drag or move with the arrow keys; it sends its position like a UWB kit' : TT_WHY;
+    const names = testNames();
+    const key = names.join(',') + '|' + selTest;
+    if (key === ttKey) return;
+    ttKey = key;
+    $('demo-test-list').innerHTML = names.map(n =>
+      '<span class="demo-tt' + (n === selTest ? ' is-sel' : '') + '"><button type="button" class="demo-tt-name" data-tt-sel="' + esc(n) + '" title="Select ' + esc(n) + ' for the arrow keys" aria-pressed="' + (n === selTest) + '">' + esc(n) + '</button>' +
+      '<button type="button" class="demo-tt-x" data-tt-rm="' + esc(n) + '" aria-label="Remove ' + esc(n) + '" title="Remove ' + esc(n) + '">×</button></span>').join('');
+  }
+  function renderTestTrue() {
+    const layer = $('demo-l-test');
+    if (!layer) return;
+    layer.innerHTML = testNames().map(n => {
+      const p = window.LocusTestTag.get(n);
+      return p ? '<circle class="dm-testtrue" cx="' + u(p[0]) + '" cy="' + u(p[1]) + '" r="20"><title>' + esc(n) + ' true position</title></circle>' : '';
+    }).join('');
+  }
+  function typingTarget(el) {
+    if (!el || !el.tagName) return false;
+    const t = el.tagName;
+    if (t === 'INPUT') return !/^(checkbox|button|submit|reset)$/i.test(el.type);
+    return t === 'TEXTAREA' || t === 'SELECT' || el.isContentEditable;
+  }
+  function wireTestTags() {
+    const T = window.LocusTestTag;
+    if (!T) { const b = $('demo-add-test'); if (b) { b.disabled = true; b.title = 'Test tags are unavailable (testtag.js did not load)'; } return; }
+    T.onError(msg => say(msg, true));
+    T.onChange(() => { ttKey = ''; if (state.snapshot) renderTestUi(state.snapshot); });
+    $('demo-add-test').addEventListener('click', addTestTag);
+    $('demo-test-list').addEventListener('click', e => {
+      const rm = e.target.closest('[data-tt-rm]'), sel = e.target.closest('[data-tt-sel]');
+      if (rm) {
+        const n = rm.getAttribute('data-tt-rm');
+        T.release(n, 'monitor');
+        if (selTest === n) selTest = testNames().slice(-1)[0] || null;
+        ttKey = ''; renderTestTrue(); if (state.snapshot) renderTestUi(state.snapshot);
+      } else if (sel) selectTest(sel.getAttribute('data-tt-sel'));
+    });
+    // arrow keys move the selected test tag smoothly while held (a frame loop, not key-repeat steps)
+    const held = new Set();
+    let raf = 0, last = 0;
+    const stop = () => { held.clear(); cancelAnimationFrame(raf); raf = 0; };
+    const frame = now => {
+      raf = 0;
+      if (!held.size) return;
+      const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+      last = now;
+      const dx = (held.has('ArrowRight') ? 1 : 0) - (held.has('ArrowLeft') ? 1 : 0);
+      const dy = (held.has('ArrowDown') ? 1 : 0) - (held.has('ArrowUp') ? 1 : 0);
+      const cur = selTest && T.get(selTest);
+      if ((dx || dy) && cur) {
+        const n = Math.hypot(dx, dy);
+        T.set(selTest, cur[0] + dx / n * TT_SPEED * dt, cur[1] + dy / n * TT_SPEED * dt, 'monitor');
+        renderTestTrue();
+      }
+      raf = requestAnimationFrame(frame);
+    };
+    window.addEventListener('keydown', e => {
+      if (!/^Arrow(Left|Right|Up|Down)$/.test(e.key) || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (page.hidden || typingTarget(document.activeElement) || !selTest || !T.has(selTest)) return;
+      e.preventDefault();
+      held.add(e.key);
+      if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
+    });
+    window.addEventListener('keyup', e => { held.delete(e.key); if (!held.size) stop(); });
+    window.addEventListener('blur', stop);
   }
 
   // ------------------------------------------------------------ phone link (QR when the server is on the LAN)
@@ -870,6 +987,7 @@
 
   function onRoute() {
     const isDemo = location.hash.slice(1).split('?')[0] === 'demo';
+    if (window.LocusTestTag) { if (isDemo) window.LocusTestTag.resume(); else window.LocusTestTag.pause(); }   // not on screen: send nothing
     if (isDemo) { start(); requestAnimationFrame(fitHeight); render(); }
   }
   window.addEventListener('hashchange', onRoute);

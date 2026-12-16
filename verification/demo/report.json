@@ -1,12 +1,13 @@
 {
-  "started_at": "2026-12-16T17:10:44.495066+00:00",
+  "started_at": "2026-12-16T17:22:22.891649+00:00",
   "base_url": "http://127.0.0.1:8014",
   "groups": {
     "layout": "pass",
     "simulation crowd": "pass",
     "review flow": "pass",
     "drag release": "pass",
-    "reset": "pass"
+    "reset": "pass",
+    "test tag": "pass"
   },
   "screenshots": [
     "verification\\demo\\layout-1920x1080.png",
@@ -16,37 +17,16 @@
     "verification\\demo\\simulation.png",
     "verification\\demo\\review-flow.png",
     "verification\\demo\\drag.png",
-    "verification\\demo\\reset.png"
+    "verification\\demo\\reset.png",
+    "verification\\demo\\test-tag.png"
   ],
   "page_errors": [],
   "console_errors": [],
   "failed": [],
   "fatal": null,
   "browser_version": "151.0.7922.34",
-  "sim_tags_after_s": 0.3,
-  "place_requests_last": [
-    {
-      "action": "place",
-      "tag": "S001",
-      "x": 3.135,
-      "y": 1.418,
-      "dragging": true
-    },
-    {
-      "action": "place",
-      "tag": "S001",
-      "x": 3.259,
-      "y": 1.501,
-      "dragging": true
-    },
-    {
-      "action": "place",
-      "tag": "S001",
-      "x": 3.259,
-      "y": 1.501,
-      "dragging": false
-    }
-  ],
-  "finished_at": "2026-12-16T17:11:41.853112+00:00",
+  "sim_tags_after_s": 0.0,
+  "place_requests_last": [],
+  "finished_at": "2026-12-16T17:23:51.318940+00:00",
   "all_passed": true
 }

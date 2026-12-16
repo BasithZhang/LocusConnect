@@ -222,3 +222,14 @@
 .demo-qr-url{display:flex;gap:6px}
 .demo-qr-url input{flex:1;min-width:0;border:1px solid #CBD8E8;border-radius:6px;padding:4px 7px;font-size:11.5px;color:var(--text);background:#F8FAFD}
 @media (max-width:480px){.demo-qr-pop{position:fixed;left:12px;right:12px;top:64px;width:auto}}
+
+/* test tags (no hardware): add button, chips with a remove x; the server's noisy dot stays solid, the true position is a faint ring */
+.demo-test{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px}
+.demo-test-list{display:inline-flex;flex-wrap:wrap;gap:4px}
+.demo-tt{display:inline-flex;align-items:center;border:1px solid #C9D6E6;border-radius:999px;background:#fff;font-size:11px;font-weight:600;overflow:hidden}
+.demo-tt.is-sel{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+.demo-tt button{border:0;background:transparent;font:inherit;color:#33506F;padding:4px 7px;cursor:pointer}
+.demo-tt .demo-tt-x{padding:4px 8px 4px 4px;font-size:14px;line-height:1}
+.demo-tt button:hover{color:var(--coral)}
+.dm-tag.is-test{cursor:grab;touch-action:none}
+.dm-testtrue{fill:none;stroke:var(--blue);stroke-width:3;stroke-dasharray:6 6;opacity:.45;pointer-events:none}

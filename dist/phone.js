@@ -184,6 +184,10 @@
       showForm: false,
       reviewBusy: false,
       photoBusy: false,
+      move: false,                                  // "Move me" is on (Real-time only)
+      moveTag: null,                                // the tag Move me sends as
+      moveGrace: 0,                                 // until when a follow we just asked for may still be on its way
+      dragging: false,
     };
 
     container.classList.add('ph-host');
@@ -201,6 +205,8 @@
           '<section class="ph-view ph-v-map" aria-label="Map">' +
             '<div class="ph-mapbox"><svg class="ph-map" viewBox="-25 -45 950 770" role="img" aria-label="Venue map: tap a booth to open it"></svg></div>' +
             '<p class="ph-fix"></p>' +
+            '<div class="ph-move"><label class="ph-move-label"><input type="checkbox" class="ph-move-cb"> Move me</label>' +
+              '<small class="ph-move-note"></small></div>' +
             '<h3 class="ph-h">Near you</h3><ul class="ph-near"></ul>' +
           '</section>' +
           '<section class="ph-view ph-v-booth" aria-label="Booth" hidden></section>' +
@@ -219,7 +225,7 @@
       venue: q('.ph-venue'), who: q('.ph-who'), mode: q('.ph-mode'), simchip: q('.ph-simchip'), conn: q('.ph-conn'),
       map: q('.ph-map'), fix: q('.ph-fix'), near: q('.ph-near'), body: q('.ph-body'),
       vMap: q('.ph-v-map'), vBooth: q('.ph-v-booth'), vVisits: q('.ph-v-visits'), vPicker: q('.ph-v-picker'),
-      toast: q('.ph-toast'), badge: q('.ph-badge'),
+      toast: q('.ph-toast'), badge: q('.ph-badge'), moveCb: q('.ph-move-cb'), moveNote: q('.ph-move-note'),
     };
 
     // ------------------------------------------------ helpers
@@ -287,9 +293,14 @@
     function onFrame(snap) {
       if (st.mode !== null && snap.mode !== st.mode) { resetSession(); toast('Switched to ' + (MODE_LABEL[snap.mode] || snap.mode) + '.'); }
       st.mode = snap.mode;
+      if (st.move && snap.mode !== 'realtime') stopMove();
       if (!standalone) {
         const tag = snap.follow || null;
-        if (tag !== st.tag) { st.tag = tag; resetSession(); }
+        const waiting = st.move && Date.now() < st.moveGrace && tag !== st.moveTag;   // our follow is still on its way
+        if (tag !== st.tag && !waiting) {
+          if (st.move && tag !== st.moveTag) stopMove();                              // someone else is followed now
+          st.tag = tag; resetSession();
+        }
       }
       st.snap = snap;
       if (st.tag) {
@@ -386,11 +397,14 @@
       if (!mapBuilt) buildMap();
       const t = me(), p = myPos();
       const dot = el.map.querySelector('.pm-me');
-      if (p) {
+      const lp = st.move && TT() && st.tag ? TT().get(st.tag) : null;     // while moving, the dot follows the finger
+      const dp = lp || p;
+      if (dp) {
         dot.removeAttribute('hidden');
-        dot.setAttribute('transform', 'translate(' + u(p[0]) + ' ' + u(p[1]) + ')');
+        dot.setAttribute('transform', 'translate(' + u(dp[0]) + ' ' + u(dp[1]) + ')');
         dot.classList.toggle('is-sim', !!t && t.kind === 'simulated');
       } else dot.setAttribute('hidden', '');
+      renderMove();
       el.fix.textContent = !st.tag ? (standalone ? '' : 'Nobody is followed. Pick a person on the monitor.')
         : !t ? 'Waiting for ' + st.tag + ' to send a position…'
         : !p ? 'No position right now. Looking for you…'
@@ -532,15 +546,105 @@
     let pickerKey = '';
     function renderPicker() {
       const tags = st.snap ? st.snap.tags.slice().sort((a, b) => String(a.tag).localeCompare(String(b.tag))) : [];
-      const k = tags.map(t => t.tag + t.kind + (t.booth || '')).join(',') + (st.snap ? 1 : 0);
+      const canNew = canMove();
+      const k = tags.map(t => t.tag + t.kind + (t.booth || '')).join(',') + (st.snap ? 1 : 0) + (canNew ? 'm' : '');
       if (k === pickerKey) return;
       pickerKey = k;
       el.vPicker.innerHTML = '<h3 class="ph-title">Who are you?</h3><p class="ph-muted">Pick the tag you are wearing. This phone only watches it; the organizer\'s monitor is not changed.</p>' +
         (!st.snap ? '<p class="ph-muted">Connecting…</p>'
           : tags.length ? '<ul class="ph-picks">' + tags.map(t => '<li><button type="button" class="ph-row" data-pick="' + esc(t.tag) + '"><span class="ph-row-main"><strong>' + esc(t.tag) + '</strong><small>' +
             (t.kind === 'simulated' ? 'Simulated person' : 'Actual tag') + (t.booth ? ' · at ' + esc(boothName(t.booth)) : '') + '</small></span><span class="ph-dist">›</span></button></li>').join('') + '</ul>'
-            : '<div class="ph-empty"><strong>No tags yet</strong><span>Nothing is sending positions. Start the simulator or a tag, and they appear here.</span></div>');
+            : '<div class="ph-empty"><strong>No tags yet</strong><span>Nothing is sending positions. Start the simulator or a tag, and they appear here.</span></div>') +
+        (canNew ? '<p class="ph-muted">No tag with you? Use a test tag.</p><button type="button" class="ph-row ph-move-new" data-move-new><span class="ph-row-main"><strong>Move me</strong><small>Drag your own dot on the map</small></span><span class="ph-dist">›</span></button>' : '');
     }
+
+    // ------------------------------------------------ Move me (Real-time only): a test tag you drag on this map
+    // The page keeps the true position and posts noisy samples of it (testtag.js, source "test", kind "actual").
+    // For a TEST# tag it keeps sending while Move me is on. For any other tag (a real kit, a simulated person) it
+    // sends only while the finger is down, so the kit takes over again as soon as you let go.
+    const TT = () => window.LocusTestTag || null;
+    const canMove = () => !!(TT() && st.snap && st.snap.mode === 'realtime' && st.snap.sources && st.snap.sources.actual);
+    function renderMove() {
+      const rt = !!(st.snap && st.snap.mode === 'realtime');
+      const can = canMove();
+      el.moveCb.disabled = !can && !st.move;
+      el.moveCb.checked = st.move;
+      el.map.classList.toggle('is-moving', st.move);
+      el.moveNote.textContent = st.move
+        ? (TT().isTestName(st.moveTag) ? 'Drag on the map to move ' + st.moveTag + '.' : 'Drag on the map. While you hold it, this replaces the position of ' + st.moveTag + '.')
+        : !TT() ? 'Not available on this page.'
+        : !rt ? 'Real-time only.'
+        : !can ? 'Turn Actual on in the monitor to use this.' : '';
+    }
+    const startSpot = () => {
+      const d = st.venue && Array.isArray(st.venue.door) ? st.venue.door : [0.5, 1.5];
+      return [d[0] + 0.3, d[1]];
+    };
+    async function startMove(newTag) {
+      if (!canMove() || !st.venue) { renderMove(); return; }
+      const T = TT();
+      T.setRoom(st.venue.room.width, st.venue.room.depth);
+      let tag = st.tag;
+      if (!tag || newTag) {                         // no tag yet: make the next free TEST#
+        tag = T.nextName(st.snap.tags.map(t => t.tag));
+        const [x, y] = startSpot();
+        T.set(tag, x, y, 'phone');
+        st.moveTag = tag; st.move = true; st.moveGrace = Date.now() + 2500;
+        if (standalone) {
+          st.tag = tag; resetSession();
+          try { const url = new URL(location.href); url.searchParams.set('tag', tag); history.replaceState(null, '', url); } catch (_) { /* the tag still works for this page */ }
+          setView('map');
+        } else {
+          await T.flush();                          // the hub knows the tag before it is asked to follow it
+          try { await (opts.source || window.LocusDemo).control('follow', { tag }); } catch (_) { /* the monitor shows the error */ }
+          st.tag = tag; resetSession();
+        }
+      } else {
+        st.moveTag = tag; st.move = true;
+        if (T.isTestName(tag)) {                    // keep sending from where the tag is now: no jump
+          const cur = T.get(tag) || myPos() || startSpot();
+          T.set(tag, cur[0], cur[1], 'phone');
+        } else toast(tag + ' is a kit tag: your drag overrides it while you hold it.');
+      }
+      render();
+    }
+    function stopMove() {
+      const tag = st.moveTag;
+      st.move = false; st.moveTag = null; st.dragging = false;
+      if (tag && TT()) TT().release(tag, 'phone');
+      if (el && el.moveCb) renderMove();
+    }
+    function mapPoint(e) {
+      const ctm = el.map.getScreenCTM();
+      if (!ctm || !st.venue) return null;
+      const pt = el.map.createSVGPoint();
+      pt.x = e.clientX; pt.y = e.clientY;
+      const m = pt.matrixTransform(ctm.inverse());
+      return TT().place(m.x / S, m.y / S);
+    }
+    function moveTo(e) {
+      const p = mapPoint(e);
+      if (p && st.moveTag) { TT().set(st.moveTag, p[0], p[1], 'phone'); renderMap(); }
+    }
+    el.map.addEventListener('pointerdown', e => {
+      if (!st.move || e.button > 0 || !st.moveTag) return;
+      st.dragging = true;
+      try { el.map.setPointerCapture(e.pointerId); } catch (_) { /* pointer already gone */ }
+      e.preventDefault();
+      moveTo(e);
+    });
+    el.map.addEventListener('pointermove', e => { if (st.move && st.dragging) moveTo(e); });
+    const endMove = () => {
+      if (!st.dragging) return;
+      st.dragging = false;
+      if (st.move && st.moveTag && TT() && !TT().isTestName(st.moveTag)) {   // a kit tag is only overridden while held
+        TT().release(st.moveTag, 'phone');
+      }
+    };
+    el.map.addEventListener('pointerup', endMove);
+    el.map.addEventListener('pointercancel', endMove);
+    el.map.addEventListener('lostpointercapture', endMove);
+    el.moveCb.addEventListener('change', () => { if (el.moveCb.checked) startMove(false); else { stopMove(); render(); } });
 
     // ------------------------------------------------ actions
     async function postReview() {
@@ -613,6 +717,8 @@
     // ------------------------------------------------ wiring
     root.addEventListener('click', e => {
       const t = e.target;
+      if (t.closest('[data-move-new]')) { startMove(true); return; }
+      if (st.move && t.closest('.ph-map')) return;     // a drag on the map is not a tap on a booth
       const open = t.closest('[data-open]');
       if (open) { openBooth(open.getAttribute('data-open'), false); return; }
       const mapBooth = t.closest('.pm-booth');
@@ -680,6 +786,7 @@
     return {
       get tag() { return st.tag; },
       destroy() {
+        stopMove();
         unsubscribe(); offConn();
         if (source.close) source.close();
         clearTimeout(toastTimer);
