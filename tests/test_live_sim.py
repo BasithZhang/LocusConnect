@@ -268,3 +268,13 @@ def test_run_live_survives_exceptions():
 
     asyncio.run(go())
     assert Boom.calls >= 3
+
+
+def test_classic_crowd_still_runs():
+    pytest.importorskip("jupedsim")
+    from backend.live_crowd_classic import ClassicCrowd
+    crowd = ClassicCrowd(load_venue(), people=6, seed=1)
+    seen = set()
+    for _ in range(150):
+        seen.update(t for t, _, _ in crowd.step(0.2))
+    assert len(seen) >= 4
