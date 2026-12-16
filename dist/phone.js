@@ -578,7 +578,7 @@
     }
     const startSpot = () => {
       const d = st.venue && Array.isArray(st.venue.door) ? st.venue.door : [0.5, 1.5];
-      return [d[0] + 0.3, d[1]];
+      return [(d[0] + d[1]) / 2, 0.5];   // the door is an x range on y=0
     };
     async function startMove(newTag) {
       if (!canMove() || !st.venue) { renderMove(); return; }

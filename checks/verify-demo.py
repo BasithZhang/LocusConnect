@@ -389,7 +389,9 @@ def run(base_url, output):
                 set_mode(page, 'simulation', actual=False, simulated=True)
                 assert page.locator('#demo-add-test').is_disabled(), 'Add test tag should be disabled in Simulation'
                 assert 'Real-time' in (page.get_attribute('#demo-add-test', 'title') or ''), 'disabled button has no reason'
+                wait_for(page, lambda: page.inner_text('#mode-badge-text') == 'SIMULATION', 'top-bar badge says SIMULATION', 10)
                 set_mode(page, 'realtime', actual=True, simulated=False)
+                wait_for(page, lambda: page.inner_text('#mode-badge-text') == 'REAL-TIME', 'top-bar badge says REAL-TIME', 10)
                 control(base, 'follow', tag=None)
                 wait_for(page, lambda: page.locator('#demo-add-test').is_enabled(), 'Add test tag enabled in Real-time', 10)
                 wait_for(page, lambda: page.evaluate('!window.LocusDemo.state.snapshot.follow'), 'nobody followed on the page', 10)

@@ -128,6 +128,7 @@
     }
     lastMode = snap.mode;
     state.snapshot = snap;
+    syncModeBadge();
     if (snap.mode !== 'realtime' && testNames().length) releaseTestTags();   // test tags exist only in Real-time
 
     for (const e of snap.events || []) {
@@ -805,7 +806,7 @@
     T.setRoom(state.venue.room.width, state.venue.room.depth);
     const name = T.nextName(s.tags.map(t => t.tag));
     const k = testNames().length, door = state.venue.door || [0.5, 1.5];
-    T.set(name, door[0] + 0.3, Math.max(0.3, door[1] - 0.2 * (k % 6)), 'monitor');   // near the door, inside the room
+    T.set(name, (door[0] + door[1]) / 2, 0.5 + 0.25 * (k % 6), 'monitor');   // door = x range on y=0: just inside it, staggered down
     selectTest(name);
     renderTestTrue();
     if (!s.follow) {                       // nothing followed yet: the phone panel shows the new tag
@@ -985,8 +986,18 @@
   };
   window.LocusDemo = api;
 
+  // The top bar's mode badge says SIMULATION on every page; on #demo it follows the demo's own mode.
+  function syncModeBadge() {
+    const text = document.getElementById('mode-badge-text');
+    if (!text) return;
+    const onDemo = location.hash.slice(1).split('?')[0] === 'demo';
+    const mode = onDemo && state.snapshot ? state.snapshot.mode : 'simulation';
+    text.textContent = mode === 'realtime' ? 'REAL-TIME' : 'SIMULATION';
+  }
+
   function onRoute() {
     const isDemo = location.hash.slice(1).split('?')[0] === 'demo';
+    syncModeBadge();
     if (window.LocusTestTag) { if (isDemo) window.LocusTestTag.resume(); else window.LocusTestTag.pause(); }   // not on screen: send nothing
     if (isDemo) { start(); requestAnimationFrame(fitHeight); render(); }
   }
