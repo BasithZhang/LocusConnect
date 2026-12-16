@@ -1,0 +1,288 @@
+"""HTTP and WebSocket API of the attendee demo (spec 7.1-7.7).
+
+Routes: GET /api/demo/venue, POST /api/positions/ingest, WS /ws/positions/ingest, WS /ws/demo,
+POST /api/demo/control, POST /api/demo/review, POST /api/demo/photo, GET /api/demo/photo/{id}.
+
+`DemoStream.frame()` is the only caller of `hub.snapshot()`: the 4 Hz producer in app.py calls it, it ticks the hub,
+takes one snapshot and puts that same object on every /ws/demo client's queue. Commands the hub queues for the live
+simulator (`hub.commands`) are sent to every open /ws/positions/ingest socket by `flush()`.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import binascii
+import time
+from contextlib import suppress
+from typing import Any, Literal
+
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+from backend.attendee import MAX_PHOTO_BYTES, MAX_TEXT, DemoHub, IngestMessage, NotVisited, PhotoTooLarge
+
+FRAME_S = 0.25          # 4 Hz snapshots
+SEND_TIMEOUT_S = 2.0
+QUEUE_LEN = 4           # frames or commands waiting for a slow client; the oldest is dropped
+MAX_PHOTO_B64 = (MAX_PHOTO_BYTES + 2) // 3 * 4 + 64   # base64 of 2 MB, plus room for a data-URL prefix
+
+_NEEDS: dict[str, set[str]] = {
+    "mode": {"mode"}, "sources": {"actual", "simulated"}, "follow": {"tag"}, "reset": set(),
+    "auto_reset": {"on"}, "people": {"n"}, "place": {"tag", "x", "y", "dragging"}, "clear_trails": set(),
+    "hide": {"id"},
+}
+
+
+class DemoControl(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    action: Literal["mode", "sources", "follow", "reset", "auto_reset", "people", "place", "clear_trails", "hide"]
+    mode: Literal["simulation", "realtime"] | None = None
+    actual: bool | None = None
+    simulated: bool | None = None
+    tag: str | None = Field(default=None, min_length=1, max_length=32)   # follow: null stops following
+    on: bool | None = None
+    n: int | None = Field(default=None, ge=1, le=60)
+    x: float | None = Field(default=None, ge=-50, le=50, allow_inf_nan=False)
+    y: float | None = Field(default=None, ge=-50, le=50, allow_inf_nan=False)
+    dragging: bool | None = None
+    id: str | None = Field(default=None, min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def valid_payload(self):
+        given = self.model_fields_set - {"action"}
+        need = _NEEDS[self.action]
+        if given != need:
+            raise ValueError(f"Action '{self.action}' takes {sorted(need) or 'no values'}.")
+        if self.action != "follow" and any(getattr(self, k) is None for k in need):
+            raise ValueError(f"Action '{self.action}' needs a value for each of {sorted(need)}.")
+        return self
+
+
+class ReviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    tag: str = Field(min_length=1, max_length=32)
+    booth_id: str = Field(min_length=1, max_length=64)
+    stars: int = Field(ge=1, le=5)
+    text: str = Field(default="", max_length=MAX_TEXT)
+
+
+class PhotoRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    tag: str = Field(min_length=1, max_length=32)
+    booth_id: str = Field(min_length=1, max_length=64)
+    jpeg_base64: str
+
+
+def _short_error(error: ValidationError) -> str:
+    """First validation problem as 'loc: msg' (never the input value)."""
+    e = error.errors()[0]
+    loc = ".".join(str(p) for p in e["loc"])
+    return f"invalid message: {loc + ': ' if loc else ''}{e['msg']}"[:200]
+
+
+def _put(queue: asyncio.Queue, item: Any) -> None:
+    """Non-blocking put; a full queue (slow client) drops its oldest item."""
+    while True:
+        try:
+            queue.put_nowait(item)
+            return
+        except asyncio.QueueFull:
+            with suppress(asyncio.QueueEmpty):
+                queue.get_nowait()
+
+
+class DemoStream:
+    """Fan-out for /ws/demo snapshots and simulator commands. All methods run on the event loop."""
+
+    def __init__(self, hub: DemoHub):
+        self.hub = hub
+        self.clock = time.time          # tests replace this with a fake clock
+        self.viewers: set[asyncio.Queue] = set()   # /ws/demo clients
+        self.senders: set[asyncio.Queue] = set()   # /ws/positions/ingest sockets (live simulator, kits)
+
+    def frame(self) -> dict:
+        now = self.clock()
+        self.hub.tick(now)
+        snap = self.hub.snapshot(now)
+        for q in self.viewers:
+            _put(q, snap)
+        self.flush()
+        return snap
+
+    def flush(self) -> None:
+        cmds = list(self.hub.commands)
+        self.hub.commands.clear()
+        for cmd in cmds:
+            for q in self.senders:
+                _put(q, cmd)
+
+
+async def _pump(websocket: WebSocket, queue: asyncio.Queue) -> None:
+    while True:
+        item = await queue.get()
+        await asyncio.wait_for(websocket.send_json(item), timeout=SEND_TIMEOUT_S)
+
+
+async def _until_disconnect(websocket: WebSocket) -> None:
+    while (await websocket.receive())["type"] != "websocket.disconnect":
+        pass
+
+
+async def _run_both(*coros) -> None:
+    """Run until the first coroutine ends (disconnect or send failure), then cancel the rest."""
+    tasks = [asyncio.create_task(c) for c in coros]
+    try:
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for t in done:
+            with suppress(WebSocketDisconnect, RuntimeError, asyncio.TimeoutError):
+                t.result()
+    finally:
+        for t in tasks:
+            t.cancel()
+        for t in tasks:
+            with suppress(asyncio.CancelledError, WebSocketDisconnect, RuntimeError, asyncio.TimeoutError):
+                await t
+
+
+def venue_json(hub: DemoHub) -> dict:
+    v = hub.venue
+    rect = lambda r: [r.x0, r.y0, r.x1, r.y1]  # noqa: E731
+    return {
+        "name": v.name,
+        "room": {"width": v.width, "depth": v.depth},
+        "door": list(v.door),
+        "obstacles": [rect(r) for r in v.obstacles],
+        "booths": [{"id": b.id, "name": b.name, "category": b.category, "category_label": b.category_label,
+                    "description": b.description, "demos": list(b.demos), "offer": b.offer,
+                    "table": rect(b.table), "area": rect(b.area)} for b in v.booths],
+        "anchors": [list(a) for a in v.anchors],
+        "presence": {"enter_s": float(v.presence.enter_s), "leave_s": float(v.presence.leave_s),
+                     "leave_margin_m": float(v.presence.leave_margin_m)},
+    }
+
+
+def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
+    """Add the attendee-demo routes. `sim` (the live simulator process) is wired in Task 8."""
+    stream = DemoStream(hub)
+    application.state.attendee = hub
+    application.state.demo_stream = stream
+    application.state.attendee_sim = sim
+
+    def settings() -> dict:
+        return {"mode": hub.mode, "sources": dict(hub.sources), "auto_reset": hub.auto_reset,
+                "follow": hub.follow, "people": hub.people}
+
+    @application.get("/api/demo/venue")
+    async def demo_venue():
+        return venue_json(hub)
+
+    @application.post("/api/positions/ingest")
+    async def positions_ingest(message: IngestMessage):
+        hub.ingest(message, stream.clock())
+        return {"accepted": len(message.positions)}
+
+    @application.websocket("/ws/positions/ingest")
+    async def positions_ingest_ws(websocket: WebSocket):
+        await websocket.accept()
+        out: asyncio.Queue = asyncio.Queue(maxsize=64)
+        stream.senders.add(out)
+
+        async def receive():
+            while True:
+                m = await websocket.receive()
+                if m["type"] == "websocket.disconnect":
+                    return
+                text = m.get("text")
+                if text is None:
+                    _put(out, {"error": "send JSON text frames"})
+                    continue
+                try:
+                    message = IngestMessage.model_validate_json(text)
+                except ValidationError as error:
+                    _put(out, {"error": _short_error(error)})
+                    continue
+                hub.ingest(message, stream.clock())
+                _put(out, {"accepted": len(message.positions)})
+
+        try:
+            await _run_both(receive(), _pump(websocket, out))
+        finally:
+            stream.senders.discard(out)
+
+    @application.websocket("/ws/demo")
+    async def demo_ws(websocket: WebSocket):
+        await websocket.accept()
+        q: asyncio.Queue = asyncio.Queue(maxsize=QUEUE_LEN)
+        stream.viewers.add(q)
+        try:
+            await _run_both(_until_disconnect(websocket), _pump(websocket, q))
+        finally:
+            stream.viewers.discard(q)
+
+    @application.post("/api/demo/control")
+    async def demo_control(command: DemoControl):
+        c = command
+        try:
+            if c.action == "mode":
+                hub.set_mode(c.mode)
+            elif c.action == "sources":
+                hub.set_sources(c.actual, c.simulated)
+            elif c.action == "follow":
+                hub.set_follow(c.tag)
+            elif c.action == "reset":
+                hub.reset()
+            elif c.action == "auto_reset":
+                hub.auto_reset = c.on
+            elif c.action == "people":
+                hub.set_people(c.n)
+            elif c.action == "place":
+                hub.place(c.tag, c.x, c.y, c.dragging, stream.clock())
+            elif c.action == "clear_trails":
+                hub.clear_trails()
+            else:
+                hub.hide(c.id)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        finally:
+            stream.flush()
+        return settings()
+
+    @application.post("/api/demo/review")
+    async def demo_review(request: ReviewRequest):
+        try:
+            return hub.review(request.tag, request.booth_id, request.stars, request.text, now=stream.clock())
+        except NotVisited as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+
+    @application.post("/api/demo/photo")
+    async def demo_photo(request: PhotoRequest):
+        data = request.jpeg_base64
+        if data.startswith("data:"):
+            data = data.partition(",")[2]
+        if len(data) > MAX_PHOTO_B64:
+            raise HTTPException(status_code=413, detail="Photo is larger than 2 MB")
+        try:
+            jpeg = base64.b64decode(data, validate=True)
+        except (binascii.Error, ValueError) as error:
+            raise HTTPException(status_code=422, detail="jpeg_base64 is not valid base64") from error
+        try:
+            return hub.photo(request.tag, request.booth_id, jpeg, now=stream.clock())
+        except PhotoTooLarge as error:
+            raise HTTPException(status_code=413, detail=str(error)) from error
+        except NotVisited as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+
+    @application.get("/api/demo/photo/{photo_id}")
+    async def demo_photo_file(photo_id: str):
+        path = hub.store.photo_path(photo_id)
+        if path is None:
+            raise HTTPException(status_code=404, detail="Photo not found.")
+        return FileResponse(path, media_type="image/jpeg")
+
+    return stream

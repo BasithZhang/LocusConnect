@@ -13,6 +13,9 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .attendee import DemoHub, attendee_root
+from .attendee_api import FRAME_S as DEMO_FRAME_S, register as register_attendee
+from .demo_venue import load_venue
 from .evaluation import EvaluationConflict, EvaluationRunner, uuid_string
 from .simulator import FRAME_INTERVAL, Session, validate_threshold
 from .venue import SPEEDS, TICK_S, VENUE_DIR, VenueRun, VenueSession, run_ids, size_job, start_size_job
@@ -197,7 +200,7 @@ class RenderAck(ViewerRequest):
     event_ids: list[str] = Field(max_length=72)
 
 
-def create_app(evaluation_dir=None):
+def create_app(evaluation_dir=None, attendee_dir=None):
     session = Session()
     lock = asyncio.Lock()
     evaluation = EvaluationRunner(session, lock, evaluation_dir)
@@ -228,17 +231,24 @@ def create_app(evaluation_dir=None):
                 venue.locked = False
                 venue.tick()
 
+    async def demo_producer():
+        # Attendee demo: one tick + one snapshot per frame, the same snapshot sent to every /ws/demo client.
+        while True:
+            await asyncio.sleep(DEMO_FRAME_S)
+            application.state.demo_stream.frame()
+
     @asynccontextmanager
     async def lifespan(application):
         task = asyncio.create_task(producer(), name="locusconnect-source")
         venue_task = asyncio.create_task(venue_producer(), name="locusconnect-venue")
+        demo_task = asyncio.create_task(demo_producer(), name="locusconnect-attendee-demo")
         try:
             yield
         finally:
             await evaluation.shutdown()
-            for t in (task, venue_task):
+            for t in (task, venue_task, demo_task):
                 t.cancel()
-            for t in (task, venue_task):
+            for t in (task, venue_task, demo_task):
                 with suppress(asyncio.CancelledError):
                     await t
 
@@ -684,6 +694,8 @@ def create_app(evaluation_dir=None):
             for task in (publisher, receiver):
                 with suppress(asyncio.CancelledError, WebSocketDisconnect, RuntimeError, asyncio.TimeoutError):
                     await task
+
+    register_attendee(application, DemoHub(load_venue(), attendee_dir or attendee_root()))
 
     @application.middleware("http")
     async def no_stale_dashboard(request, call_next):

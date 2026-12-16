@@ -1,6 +1,6 @@
 """Attendee-demo positions hub: one general input, freshness, modes, booth presence, snapshots.
 
-Plain object; the FastAPI routes and the 4 Hz loop live in app.py. The loop is expected to call
+Plain object; the FastAPI routes and the 4 Hz loop live in attendee_api.py and app.py. The loop is expected to call
 `tick(now)` and then `snapshot(now)` once per frame and send that one snapshot to every client
 (`events` in a snapshot are the events since the previous snapshot call).
 """
@@ -32,6 +32,7 @@ TRAIL_KEEP_S = 30 * 60.0
 DWELL_DT_MAX = 1.0     # longest time one tick may add to a dwell cell
 FOLLOW_GRID_EVERY_S = 1.0
 FEED_LEN = 30
+PEOPLE_MIN, PEOPLE_MAX, PEOPLE_DEFAULT = 1, 60, 25
 MAX_STARS = 5
 MAX_TEXT = 280
 MAX_PHOTO_BYTES = 2 * 1024 * 1024
@@ -100,6 +101,7 @@ class _ModeState:
     last_tick: float | None = None
     open: dict[str, Visit] = field(default_factory=dict)
     pending: list[PresenceEvent] = field(default_factory=list)
+    dragging: dict[str, float] = field(default_factory=dict)  # tag -> time of its last `place(dragging=True)`
 
 
 class DemoHub:
@@ -112,6 +114,10 @@ class DemoHub:
         self.follow: str | None = None
         self._grid_sent: float | None = None  # when the followed grid was last included in a snapshot
         self.sim: dict = {"status": "stopped", "reason": "", "people": 0}  # filled by the simulator runner
+        self.people: int = PEOPLE_DEFAULT  # crowd size asked of the live simulator
+        # Commands for the live simulator ({"cmd": "place" | "people" | "reset", ...}); the API drains this list
+        # and sends each one to every open /ws/positions/ingest socket.
+        self.commands: list[dict] = []
         self._states = {m: self._new_state(m) for m in MODES}
         self._seen: dict[tuple[str, str], float] = {}  # (source, kind) -> last arrival
 
@@ -162,6 +168,14 @@ class DemoHub:
         self._grid_sent = None
         st.open.clear()
         st.pending.clear()
+        st.dragging.clear()
+        self.commands.append({"cmd": "reset"})
+
+    def set_people(self, n: int) -> None:
+        if type(n) is not int or not PEOPLE_MIN <= n <= PEOPLE_MAX:
+            raise ValueError(f"people must be an integer from {PEOPLE_MIN} to {PEOPLE_MAX}")
+        self.people = n
+        self.commands.append({"cmd": "people", "n": n})
 
     def _used(self, kind: str) -> bool:
         """Mode routing (spec 7.2)."""
@@ -185,10 +199,29 @@ class DemoHub:
             x, y = align.apply(p.x, p.y) if align else (p.x, p.y)
             if not (math.isfinite(x) and math.isfinite(y)):
                 continue
+            if target is st.latest and p.tag in st.dragging:
+                if arrival - st.dragging[p.tag] <= FRESH_S:
+                    continue  # the presenter is dragging this tag: the dragged position wins
+                del st.dragging[p.tag]  # the drag was abandoned (no place call for > 1 s)
             prev = target.get(p.tag)
             if prev is not None and t < prev.t:
                 continue  # a delayed, older position: the newest one stays
             target[p.tag] = _Latest(msg.kind, msg.source, x, y, t, arrival)
+
+    def place(self, tag: str, x: float, y: float, dragging: bool, now: float) -> None:
+        """Presenter drags a tag on the map (spec 7.3). While dragging, this position replaces the tag's input
+        (same tag id and kind; `actual` for a new tag). On release the simulator is told to put its agent there."""
+        if not (math.isfinite(x) and math.isfinite(y)):
+            raise ValueError("x and y must be finite")
+        st = self._st
+        prev = st.latest.get(tag)
+        st.latest[tag] = _Latest(prev.kind if prev else "actual", prev.source if prev else "place",
+                                 float(x), float(y), now, now)
+        if dragging:
+            st.dragging[tag] = now
+        else:
+            st.dragging.pop(tag, None)
+            self.commands.append({"cmd": "place", "tag": tag, "x": float(x), "y": float(y)})
 
     def set_follow(self, tag: str | None) -> None:
         if tag != self.follow:

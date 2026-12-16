@@ -332,3 +332,39 @@ def test_attendee_root_env(monkeypatch, tmp_path):
     assert attendee_root() == tmp_path
     monkeypatch.delenv("LOCUSCONNECT_ATTENDEE_DIR")
     assert attendee_root() == ROOT / "data" / "attendee"
+
+
+def test_place_while_dragging_overrides_input_then_release_queues_command(hub):
+    send(hub, "simulated", "P1", 2.0, 3.0, 100.0)
+    hub.place("P1", 5.0, 5.0, dragging=True, now=100.1)
+    send(hub, "simulated", "P1", 2.0, 3.0, 100.2)  # the simulator still sends the old spot
+    f = hub.fixes(100.3)["P1"]
+    assert (f.kind, f.x, f.y) == ("simulated", 5.0, 5.0)
+    assert f.age == pytest.approx(0.2)
+    assert hub.commands == []
+    hub.place("P1", 6.0, 4.0, dragging=False, now=100.4)
+    assert hub.commands == [{"cmd": "place", "tag": "P1", "x": 6.0, "y": 4.0}]
+    assert (hub.fixes(100.5)["P1"].x, hub.fixes(100.5)["P1"].y) == (6.0, 4.0)
+    send(hub, "simulated", "P1", 6.1, 4.1, 100.6)  # after release the input wins again
+    assert hub.fixes(100.7)["P1"].x == 6.1
+
+
+def test_place_unknown_tag_is_actual_and_stale_drag_expires(hub):
+    hub.set_mode("realtime")
+    hub.place("T9", 2.0, 2.0, dragging=True, now=100.0)
+    assert hub.fixes(100.1)["T9"].kind == "actual"
+    send(hub, "actual", "T9", 3.0, 3.0, 102.0)  # the drag was abandoned (no place for > 1 s): input wins
+    assert hub.fixes(102.1)["T9"].x == 3.0
+    with pytest.raises(ValueError):
+        hub.place("T9", math.nan, 1.0, dragging=True, now=103.0)
+
+
+def test_people_and_reset_queue_commands(hub):
+    assert hub.people == 25
+    hub.set_people(40)
+    assert hub.people == 40
+    for bad in (0, 61, 2.5, True):
+        with pytest.raises(ValueError):
+            hub.set_people(bad)
+    hub.reset()
+    assert hub.commands == [{"cmd": "people", "n": 40}, {"cmd": "reset"}]
