@@ -50,7 +50,7 @@
 
   // ------------------------------------------------------------ render
   const firstSeen = new Map();   // review id -> when this page first showed it
-  let started = false, lastEnded = undefined, convKey = '', reviewsKey = '', photosKey = '', lastFrame = null;
+  let started = false, lastEnded = undefined, convKey = '', reviewsKey = null, photosKey = null, lastFrame = null;
   function setText(id, text) { const el = $(id); if (el.textContent !== text) el.textContent = text; }
   function render(f) {
     if (!f || f.role !== 'exhibitor') return;

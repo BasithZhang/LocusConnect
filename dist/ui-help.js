@@ -58,6 +58,8 @@
     '#demo-truth': 'Draw each person\'s exact position beside the UWB reading, to see the error.',
     '#demo-tab-booths': 'Show the booth list beside the map.',
     '#demo-tab-feed': 'Show the live feed of visits, reviews and photos.',
+    '#venue-threshold': 'People per m² at which a zone alerts (a whole number from 2 to 20).',
+    '#venue-threshold-apply': 'Apply this zone alert threshold.',
     '#demo-tab-trends': 'Show attendance, flows and the estimated air over time.',
     '#demo-tab-reports': 'Show reports of this and past events, and each booth\'s exhibitor link.',
     '#demo-end-event': 'Freeze this mode\'s stats and build the event, booth and personal reports (asks first).',

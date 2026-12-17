@@ -33,6 +33,9 @@ def test_live_tiles_update_from_positions(server, page):
     control(server, action="reset")
     open_app(server, page)
     assert page.locator("#ex-empty").is_visible()
+    assert "No reviews yet" in page.locator("#ex-reviews").inner_text()
+    assert "No photos yet" in page.locator("#ex-photos").inner_text()
+    assert page.locator("#ex-noise").inner_text().startswith("UWB noise ")
     post(server, {"X1": SPOT}, 6.0)
     page.wait_for_function("document.getElementById('ex-visits').textContent === '1'", timeout=5000)
     assert page.locator("#ex-now").inner_text() == "1"
