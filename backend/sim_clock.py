@@ -86,5 +86,5 @@ class SimClock:
         return float(self.speed) if a is None else min(float(self.speed), a)
 
     def status(self) -> dict:
-        a = self.achieved()
-        return {"requested": self.speed, "achieved": None if a is None else round(a, 1)}
+        a = self.achieved()      # bursty steps can read a little above the request; the clock never runs faster
+        return {"requested": self.speed, "achieved": None if a is None else round(min(a, float(self.speed)), 1)}

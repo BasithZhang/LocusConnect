@@ -536,7 +536,7 @@ class DemoHub:
                     out.append((a, b))
             return out
         lt = time.localtime(ev.started)
-        midnight = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+        midnight = ev.started - (lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec + ev.started % 1.0)
         for t in tt.talks:
             a, b = midnight + t.start * 60.0, midnight + t.end * 60.0
             if b > ev.started and a < now:
