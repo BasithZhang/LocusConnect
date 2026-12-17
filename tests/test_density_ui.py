@@ -141,7 +141,7 @@ def test_reset_returns_to_grid_and_two(server, page):
 
 # --- Research lab: the Density methods page ------------------------------------------------------------------
 
-SCORE_KEYS = ("precision", "recall", "f1", "false_alarms_per_min", "delay_median_s", "delay_p95_s", "density_mae",
+SCORE_KEYS = ("time_precision", "time_recall", "time_f1", "precision", "recall", "f1", "false_alarms_per_min", "delay_median_s", "delay_p95_s", "density_mae",
               "flicker_per_min", "cost_median_ms", "cost_p95_ms")
 LABELS = {"grid": "Grid", "dbscan": "DBSCAN", "kde": "KDE", "voronoi": "Voronoi", "knn": "k-NN",
           "lab_grid": "Lab grid", "grid_1m": "Grid 1 m"}
@@ -155,17 +155,29 @@ def _cell(f1_on, f1_off, rob):
     on = {k: _ms(0.5) for k in SCORE_KEYS}
     off = {k: _ms(0.6) for k in SCORE_KEYS}
     on["f1"], off["f1"] = _ms(f1_on), _ms(f1_off)
+    on["time_f1"], off["time_f1"] = _ms(f1_on), _ms(f1_off)
     return {"on": on, "off": off, "robustness": _ms(rob)}
 
 
+def _lab_cell():
+    c = _cell(0.0, 0.0, None)
+    c["own_reference"] = {"threshold": 5.0, "reference_crowded_share": _ms(0.04),
+                          "on": {"time_f1": _ms(0.31)}, "off": {"time_f1": _ms(0.42)}}
+    return c
+
+
 FIXTURE = {
-    "schema_version": 1, "generated": "2026-12-17T12:00:00+08:00",
+    "schema_version": 2, "generated": "2026-12-17T12:00:00+08:00",
     "config": {"sizes": [20, 60], "seeds": 2, "minutes": 2.0, "frame_s": 0.2, "fresh_s": 1.0, "threshold": 2.0,
                "reference": "people within 1.0 m, self included, / π m²", "crowd_model": "cfsm", "quick": False},
     "methods": {m: {"label": l, "params": {"k": 4} if m == "knn" else {"cell_m": 0.5},
                     "demo": m not in ("lab_grid", "grid_1m")} for m, l in LABELS.items()},
     "results": {"grid": {"20": _cell(0.4, 0.5, None), "60": _cell(0.6, 0.7, 0.86)},
-                "knn": {"20": _cell(None, None, None), "60": _cell(0.8, 0.9, 0.89)}},
+                "knn": {"20": _cell(None, None, None), "60": _cell(0.8, 0.9, 0.89)},
+                "lab_grid": {"20": _lab_cell(), "60": _lab_cell()}},
+    "reference_crowded_share": {"20": _ms(0.3), "60": _ms(0.88)},
+    "notes": ["Grid counts people in 0.5 m squares and needs at least 2 in one square, so it really alerts at about "
+              "8 people/m², whatever the Alert at level says."],
     "best": {"method": "knn", "reason": "highest mean F1 with UWB noise On at 60 people (0.80)"},
     "verdicts": {"grid": "Grid: F1 0.60 with UWB noise On, 0.70 Off; behind the best on these simulated runs",
                  "knn": "k-NN: F1 0.80 with UWB noise On, 0.90 Off; best on these simulated runs"},
@@ -192,7 +204,7 @@ def test_density_page_shows_on_and_off_side_by_side(server, page):
     open_density(server, page)
     page.locator("#dm-table").wait_for(timeout=10000)
     head = page.locator("#dm-table thead").inner_text()
-    assert "F1" in head and "On" in head and "Off" in head
+    assert "Time-F1" in head and "Per-alert F1" in head and "On" in head and "Off" in head
     assert page.locator("#dm-size option").all_text_contents() == ["20", "60"]
     assert page.input_value("#dm-size") == "60"
     legend = page.locator("#dm-chart").text_content()
@@ -226,3 +238,15 @@ def test_density_glossary(server, page):
     page.locator("#dm-table").wait_for(timeout=10000)
     page.wait_for_function("['DBSCAN', 'KDE', 'Voronoi', 'k-NN'].every(t => [...document.querySelectorAll("
                            "'#page-density abbr.term')].some(a => a.textContent === t))", timeout=8000)
+
+
+def test_density_page_notes_lab_grid_and_crowded_share(server, page):
+    open_density(server, page)
+    page.locator("#dm-table").wait_for(timeout=10000)
+    assert "8 people/m²" in page.locator("#dm-notes").inner_text()
+    nc = page.locator('#dm-table tr[data-method="lab_grid"] .dm-nc')
+    assert nc.inner_text().strip() == "not comparable at threshold 2"
+    assert "0.31" in nc.get_attribute("title") and "0.42" in nc.get_attribute("title")
+    assert "88 % of the time at 60 people" in page.locator(".dm-summary").inner_text()
+    assert "Lab grid" not in page.locator("#dm-chart").text_content()
+    assert "Time-F1" in page.locator("#dm-chart").text_content()

@@ -313,47 +313,79 @@ deployment, authentication, cloud database, or tracking of real participants.
 ## Crowd realism (live simulator)
 
 <!-- crowd-realism:start -->
-Model: **sfm** (fallback: no). lowest accel p95 (1.90 vs cfsm 6.72) among clean models.
+Model: **cfsm** (fallback: yes). No model beat cfsm cleanly (avm: overlaps 2; sfm: excluded (fails test_standing_people_shuffle_inside_the_strip (seed 24: 0.094 m outside strip, limit 0.05); passers-by push standing people 0.4-0.8 m); cfsm_v3: overlaps 705, stuck 95 above cfsm 53).
 
-| Measure | Old crowd | New crowd (sfm) | Target | Met |
+| Measure | Old crowd | New crowd (cfsm) | Target | Met |
 |---|---|---|---|---|
-| Walking speed sd (m/s) | 0.17 | 0.24 | >= 0.15 | yes |
-| Acceleration p95 (m/s^2) | 9.29 | 1.90 | below old crowd | yes |
-| Sharp turns per min | 48.98 | 5.46 | - | - |
+| Walking speed sd (m/s) | 0.22 | 0.21 | >= 0.15 | yes |
+| Acceleration p95 (m/s^2) | 8.81 | 8.47 | below old crowd | yes |
+| Sharp turns per min | 77.68 | 21.99 | - | - |
 | Overlaps | 0 | 0 | 0 | yes |
-| Stuck people | 0 | 0 | 0 | yes |
-| Share in groups | 0.00 | 0.80 | about 0.4 | - |
-| Dwell median (s) | 25.15 | 23.07 | 45 +/- 9 | no |
-| Dwell KS distance | 0.80 | 0.85 | <= 0.15 | no |
-| Sim ms per step | 0.28 | 2.76 | <= 15 | yes |
+| Stuck people | 94 | 53 | below old crowd | yes |
+| Stuck agents (spec target 0) | 94 | 53 | 0 | no |
+| Share in groups | 0.00 | 0.64 | - (40% of arrivals are groups, about 0.6 of people) | - |
+| Dwell median (s) | 65.47 | 43.06 | 45 +/- 9 | yes |
+| Dwell KS distance | 0.26 | 0.13 | <= 0.15 | yes |
+| Sim ms per step | 1.01 | 10.55 | <= 15 | yes |
+
+Excluded: sfm (fails test_standing_people_shuffle_inside_the_strip (seed 24: 0.094 m outside strip, limit 0.05); passers-by push standing people 0.4-0.8 m).
+
+Ruling: the spec's 0 stuck was not reached by any of the 4 benchmarked JuPedSim models with the current crowd logic, so the model is chosen on stuck no worse than cfsm and judged on stuck below the old crowd.
+
+Also unmet with cfsm: the 60 s opening-wave target is missed on some seeds (8 of 12 seeds reach 49 or more arrivals, minimum 40).
+
+The smoothness gain is mainly in sharp turns (about 78 to 22 per minute); acceleration p95 improves only slightly (8.81 to 8.47).
 
 Benchmark per model:
 
-- classic: accel p95 9.29, sharp turns/min 48.98, overlaps 0, stuck 0, ms/step 0.28
-- cfsm: accel p95 6.72, sharp turns/min 10.86, overlaps 0, stuck 0, ms/step 2.64
-- avm: accel p95 2.75, sharp turns/min 6.59, overlaps 0, stuck 0, ms/step 3.68
-- sfm: accel p95 1.90, sharp turns/min 5.46, overlaps 0, stuck 0, ms/step 2.76
-- cfsm_v3: accel p95 6.98, sharp turns/min 8.73, overlaps 0, stuck 0, ms/step 2.73
+- classic: accel p95 8.81, sharp turns/min 77.68, overlaps 0, stuck 94, ms/step 1.01, failed steps 2
+- cfsm: accel p95 8.47, sharp turns/min 21.99, overlaps 0, stuck 53, ms/step 10.55
+- avm: accel p95 5.93, sharp turns/min 6.25, overlaps 2, stuck 52, ms/step 8.62
+- sfm: accel p95 2.79, sharp turns/min 17.97, overlaps 0, stuck 24, ms/step 10.48
+- cfsm_v3: accel p95 5.94, sharp turns/min 3.70, overlaps 705, stuck 95, ms/step 14.99
 
-Regenerate: `.venv/Scripts/python.exe scripts/crowd_realism.py --seeds 1 --seconds 60 --people 10`
+Regenerate: `.venv/Scripts/python.exe scripts/crowd_realism.py --seeds 3 --seconds 420 --people 40`
 <!-- crowd-realism:end -->
 
 ## Crowd density methods
 
 <!-- density-methods:start -->
-Runs: crowd sizes 20, 40, 60; 5 seed(s) each; 10 min of event time each; alert threshold 2 people/m²; reference = people within 1.0 m, self included, / π m² on the true positions (a reference hotspot is a group at or above the threshold for 2 s); noise On and Off share each crowd run. Values below are at 60 people, mean ± sd over seeds.
+Runs: crowd sizes 20, 40, 60; 5 seed(s) each; 10 min of event time each; alert threshold 2 people/m²; reference = people within 1.0 m, self included, / π m² on the true positions (a reference hotspot is a group at or above the threshold for 2 s); noise On and Off share each crowd run. Values are mean ± sd over seeds.
 
-| Method | Defaults | F1 (On / Off) | Precision (On / Off) | Recall (On / Off) | False alarms/min (On / Off) | Delay median / p95 s (On / Off) | Density MAE /m² (On / Off) | Flicker/min (On / Off) | Robustness | ms/frame median / p95 (On / Off) | Verdict |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Grid | cell_m 0.5, min_people 2 | 0.95 ± 0.02 / 0.06 ± 0.06 | 0.99 ± 0.02 / 0.48 ± 0.36 | 0.91 ± 0.04 / 0.03 ± 0.03 | 0.02 ± 0.04 / 0.20 ± 0.12 | 0.0 ± 0.0, 0.0 ± 0.0 / 6.9 ± 6.2, 15.9 ± 10.8 | 2.11 ± 0.01 / 2.55 ± 0.02 | 3.76 ± 0.78 / 0.76 ± 0.38 | 18.83 ± 10.02 | 0.3 ± 0.0, 0.4 ± 0.0 / 0.2 ± 0.0, 0.3 ± 0.0 | about as good as the best on these simulated runs |
-| DBSCAN | eps_m 1, min_people 3, buffer_m 0.5 | 0.00 ± 0.00 / 0.04 ± 0.02 | — / 1.00 ± 0.00 | 0.00 ± 0.00 / 0.02 ± 0.01 | 0.00 ± 0.00 / 0.00 ± 0.00 | —, — / 28.7 ± 13.2, 38.1 ± 21.0 | 0.47 ± 0.01 / 0.41 ± 0.00 | 0.00 ± 0.00 / 0.32 ± 0.23 | 0.00 ± 0.00 | 7.7 ± 0.7, 11.1 ± 0.3 / 8.4 ± 0.6, 11.6 ± 0.2 | behind the best on these simulated runs; loses more than 20 % of its F1 to UWB noise |
-| KDE | sigma_m 0.7, cut_sigmas 3 | 0.83 ± 0.02 / 0.79 ± 0.05 | 1.00 ± 0.00 / 0.93 ± 0.08 | 0.71 ± 0.02 / 0.68 ± 0.05 | 0.00 ± 0.00 / 0.10 ± 0.12 | 0.0 ± 0.0, 2.6 ± 2.3 / 0.0 ± 0.0, 3.3 ± 0.6 | 0.29 ± 0.00 / 0.22 ± 0.00 | 3.88 ± 0.58 / 2.48 ± 0.51 | 1.05 ± 0.06 | 8.0 ± 0.8, 11.0 ± 0.2 / 8.2 ± 0.8, 11.2 ± 0.1 | behind the best on these simulated runs |
-| Voronoi | max_radius_m 2 | 0.92 ± 0.02 / 0.82 ± 0.04 | 0.99 ± 0.02 / 0.75 ± 0.04 | 0.87 ± 0.05 / 0.89 ± 0.07 | 0.02 ± 0.04 / 0.94 ± 0.27 | 0.0 ± 0.0, 1.1 ± 1.7 / 0.0 ± 0.0, 2.3 ± 0.4 | 0.53 ± 0.01 / 0.33 ± 0.01 | 5.42 ± 0.38 / 7.40 ± 1.31 | 1.14 ± 0.07 | 14.7 ± 1.3, 20.0 ± 0.3 / 14.7 ± 1.4, 20.0 ± 0.2 | behind the best on these simulated runs |
-| k-NN | k 4 | 0.93 ± 0.04 / 0.64 ± 0.06 | 0.97 ± 0.02 / 0.50 ± 0.07 | 0.90 ± 0.05 / 0.92 ± 0.02 | 0.10 ± 0.07 / 1.78 ± 0.32 | 0.0 ± 0.0, 1.6 ± 0.5 / 0.0 ± 0.0, 1.1 ± 0.7 | 0.60 ± 0.01 / 0.44 ± 0.01 | 6.32 ± 1.05 / 6.92 ± 0.40 | 1.47 ± 0.17 | 8.3 ± 0.4, 10.2 ± 0.1 / 8.4 ± 0.4, 10.3 ± 0.1 | about as good as the best on these simulated runs |
-| Lab grid | cell_m 1, threshold 5, min_people 5 | 0.00 ± 0.00 / 0.00 ± 0.00 | — / — | 0.00 ± 0.00 / 0.00 ± 0.00 | 0.00 ± 0.00 / 0.00 ± 0.00 | —, — / —, — | 0.81 ± 0.01 / 0.69 ± 0.01 | 0.00 ± 0.00 / 0.00 ± 0.00 | — | 0.2 ± 0.0, 0.3 ± 0.0 / 0.2 ± 0.0, 0.3 ± 0.0 | behind the best on these simulated runs |
-| Grid 1 m | cell_m 1, min_people 2 | 0.98 ± 0.02 / 0.83 ± 0.04 | 0.95 ± 0.03 / 0.71 ± 0.06 | 1.00 ± 0.00 / 1.00 ± 0.00 | 0.40 ± 0.29 / 6.58 ± 1.36 | 0.0 ± 0.0, 0.0 ± 0.0 / 0.0 ± 0.0, 0.0 ± 0.0 | 0.81 ± 0.01 / 0.69 ± 0.01 | 15.00 ± 0.51 / 44.10 ± 1.82 | 1.18 ± 0.05 | 0.3 ± 0.0, 0.4 ± 0.0 / 0.3 ± 0.0, 0.4 ± 0.0 | best on these simulated runs |
+Main score, time-F1 (UWB noise On / Off), by crowd size:
 
-Best on these simulated runs: Grid 1 m (highest mean F1 with UWB noise On at 60 people (0.98), 0.27 ms per frame).
+| Method | 20 people | 40 people | 60 people |
+|---|---|---|---|
+| Grid | 0.00 / 0.00 | 0.19 / 0.03 | 0.51 / 0.03 |
+| DBSCAN | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.04 |
+| KDE | 0.00 / 0.00 | 0.19 / 0.47 | 0.68 / 0.83 |
+| Voronoi | 0.00 / 0.20 | 0.26 / 0.45 | 0.55 / 0.73 |
+| k-NN | 0.16 / 0.09 | 0.27 / 0.25 | 0.58 / 0.64 |
+| Lab grid | not comparable (vs 5/m²: — / —) | not comparable (vs 5/m²: — / —) | not comparable (vs 5/m²: — / —) |
+| Grid 1 m | 0.02 / 0.02 | 0.14 / 0.17 | 0.41 / 0.46 |
+| *Reference crowded time* | 1 % | 22 % | 76 % |
+
+Every score at 60 people:
+
+| Method | Defaults | Time-F1 (On / Off) | Time precision (On / Off) | Time recall (On / Off) | Per-alert F1 (On / Off) | False alarms/min (On / Off) | Delay median / p95 s (On / Off) | Density MAE /m² (On / Off) | Flicker/min (On / Off) | Robustness (time-F1 On ÷ Off) | ms/frame median / p95 (On / Off) | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Grid | cell_m 0.5, min_people 2 | 0.51 ± 0.02 / 0.03 ± 0.03 | 0.36 ± 0.02 / 0.31 ± 0.19 | 0.88 ± 0.03 / 0.02 ± 0.02 | 0.95 ± 0.02 / 0.06 ± 0.06 | 0.02 ± 0.04 / 0.20 ± 0.12 | 0.0 ± 0.0, 0.0 ± 0.0 / 6.9 ± 6.2, 15.9 ± 10.8 | 2.11 ± 0.01 / 2.55 ± 0.02 | 3.76 ± 0.78 / 0.76 ± 0.38 | 19.28 ± 10.30 | 0.2 ± 0.0, 0.4 ± 0.0 / 0.2 ± 0.0, 0.3 ± 0.0 | behind the best on these simulated runs; scores higher with UWB noise On than Off, so part of its On score comes from alerts the noise made |
+| DBSCAN | eps_m 1, min_people 3, buffer_m 0.5 | 0.00 ± 0.00 / 0.04 ± 0.05 | — / 0.95 ± 0.07 | 0.00 ± 0.00 / 0.02 ± 0.03 | 0.00 ± 0.00 / 0.04 ± 0.02 | 0.00 ± 0.00 / 0.00 ± 0.00 | —, — / 28.7 ± 13.2, 38.1 ± 21.0 | 0.47 ± 0.01 / 0.41 ± 0.00 | 0.00 ± 0.00 / 0.32 ± 0.23 | 0.00 ± 0.00 | 7.3 ± 0.7, 10.9 ± 0.2 / 8.0 ± 0.7, 11.4 ± 0.2 | behind the best on these simulated runs |
+| KDE | sigma_m 0.7, cut_sigmas 3 | 0.68 ± 0.02 / 0.83 ± 0.01 | 0.62 ± 0.02 / 0.78 ± 0.02 | 0.75 ± 0.02 / 0.88 ± 0.02 | 0.83 ± 0.02 / 0.79 ± 0.05 | 0.00 ± 0.00 / 0.10 ± 0.12 | 0.0 ± 0.0, 2.6 ± 2.3 / 0.0 ± 0.0, 3.3 ± 0.6 | 0.29 ± 0.00 / 0.22 ± 0.00 | 3.88 ± 0.58 / 2.48 ± 0.51 | 0.82 ± 0.02 | 7.6 ± 0.8, 10.7 ± 0.1 / 7.8 ± 0.8, 10.9 ± 0.1 | best on these simulated runs |
+| Voronoi | max_radius_m 2 | 0.55 ± 0.02 / 0.73 ± 0.02 | 0.42 ± 0.03 / 0.59 ± 0.03 | 0.80 ± 0.02 / 0.94 ± 0.02 | 0.92 ± 0.02 / 0.82 ± 0.04 | 0.02 ± 0.04 / 0.94 ± 0.27 | 0.0 ± 0.0, 1.1 ± 1.7 / 0.0 ± 0.0, 2.3 ± 0.4 | 0.53 ± 0.01 / 0.33 ± 0.01 | 5.42 ± 0.38 / 7.40 ± 1.31 | 0.75 ± 0.03 | 13.9 ± 1.3, 19.5 ± 0.3 / 14.1 ± 1.3, 19.5 ± 0.3 | behind the best on these simulated runs; loses more than 20 % of its time-F1 to UWB noise |
+| k-NN | k 4 | 0.58 ± 0.03 / 0.64 ± 0.01 | 0.44 ± 0.03 / 0.49 ± 0.01 | 0.84 ± 0.02 / 0.92 ± 0.01 | 0.93 ± 0.04 / 0.64 ± 0.06 | 0.10 ± 0.07 / 1.78 ± 0.32 | 0.0 ± 0.0, 1.6 ± 0.5 / 0.0 ± 0.0, 1.1 ± 0.7 | 0.60 ± 0.01 / 0.44 ± 0.01 | 6.32 ± 1.05 / 6.92 ± 0.40 | 0.89 ± 0.04 | 8.0 ± 0.5, 10.0 ± 0.1 / 8.1 ± 0.5, 10.0 ± 0.1 | behind the best on these simulated runs |
+| Lab grid | cell_m 1, threshold 5, min_people 5 | 0.00 ± 0.00 / 0.00 ± 0.00 | — / — | 0.00 ± 0.00 / 0.00 ± 0.00 | 0.00 ± 0.00 / 0.00 ± 0.00 | 0.00 ± 0.00 / 0.00 ± 0.00 | —, — / —, — | 0.81 ± 0.01 / 0.69 ± 0.01 | 0.00 ± 0.00 / 0.00 ± 0.00 | — | 0.2 ± 0.0, 0.3 ± 0.0 / 0.2 ± 0.0, 0.3 ± 0.0 | not comparable at threshold 2 (its rule is a fixed 5 people/m²); the true positions never reach 5 people/m² on these simulated runs, so there is nothing to score it against at its own level either |
+| Grid 1 m | cell_m 1, min_people 2 | 0.41 ± 0.01 / 0.46 ± 0.01 | 0.26 ± 0.01 / 0.30 ± 0.01 | 1.00 ± 0.00 / 1.00 ± 0.00 | 0.98 ± 0.02 / 0.83 ± 0.04 | 0.40 ± 0.29 / 6.58 ± 1.36 | 0.0 ± 0.0, 0.0 ± 0.0 / 0.0 ± 0.0, 0.0 ± 0.0 | 0.81 ± 0.01 / 0.69 ± 0.01 | 15.00 ± 0.51 / 44.10 ± 1.82 | 0.88 ± 0.01 | 0.3 ± 0.0, 0.4 ± 0.0 / 0.3 ± 0.0, 0.4 ± 0.0 | behind the best on these simulated runs |
+
+Best on these simulated runs: KDE (highest mean time-F1 with UWB noise On at 60 people (0.68; 0.83 with noise Off), 7.55 ms per frame).
+
+Notes:
+
+- Time-F1 is the main score. Time precision is the share of alert time spent within 1.5 m of real crowding; time recall is the share of crowded time that has an alert within 1.5 m. Per-alert F1 (shown second) counts an alert as right if it touches real crowding even once, so a few long, wandering alerts score well there.
+- How often the reference finds crowding (2 people/m² or more for 2 s): 1 % of the time at 20 people, 22 % of the time at 40 people, 76 % of the time at 60 people. When crowding is almost always somewhere, an alert anywhere near the crowd is easily "right", so look at time precision too.
+- Grid counts people in 0.5 m squares and needs at least 2 in one square, so it really alerts at about 8 people/m², whatever the Alert at level says. Exact positions rarely put two people in one square; UWB noise pulls positions together, so with noise On Grid shows extra, noise-made outlines in dense crowds. That is why its time-F1 is 0.51 with noise On but 0.03 Off at 60 people; only 36 % of its alert time with noise On is near real crowding.
+- DBSCAN, at its default settings (neighbours within 1 m, at least 3), links people into chains, so most of a busy room becomes a few big groups. Its density is people over the whole group's area, which comes out low, so it rarely reaches 2 people/m².
+- Lab grid alerts at a fixed 5 people/m² in 1 m squares, whatever the Alert at level says, so its score at 2 people/m² is not comparable. It is also scored against its own 5 people/m² reference, which finds crowding 0 % of the time at 20 people, 0 % of the time at 40 people, 0 % of the time at 60 people. The simulated crowd never gets that dense, so there is nothing to score: its 0 says nothing about the rule.
 
 In the Live demo, pick the density **Method** and the **Alert at** level (people/m²) beside the Crowd heatmap; a crowded spot alerts after 2 s and clears after 3 s below. **Reset** puts them back to Grid / 2.
 

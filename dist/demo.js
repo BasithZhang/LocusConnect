@@ -16,7 +16,7 @@
   const MAX_EVENTS = 60;
   const PLACE_EVERY_MS = 100;             // ~10 Hz while dragging
   const FEED_EMPTY = 'Nothing yet. Visits, crowding alerts, reviews and photos appear here as they happen.';
-  const GRID_DESC = 'counts people in each 0.5 m square of the floor.';
+  const GRID_DESC = 'counts people in each 0.5 m square of the floor. With UWB noise On it can show extra, noise-made outlines in dense crowds.';
 
   const listeners = new Set();
   const state = {

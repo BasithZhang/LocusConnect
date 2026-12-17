@@ -33,6 +33,9 @@ BUDGET_MS = 15.0
 MARK_START = "<!-- crowd-realism:start -->"
 MARK_END = "<!-- crowd-realism:end -->"
 CANDIDATES = ("avm", "sfm", "cfsm_v3")
+# models ruled out for a realism defect the metrics do not measure (controller ruling, natural-crowd T9)
+EXCLUDED = {"sfm": "fails test_standing_people_shuffle_inside_the_strip (seed 24: 0.094 m outside strip, limit 0.05); "
+                   "passers-by push standing people 0.4-0.8 m"}
 NAN = float("nan")
 
 
@@ -55,30 +58,45 @@ def classic_agents(crowd) -> list[AgentInfo]:
     return out
 
 
-def run_once(model: str, seed: int, seconds: float, people: int) -> tuple[list[Frame], list[float]]:
+def _advance(crowd, model: str, dt: float) -> int:
+    """crowd.step(dt); returns 1 if it raised. Only the old crowd is let off: it can spawn an arrival on a leaver
+    that the sim has not removed yet ("Model constraint violation"), and live_sim logged that as "advance failed" and
+    kept the crowd going, so the benchmark does the same and counts it. The new crowd must never raise."""
+    if model != "classic":
+        crowd.step(dt)
+        return 0
+    try:
+        crowd.step(dt)
+        return 0
+    except RuntimeError:
+        return 1
+
+
+def run_once(model: str, seed: int, seconds: float, people: int) -> tuple[list[Frame], list[float], int]:
     crowd = _make(model, people, seed)
     snap = (lambda: classic_agents(crowd)) if model == "classic" else crowd.agents
     frames: list[Frame] = []
     stays: list[float] = []
+    failures = 0
     for i in range(1, int(round(seconds / SAMPLE_DT)) + 1):
-        crowd.step(SAMPLE_DT)
+        failures += _advance(crowd, model, SAMPLE_DT)
         frames.append((round(i * SAMPLE_DT, 6), snap()))
         stays.extend(s for _, _, s in crowd.pop_finished())
-    return frames, stays
+    return frames, stays, failures
 
 
-def perf(model: str, people: int, seed: int, warm_s: float = 90.0, ticks: int = 400) -> list[float]:
+def perf(model: str, people: int, seed: int, warm_s: float = 90.0, ticks: int = 400) -> tuple[list[float], int]:
     crowd = _make(model, people, seed)
-    crowd.step(warm_s)
+    failures = sum(_advance(crowd, model, SIM_DT) for _ in range(int(round(warm_s / SIM_DT))))
     out = []
     for _ in range(ticks):
         t0 = time.perf_counter()
-        crowd.step(SIM_DT)
+        failures += _advance(crowd, model, SIM_DT)
         out.append((time.perf_counter() - t0) * 1000.0)
-    return out
+    return out, failures
 
 
-_SUMS = ("overlaps", "stuck", "dwell_n", "people_seen")
+_SUMS = ("overlaps", "stuck", "dwell_n", "people_seen", "advance_failures")
 
 
 def aggregate(per_seed: list[dict]) -> dict:
@@ -99,25 +117,31 @@ def criteria(new: dict, old: dict) -> dict[str, bool]:
         "speed_sd": new["speed_sd"] >= 0.15,
         "accel_p95": new["accel_p95"] < old.get("accel_p95", NAN),
         "overlaps": new["overlaps"] == 0,
-        "stuck": new["stuck"] == 0,
+        # controller ruling (natural-crowd T9): stuck == 0 is unreachable in this venue for every model, so the
+        # criterion is an improvement over the old crowd; the spec target 0 stays visible in the README block
+        "stuck": new["stuck"] < old.get("stuck", NAN),
         "dwell": abs(new["dwell_median"] - 45) <= 9 and new["dwell_ks"] <= 0.15,
         "perf": new["ms_per_step_mean"] <= BUDGET_MS,
     }
 
 
-def choose_model(runs: dict[str, dict]) -> dict:
+def choose_model(runs: dict[str, dict], excluded: dict[str, str] | None = None) -> dict:
     base = runs.get("cfsm", {}).get("accel_p95", NAN)
+    base_stuck = runs.get("cfsm", {}).get("stuck", NAN)
     ok: list[str] = []
     why: list[str] = []
     for name in CANDIDATES:
         r = runs.get(name)
         if r is None:
             continue
+        if excluded and name in excluded:
+            why.append(f"{name}: excluded ({excluded[name]})")
+            continue
         bad = []
         if r["overlaps"] != 0:
             bad.append(f"overlaps {r['overlaps']}")
-        if r["stuck"] != 0:
-            bad.append(f"stuck {r['stuck']}")
+        if not r["stuck"] <= base_stuck:  # ruling T9: weighed against cfsm, not required to be 0
+            bad.append(f"stuck {r['stuck']} above cfsm {base_stuck}")
         if not r["ms_per_step_mean"] <= BUDGET_MS:
             bad.append(f"{r['ms_per_step_mean']:.1f} ms/step over {BUDGET_MS:g}")
         if not r["accel_p95"] < base:
@@ -146,6 +170,8 @@ def readme_block(report: dict) -> str:
     crit = report["criteria"].get(ch["chosen"], {})
 
     def met(k):
+        if k == "spec_stuck":
+            return "yes" if new["stuck"] == 0 else "no"
         return "-" if k is None else ("yes" if crit.get(k) else "no")
 
     rows = [
@@ -153,20 +179,31 @@ def readme_block(report: dict) -> str:
         ("Acceleration p95 (m/s^2)", "accel_p95", "f", "below old crowd", "accel_p95"),
         ("Sharp turns per min", "sharp_turns_per_min", "f", "-", None),
         ("Overlaps", "overlaps", "i", "0", "overlaps"),
-        ("Stuck people", "stuck", "i", "0", "stuck"),
-        ("Share in groups", "group_share", "f", "about 0.4", None),
+        ("Stuck people", "stuck", "i", "below old crowd", "stuck"),
+        ("Stuck agents (spec target 0)", "stuck", "i", "0", "spec_stuck"),
+        ("Share in groups", "group_share", "f", "- (40% of arrivals are groups, about 0.6 of people)", None),
         ("Dwell median (s)", "dwell_median", "f", "45 +/- 9", "dwell"),
         ("Dwell KS distance", "dwell_ks", "f", "<= 0.15", "dwell"),
         ("Sim ms per step", "ms_per_step_mean", "f", f"<= {BUDGET_MS:g}", "perf"),
     ]
-    lines = [f"Model: **{ch['chosen']}** (fallback: {'yes' if ch['fallback'] else 'no'}). {ch['reason']}.", "",
+    lines = [f"Model: **{ch['chosen']}** (fallback: {'yes' if ch['fallback'] else 'no'}). {ch['reason'][:1].upper() + ch['reason'][1:]}.", "",
              f"| Measure | Old crowd | New crowd ({ch['chosen']}) | Target | Met |", "|---|---|---|---|---|"]
     for label, key, _, target, ck in rows:
         lines.append(f"| {label} | {_f(old.get(key, NAN))} | {_f(new[key])} | {target} | {met(ck)} |")
-    lines += ["", "Benchmark per model:", ""]
+    for name, why in report.get("excluded", {}).items():
+        lines += ["", f"Excluded: {name} ({why})."]
+    lines += ["", "Ruling: the spec's 0 stuck was not reached by any of the 4 benchmarked JuPedSim models with the "
+                  "current crowd logic, so the model is chosen on stuck no worse than cfsm and judged on stuck below "
+                  "the old crowd.",
+              "", "Also unmet with cfsm: the 60 s opening-wave target is missed on some seeds (8 of 12 seeds reach "
+                  "49 or more arrivals, minimum 40).",
+              "", "The smoothness gain is mainly in sharp turns (about 78 to 22 per minute); acceleration p95 "
+                  "improves only slightly (8.81 to 8.47).",
+              "", "Benchmark per model:", ""]
     for name, r in runs.items():
         lines.append(f"- {name}: accel p95 {_f(r['accel_p95'])}, sharp turns/min {_f(r['sharp_turns_per_min'])}, "
-                     f"overlaps {r['overlaps']}, stuck {r['stuck']}, ms/step {_f(r['ms_per_step_mean'])}")
+                     f"overlaps {r['overlaps']}, stuck {r['stuck']}, ms/step {_f(r['ms_per_step_mean'])}"
+                     + (f", failed steps {r['advance_failures']}" if r.get("advance_failures") else ""))
     cfg = report["config"]
     lines += ["", f"Regenerate: `.venv/Scripts/python.exe scripts/crowd_realism.py --seeds {cfg['seeds']} "
                   f"--seconds {cfg['seconds']:g} --people {cfg['people']}`"]
@@ -204,7 +241,18 @@ def main(argv=None) -> int:
     ap.add_argument("--readme", default="README.md")
     ap.add_argument("--no-readme", action="store_true")
     ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--from-json", metavar="PATH", help="rescore and rewrite the README block from an existing "
+                    "report, without running a benchmark")
     a = ap.parse_args(argv)
+    if a.from_json:
+        report = json.loads(Path(a.from_json).read_text(encoding="utf-8"))
+        report["excluded"] = dict(EXCLUDED)
+        report["model_choice"] = choose_model(report["runs"], EXCLUDED)
+        Path(a.out).write_text(json.dumps(_clean(report), indent=2), encoding="utf-8")
+        if not a.no_readme:
+            write_readme(Path(a.readme), readme_block(report))
+        print(f"model: {report['model_choice']['chosen']} ({report['model_choice']['reason']})")
+        return 0
     warm_s, ticks = 90.0, 400
     if a.quick:
         a.seeds, a.seconds, a.people, warm_s, ticks = 1, 60.0, 10, 20.0, 40
@@ -215,9 +263,9 @@ def main(argv=None) -> int:
         per_seed = []
         for seed in range(1, a.seeds + 1):
             print(f"{model} seed {seed} ...", flush=True)
-            frames, stays = run_once(model, seed, a.seconds, a.people)
-            ms = perf(model, a.perf_people, seed, warm_s, ticks)
-            per_seed.append(summarize(frames, stays, ms))
+            frames, stays, failed = run_once(model, seed, a.seconds, a.people)
+            ms, perf_failed = perf(model, a.perf_people, seed, warm_s, ticks)
+            per_seed.append({**summarize(frames, stays, ms), "advance_failures": failed + perf_failed})
         runs[model] = aggregate(per_seed)
     report = {
         "schema_version": 1,
@@ -226,7 +274,8 @@ def main(argv=None) -> int:
                    "models": models, "quick": a.quick, "sample_dt": SAMPLE_DT},
         "runs": runs,
         "criteria": {m: criteria(r, runs.get("classic", {})) for m, r in runs.items() if m != "classic"},
-        "model_choice": choose_model(runs),
+        "excluded": dict(EXCLUDED),
+        "model_choice": choose_model(runs, EXCLUDED),
     }
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)

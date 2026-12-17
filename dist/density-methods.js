@@ -13,22 +13,26 @@
   const DASH_TITLE = 'Not defined on these runs (no alerts or no reference crowding).';
   const ORDER = ['grid', 'dbscan', 'kde', 'voronoi', 'knn', 'lab_grid', 'grid_1m'];
   const SCORES = [
-    ['f1', 'F1', 2], ['precision', 'Precision', 2], ['recall', 'Recall', 2],
+    ['time_f1', 'Time-F1 (main score)', 2], ['time_precision', 'Time precision', 2], ['time_recall', 'Time recall', 2],
+    ['f1', 'Per-alert F1', 2], ['precision', 'Per-alert precision', 2], ['recall', 'Per-alert recall', 2],
     ['false_alarms_per_min', 'False alarms/min', 2], ['delay_median_s', 'Delay median (s)', 1],
     ['delay_p95_s', 'Delay p95 (s)', 1], ['density_mae', 'Density MAE (/m²)', 2],
     ['flicker_per_min', 'Flicker/min', 1], ['cost_median_ms', 'ms/frame median', 1], ['cost_p95_ms', 'ms/frame p95', 1]
   ];
   const DEFINITIONS = [
-    ['F1', 'F1 combines Precision and Recall: alerts are matched to reference crowding when their centres come within 1.5 m while both are active.'],
-    ['False alarms', 'Alerts per minute that matched no reference crowding.'],
+    ['Time-F1', 'The main score, from 0 to 1. Time precision is the share of alert time spent within 1.5 m of real crowding; time recall is the share of crowded time that has an alert within 1.5 m. Time-F1 combines the two.'],
+    ['Per-alert F1', 'A second score: an alert counts as right if it comes within 1.5 m of real crowding even once, so a few long, wandering alerts score well here.'],
+    ['False alarms', 'Alerts per minute that never came near reference crowding.'],
     ['Delay', 'Seconds from the start of reference crowding to the first matching alert (median and 95th percentile).'],
     ['Density error', 'MAE of the method\'s density at each person\'s true position against the reference, in people per m².'],
-    ['Robustness', 'F1 with UWB noise On divided by F1 with it Off; 1 means the noise costs nothing.'],
+    ['Robustness', 'Time-F1 with UWB noise On divided by time-F1 with it Off; 1 means the noise costs nothing, above 1 means the noise adds alerts.'],
     ['Flicker', 'Alert on and off changes per minute.'],
     ['Cost', 'Milliseconds the fog node spends per frame on the method (median and 95th percentile).']
   ];
 
   let data = null, loading = false, size = null;
+  const ownRef = m => { const r = data.results[m] && data.results[m][size]; return r && r.own_reference; };
+  const pct = d => (d && num(d.mean)) ? Math.round(100 * d.mean) + ' %' : '—';
 
   const ms = (d, nd) => (d && num(d.mean)) ? d.mean.toFixed(nd) + (num(d.sd) ? ' ± ' + d.sd.toFixed(nd) : '') : null;
   const cell = (d, nd, attrs) => {
@@ -72,8 +76,13 @@
       'reference: ' + (cfg.reference || '—'),
       'crowd model ' + (cfg.crowd_model || '—')
     ];
-    return bits.join(' · ') + '. UWB noise On and Off share each crowd run.' + (cfg.quick ? ' Quick run: one seed, 2 minutes.' : '');
+    const share = (data.reference_crowded_share || {})[size];
+    return bits.join(' · ') + '. UWB noise On and Off share each crowd run.' +
+      (share ? ' The reference finds crowding ' + pct(share) + ' of the time at ' + size + ' people.' : '') +
+      (cfg.quick ? ' Quick run: one seed, 2 minutes.' : '');
   }
+
+  const thr = () => (data.config && num(data.config.threshold)) ? data.config.threshold : 2;
 
   function table(methods) {
     let head1 = '<tr><th scope="col" rowspan="2">Method</th><th scope="col" rowspan="2">Defaults</th>';
@@ -82,13 +91,15 @@
       head1 += '<th scope="colgroup" colspan="2" class="dm-group">' + esc(name) + '</th>';
       head2 += '<th scope="col" class="dm-on">On</th><th scope="col" class="dm-off">Off</th>';
     }
-    head1 += '<th scope="col" rowspan="2">Robustness</th></tr>';
+    head1 += '<th scope="col" rowspan="2">Robustness (time-F1 On ÷ Off)</th></tr>';
     head2 += '</tr>';
     let body = '';
     for (const m of methods) {
       const r = data.results[m][size];
       const meta = data.methods[m] || {};
-      body += '<tr data-method="' + esc(m) + '"><td><span class="dm-name">' + esc(label(m)) + '</span> <span class="dm-kind">' + (meta.demo ? 'Live demo' : 'Baseline') + '</span></td>' +
+      const own = ownRef(m);
+      const nc = own ? ' <span class="dm-kind dm-nc" title="Its rule is a fixed ' + esc(own.threshold) + ' people/m², whatever the Alert at level, so its scores against the ' + esc(thr()) + ' people/m² reference are not comparable. Against its own ' + esc(own.threshold) + ' people/m² reference its time-F1 is ' + esc(ms(own.on && own.on.time_f1, 2) || '—') + ' On, ' + esc(ms(own.off && own.off.time_f1, 2) || '—') + ' Off.">not comparable at threshold ' + esc(thr()) + '</span>' : '';
+      body += '<tr data-method="' + esc(m) + '"><td><span class="dm-name">' + esc(label(m)) + '</span> <span class="dm-kind">' + (meta.demo ? 'Live demo' : 'Baseline') + '</span>' + nc + '</td>' +
         '<td class="dm-params">' + esc(params(meta.params)) + '</td>';
       for (const [k, , nd] of SCORES) {
         body += cell(r.on && r.on[k], nd, ' data-score="' + k + '" data-cond="on"') + cell(r.off && r.off[k], nd, ' data-score="' + k + '" data-cond="off"');
@@ -109,7 +120,7 @@
   // grouped bars: F1 per method, UWB noise On and Off, sd whiskers; one axis from 0 to 1
   function chart(host, methods) {
     const W = 760, H = 280, L = 44, R = 12, T = 34, B = 46;
-    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'F1 per density method at ' + size + ' people, UWB noise On and Off' });
+    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Time-F1 per density method at ' + size + ' people, UWB noise On and Off' });
     host.append(svg);
     const Y = v => T + (1 - v) * (H - T - B);
     for (let i = 0; i <= 4; i++) {
@@ -117,7 +128,7 @@
       el('line', { x1: L, x2: W - R, y1: Y(v), y2: Y(v), class: 'nz-grid' }, svg);
       el('text', { x: L - 6, y: Y(v) + 4, 'text-anchor': 'end', class: 'nz-tick' }, svg, v.toFixed(2));
     }
-    el('text', { x: 12, y: (T + H - B) / 2, 'text-anchor': 'middle', class: 'nz-axis', transform: `rotate(-90 12 ${(T + H - B) / 2})` }, svg, 'F1');
+    el('text', { x: 12, y: (T + H - B) / 2, 'text-anchor': 'middle', class: 'nz-axis', transform: `rotate(-90 12 ${(T + H - B) / 2})` }, svg, 'Time-F1');
     const legend = el('g', { class: 'dm-legend' }, svg);
     [['UWB noise On', ON], ['UWB noise Off', OFF]].forEach(([name, color], i) => {
       el('rect', { x: L + i * 150, y: 8, width: 12, height: 12, rx: 3, fill: color }, legend);
@@ -129,10 +140,10 @@
       const r = data.results[m][size];
       const cx = L + slot * (i + 0.5);
       [['on', ON, -1], ['off', OFF, 1]].forEach(([cond, color, side]) => {
-        const d = r[cond] && r[cond].f1;
+        const d = r[cond] && r[cond].time_f1;
         const x = cx + side * (bw / 2 + 1) - bw / 2;
         const g = el('g', { class: 'dm-bar' }, svg);
-        const name = label(m) + ', UWB noise ' + (cond === 'on' ? 'On' : 'Off') + ': F1 ';
+        const name = label(m) + ', UWB noise ' + (cond === 'on' ? 'On' : 'Off') + ': time-F1 ';
         if (!d || !num(d.mean)) {
           el('title', {}, g, name + '— (' + DASH_TITLE + ')');
           el('text', { x: x + bw / 2, y: Y(0) - 4, 'text-anchor': 'middle', class: 'nz-tick' }, g, '—');
@@ -167,15 +178,17 @@
         '<label class="dm-size" for="dm-size">Crowd size <select id="dm-size" title="Show the scores for this many simulated people.">' +
         sizes.map(s => '<option value="' + esc(s) + '"' + (s === size ? ' selected' : '') + '>' + esc(s) + '</option>').join('') + '</select></label></div>' +
         (methods.length ? table(methods) : '<p class="density-note">No results for this crowd size. Pick another size above.</p>') + '</section>' +
-      '<section class="panel dm-panel" aria-labelledby="dm-chart-title"><div class="panel-header"><div><h2 id="dm-chart-title">F1 per method</h2><p>Bars show the mean over seeds; whiskers show ± 1 sd. A dash means F1 is not defined on these runs.</p></div></div>' +
+      '<section class="panel dm-panel" aria-labelledby="dm-chart-title"><div class="panel-header"><div><h2 id="dm-chart-title">Time-F1 per method</h2><p>Bars show the mean over seeds; whiskers show ± 1 sd. A dash means the score is not defined on these runs. Baselines with a fixed rule (Lab grid) are left out: they are not comparable at this alert level.</p></div></div>' +
         '<figure class="dm-chart" id="dm-chart"></figure></section>' +
       '<section class="panel dm-panel" aria-labelledby="dm-verdict-title"><div class="panel-header"><div><h2 id="dm-verdict-title">Verdicts</h2><p>At the largest crowd size, worded for these simulated runs only.</p></div></div>' +
         '<ul class="dm-verdicts" id="dm-verdicts">' + verdicts.map(([, v]) => '<li>' + esc(v) + '</li>').join('') +
         '<li class="dm-best"><strong>Best on these simulated runs:</strong> ' + esc(best.method ? label(best.method) : 'none') + (best.reason ? ' (' + esc(best.reason) + ')' : '') + '</li></ul></section>' +
+      ((data.notes || []).length ? '<section class="panel dm-panel" aria-labelledby="dm-notes-title"><div class="panel-header"><div><h2 id="dm-notes-title">Notes</h2><p>What to keep in mind when reading the numbers.</p></div></div>' +
+        '<ul class="dm-verdicts" id="dm-notes">' + data.notes.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul></section>' : '') +
       '<section class="panel dm-panel" aria-labelledby="dm-def-title"><div class="panel-header"><div><h2 id="dm-def-title">Methods and scores</h2></div></div>' +
         '<div class="config-copy dm-defs"><p>' + allMethods.map(m => '<strong>' + esc(label(m)) + '</strong> (' + esc(params(data.methods[m].params)) + ')').join(' · ') + '</p>' +
         DEFINITIONS.map(([k, v]) => '<p><strong>' + esc(k) + ':</strong> ' + esc(v) + '</p>').join('') + '</div></section>';
-    chart(document.getElementById('dm-chart'), methods);
+    chart(document.getElementById('dm-chart'), methods.filter(m => !ownRef(m)));
     document.getElementById('dm-size').addEventListener('change', e => { size = e.target.value; render(); });
   }
 
