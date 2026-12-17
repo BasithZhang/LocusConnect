@@ -259,9 +259,12 @@ def _qualifier(method: str, report: dict) -> str:
     if method in OWN_REF:
         thr, level = report["config"]["threshold"], OWN_REF[method]
         on, off = _own(report, method, "on", "time_f1"), _own(report, method, "off", "time_f1")
-        return (f"not comparable at threshold {thr:g} (its rule is a fixed {level:g} people/m²); against a {level:g} "
-                f"people/m² reference on these simulated runs its time-F1 is {_fmt(on)} On, {_fmt(off)} Off"
-                + _noise_flags(on, off))
+        q = f"not comparable at threshold {thr:g} (its rule is a fixed {level:g} people/m²); "
+        if on is None and off is None:
+            return q + (f"the true positions never reach {level:g} people/m² on these simulated runs, so there is "
+                        f"nothing to score it against at its own level either")
+        return (q + f"against a {level:g} people/m² reference on these simulated runs its time-F1 is {_fmt(on)} On, "
+                    f"{_fmt(off)} Off" + _noise_flags(on, off))
     on, off = _mean(report, method, "on", "time_f1"), _mean(report, method, "off", "time_f1")
     b = best(report)
     top = _mean(report, b["method"], "on", "time_f1") if b["method"] else None
@@ -308,12 +311,15 @@ def notes(report: dict) -> list[str]:
           "look at time precision too.",
     ]
     if "grid" in report["results"]:
-        p_on, p_off = _mean(report, "grid", "on", "time_precision"), _mean(report, "grid", "off", "time_precision")
+        p_on = _mean(report, "grid", "on", "time_precision")
+        f_on, f_off = _mean(report, "grid", "on", "time_f1"), _mean(report, "grid", "off", "time_f1")
+        near = "" if p_on is None else f"; only {100 * p_on:.0f} % of its alert time with noise On is near real crowding"
         out.append(
             f"Grid counts people in 0.5 m squares and needs at least 2 in one square, so it really alerts at about "
             f"8 people/m², whatever the Alert at level says. Exact positions rarely put two people in one square; "
             f"UWB noise pulls positions together, so with noise On Grid shows extra, noise-made outlines in dense "
-            f"crowds (time precision {_fmt(p_on)} On, {_fmt(p_off)} Off at {size} people).")
+            f"crowds. That is why its time-F1 is {_fmt(f_on)} with noise On but {_fmt(f_off)} Off at {size} people"
+            f"{near}.")
     if "dbscan" in report["results"]:
         out.append(
             "DBSCAN, at its default settings (neighbours within 1 m, at least 3), links people into chains, so "
@@ -327,12 +333,16 @@ def notes(report: dict) -> list[str]:
         own_share = ", ".join(
             f"{_pct(((report['results'][m].get(s) or {}).get('own_reference') or {}).get('reference_crowded_share'))}"
             f" of the time at {s} people" for s in sizes)
-        out.append(
-            f"{LABELS[m]} alerts at a fixed {level:g} people/m² in 1 m squares, whatever the Alert at level says, so "
-            f"its score at {thr:g} people/m² is not comparable. Against its own {level:g} people/m² reference its "
-            f"time-F1 is {_fmt(_own(report, m, 'on', 'time_f1'))} with UWB noise On and "
-            f"{_fmt(_own(report, m, 'off', 'time_f1'))} Off at {size} people. That reference finds crowding "
-            f"{own_share}.")
+        on, off = _own(report, m, "on", "time_f1"), _own(report, m, "off", "time_f1")
+        head = (f"{LABELS[m]} alerts at a fixed {level:g} people/m² in 1 m squares, whatever the Alert at level says, "
+                f"so its score at {thr:g} people/m² is not comparable. It is also scored against its own {level:g} "
+                f"people/m² reference, which finds crowding {own_share}.")
+        if on is None and off is None:
+            out.append(head + f" The simulated crowd never gets that dense, so there is nothing to score: its 0 says "
+                              f"nothing about the rule.")
+        else:
+            out.append(head + f" Against it, its time-F1 is {_fmt(on)} with UWB noise On and {_fmt(off)} Off at "
+                              f"{size} people.")
     return out
 
 

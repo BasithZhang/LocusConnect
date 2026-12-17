@@ -185,3 +185,13 @@ def test_committed_results_are_complete_and_match_readme(m):
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     inside = readme.split(m.MARK_START)[1].split(m.MARK_END)[0]
     assert inside.strip() == m.readme_block(rep).strip()
+
+
+def test_lab_grid_with_no_crowding_at_its_own_level(m):
+    rep = _report(m, {"knn": 0.6})
+    none = {"mean": None, "sd": None, "n": 0}
+    own = rep["results"]["lab_grid"]["60"]["own_reference"]
+    own["on"] = {k: none for k in m.OWN_KEYS}
+    own["off"] = {k: none for k in m.OWN_KEYS}
+    assert "never reach 5 people/m²" in m.verdict("lab_grid", rep)
+    assert any("says nothing about the rule" in n for n in m.notes(rep))
