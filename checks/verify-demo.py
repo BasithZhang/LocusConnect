@@ -787,6 +787,41 @@ def run(base_url, output):
                     control(base, 'reset')
             group('personal summary after leaving', personal_summary)
 
+            # 17. Booth card (Startup Alley: Now speaking, demo captions) and Open as this visitor; the phone lists nobody
+            def booth_card_and_visitor():
+                set_mode(page, 'simulation', actual=False, simulated=True)
+                control(base, 'reset')
+                sd = Sender(base, 'TESTS1', (4.0, 3.0), kind='simulated')
+                senders.append(sd)
+                sd.start()
+                ph = browser.new_page(viewport={'width': 390, 'height': 844})
+                try:
+                    wait_for(page, lambda: page.locator('#demo-visitor-random').is_enabled(), 'Open as a random visitor enabled', 15)
+                    page.locator('#demo-booth-rows tr[data-booth-row="startup"]').click()
+                    page.wait_for_selector('#demo-booth-card .lb-now', state='visible', timeout=5000)
+                    assert 'Demo captions' in page.locator('#demo-booth-card').inner_text()
+                    shot(page, 'booth-card.png')
+                    with page.expect_popup() as pop:
+                        page.locator('#demo-visitor-random').click()
+                    assert '/phone.html?tag=' in pop.value.url, pop.value.url
+                    pop.value.close()
+                    ph.on('pageerror', lambda e: report['page_errors'].append('phone.html: %s' % e))
+                    ph.goto(base + '/phone.html', wait_until='domcontentloaded', timeout=30000)
+                    ph.wait_for_selector('.ph-v-picker #ph-tag-id', timeout=5000)
+                    assert ph.locator('.ph-v-picker [data-pick]').count() == 0, 'the phone lists people'
+                    assert 'TESTS1' not in ph.locator('.ph-v-picker').inner_text()
+                    ph.goto(base + '/phone.html?tag=TESTS1', wait_until='domcontentloaded', timeout=30000)
+                    ph.wait_for_selector('.pm-booth[data-booth="startup"]', state='attached', timeout=10000)
+                    ph.locator('.pm-booth[data-booth="startup"]').dispatch_event('click')
+                    ph.wait_for_selector('.ph-v-booth .lb-now', state='visible', timeout=5000)
+                    ph.locator('.lb-lang').select_option('zh')
+                    shot(ph, 'phone-startup-captions.png')
+                finally:
+                    sd.stop.set()
+                    ph.close()
+                    control(base, 'reset')
+            group('booth card and open as visitor', booth_card_and_visitor)
+
             browser.close()
         # a page or console error anywhere in the run is a failure
         if report['page_errors'] or report['console_errors']:

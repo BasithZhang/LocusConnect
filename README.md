@@ -37,7 +37,7 @@ on the same Wi-Fi.
 
 Open the **Monitor** page (`#demo`). It shows what LocusConnect means for one attendee: the visitor's phone beside
 the organizer's monitor, in the **Classroom Tech Expo**, a 9 m × 7 m room with seven booths: EdgeMind AI, RoboForge,
-Immersa XR, ChipCraft Labs, NestSense IoT, GreenCompute and Startup Alley. The venue is defined in `venues/classroom_9x7/`.
+Immersa XR, ChipCraft Labs, NestSense IoT, GreenCompute and Startup Alley. The venue is defined in `venues/classroom_9x7/`. Each booth has a team, highlights and tags in `booths.json`; Startup Alley also has the day's talk `schedule` (speaker, startup, title and demo captions in English, 中文 and Bahasa Indonesia, written in advance, not live speech). The "Now speaking" panel and the pitch listeners of the live crowd read the same schedule; the Simulation plays the event day 4x faster, starting at the first talk.
 
 - **Simulation | Real-time.** Simulation runs a live JuPedSim crowd (default 25 people, 1-60 in the **People** box) and
   the phone follows one simulated person. Real-time uses positions sent to the general position input. In Real-time,
@@ -444,7 +444,7 @@ No accounts or passwords: this is a demo. The organizer routes (the live view `/
 the controls `/api/demo/control`, `/api/demo/links` with every booth's code, `/api/demo/events` and the event report)
 answer the server's own computer (a loopback client: 127.0.0.1 or ::1), or a request carrying the organizer token, a
 random token per server start printed in the console with the organizer link. Anyone else gets 403, or the socket is
-closed with 1008. In Real-time `/api/attendee/people` lists no tags. A personal summary
+closed with 1008. Attendees never see each other: in every mode `/api/attendee/people` lists no tags and the phone asks for your own tag id; the Live demo and Reports & links offer "Open as this visitor" and "Open as a random visitor" for simulated people (the link is `/phone.html?tag=<tag>`; the phone's own stream carries only that tag). A personal summary
 (`/reports/me/<mode>/<event>/<tag>.html`) needs its `key`, an HMAC of the tag, event and mode with a server secret
 (`report-secret.key` in the attendee folder, created once, so archived summaries keep opening after a restart). The key
 is sent only on that person's own `/ws/attendee?tag=` stream; the organizer's computer or token also opens it.

@@ -70,6 +70,8 @@ design documents are listed once below. Generated evidence folders are one row e
 | `dist/operations.js` | Venue replay | `dist/index.html:20` | keep |
 | `dist/demo.js`, `dist/demo.css` | Live demo | `dist/index.html:21`, `:26` | keep |
 | `dist/phone.js`, `dist/phone.css` | Live demo | `dist/index.html:22`, `:25`; `dist/phone.html:9-11` | keep |
+| `dist/booth-info.js`, `dist/booth-info.css` | Live demo | `dist/index.html`, `dist/phone.html`, `dist/exhibitor.html` | keep |
+| `backend/talks.py` | Live demo | `backend/demo_venue.py`, `backend/live_crowd.py`, `backend/attendee.py` | keep |
 | `dist/testtag.js` | Live demo | `dist/index.html:24`, `dist/phone.html:10` | keep |
 | `dist/vendor/qrcode.js` | Live demo | `dist/index.html:23`; `checks/verify-qr.py`, `tests/test_qr_vectors.py` | keep |
 | `dist/img/architecture.png` | Research lab | `dist/architecture-extras.js:13` | keep |
