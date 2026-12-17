@@ -37,6 +37,7 @@ import shutil
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 import urllib.parse
 import uuid
@@ -691,6 +692,38 @@ def run(base_url, output):
                     control(base, 'reset')
             group('end event reports', end_event_reports)
 
+            # 14. Exhibitor app: a wrong code gets a 403 page and a refused socket; the right code shows the booth
+            def exhibitor_wrong_code():
+                try:
+                    urllib.request.urlopen(base + '/exhibitor?booth=edgemind&code=ZZZZZZ', timeout=10)
+                    raise AssertionError('a wrong exhibitor code was served the page')
+                except urllib.error.HTTPError as error:
+                    assert error.code == 403, error.code
+                    assert 'not valid' in error.read().decode('utf-8'), 'the 403 page does not say "not valid"'
+                from websockets.sync.client import connect
+                refused = False
+                try:
+                    with connect('ws' + base[4:] + '/ws/exhibitor?booth=edgemind&code=ZZZZZZ', open_timeout=5) as ws:
+                        ws.recv(timeout=3)
+                except Exception:
+                    refused = True
+                assert refused, 'the exhibitor socket accepted a wrong code'
+                links = api(base, '/api/demo/links')
+                path = next(e['path'] for e in links['exhibitors'] if e['booth_id'] == 'edgemind')
+                ex = browser.new_page(viewport={'width': 768, 'height': 1024})
+                errors = []
+                ex.on('pageerror', lambda e: errors.append(str(e)))
+                try:
+                    ex.goto(base + path, wait_until='domcontentloaded', timeout=30000)
+                    ex.wait_for_function("document.getElementById('ex-name') && "
+                                         "document.getElementById('ex-name').textContent === 'EdgeMind AI'", timeout=10000)
+                    ex.wait_for_timeout(500)
+                    assert not errors, 'page errors on the exhibitor app: %s' % errors
+                    shot(ex, 'exhibitor.png')
+                finally:
+                    ex.close()
+            group('exhibitor wrong code', exhibitor_wrong_code)
+
             browser.close()
         # a page or console error anywhere in the run is a failure
         if report['page_errors'] or report['console_errors']:
@@ -709,7 +742,7 @@ def run(base_url, output):
             print('Could not restore the server state:', error, file=sys.stderr)
         report['place_requests_last'] = place_requests[-3:]
         report['finished_at'] = datetime.now(timezone.utc).isoformat()
-        report['all_passed'] = not report['failed'] and not report['fatal'] and len(report['groups']) == 14
+        report['all_passed'] = not report['failed'] and not report['fatal'] and len(report['groups']) == 15
         (output / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
         print('Report:', output / 'report.json')
     return 0 if report['all_passed'] else 1

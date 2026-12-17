@@ -17,6 +17,9 @@ def no_live_simulator(monkeypatch):
     monkeypatch.setenv("LOCUSCONNECT_SIM_CMD", "off")
 
 
+LIVE_APPS: dict = {}   # base url -> the FastAPI app the module-scoped `server` fixture runs
+
+
 # Browser UI tests (test_parts_ui.py, test_noise_switch_ui.py): one real server per module, one Chromium per module.
 @pytest.fixture(scope="module")
 def server(tmp_path_factory):
@@ -27,8 +30,9 @@ def server(tmp_path_factory):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    srv = uvicorn.Server(uvicorn.Config(create_app(evaluation_dir=tmp / "evaluation"), host="127.0.0.1", port=port,
-                                        log_level="warning"))
+    app = create_app(evaluation_dir=tmp / "evaluation")
+    LIVE_APPS[f"http://127.0.0.1:{port}"] = app   # browser tests that must change server state reach the app here
+    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=srv.run, daemon=True)
     thread.start()
     deadline = time.time() + 30

@@ -18,6 +18,9 @@ def test_exhibitor_page_previews_each_booth(server, page):
     page.wait_for_function("document.getElementById('ex-frame').getAttribute('src').includes('roboforge')")
     assert page.get_attribute("#ex-frame", "src") == f"/exhibitor?booth=roboforge&code={code}"
     assert page.locator("#ex-qr").inner_text().strip() != ""
+    frame = page.frame_locator("#ex-frame")
+    frame.locator("#ex-name").wait_for(state="visible", timeout=10000)
+    assert "RoboForge" in frame.locator("#ex-name").inner_text()
 
 
 def test_attendee_page_lists_people_and_previews_phone(server, page):
