@@ -149,6 +149,58 @@ def histogram(bins: list[tuple[str, int]], *, x_label: str, width=640, height=20
     return "".join(out)
 
 
+ROLE_WORD = {"both": "in / out", "entrance": "in", "exit": "out"}
+DOOR_COLOUR = {"both": SERIES[1], "entrance": "#1a8a3a", "exit": "#c43a3a"}
+
+
+def _arrow(x: float, y: float, nx: float, ny: float, inward: bool, s: float, colour: str) -> str:
+    """A small arrow just inside the room at the door point (x, y) px: pointing in (inward) or out."""
+    near, far = (x + nx * 0.1 * s, y + ny * 0.1 * s), (x + nx * 0.55 * s, y + ny * 0.55 * s)
+    (fx, fy), (tx, ty) = (near, far) if inward else (far, near)
+    ux, uy = (tx - fx), (ty - fy)
+    L = math.hypot(ux, uy) or 1.0
+    ux, uy = ux / L, uy / L
+    h = min(7.0, 0.4 * L)
+    return (f'<line x1="{fx:.1f}" y1="{fy:.1f}" x2="{tx:.1f}" y2="{ty:.1f}" stroke="{colour}" stroke-width="2"/>'
+            f'<path d="M{tx - ux * h - uy * h * 0.7:.1f} {ty - uy * h + ux * h * 0.7:.1f}L{tx:.1f} {ty:.1f}'
+            f'L{tx - ux * h + uy * h * 0.7:.1f} {ty - uy * h - ux * h * 0.7:.1f}" fill="none" stroke="{colour}" '
+            f'stroke-width="2"/>')
+
+
+def layout_marks(venue, s: float) -> str:
+    """Doors (coloured by role, with in / out arrows), barriers (dashed) and closed areas (hatched) at scale s px/m."""
+    out = []
+    closed = list(getattr(venue, "closed", ()) or ())
+    if closed:
+        out.append('<defs><pattern id="lc-hatch" width="6" height="6" patternUnits="userSpaceOnUse" '
+                   'patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#888" stroke-width="1.5"/>'
+                   '</pattern></defs>')
+        for r in closed:
+            out.append(f'<rect x="{r.x0 * s:.1f}" y="{r.y0 * s:.1f}" width="{(r.x1 - r.x0) * s:.1f}" '
+                       f'height="{(r.y1 - r.y0) * s:.1f}" fill="url(#lc-hatch)" stroke="#888"><title>Closed area</title></rect>')
+    for b in getattr(venue, "barriers", ()) or ():
+        pts = " ".join(f"{x * s:.1f},{y * s:.1f}" for x, y in b)
+        out.append(f'<polyline points="{pts}" fill="none" stroke="{INK}" stroke-width="2.5" stroke-dasharray="6 4">'
+                   f'<title>Barrier</title></polyline>')
+    doors = list(venue.doors)
+    for i, d in enumerate(doors):
+        x0, y0, x1, y1 = d.segment
+        colour = DOOR_COLOUR[d.role]
+        name = "Door" if len(doors) == 1 else f"Door {i + 1}"
+        out.append(f'<line x1="{x0 * s:.1f}" y1="{y0 * s:.1f}" x2="{x1 * s:.1f}" y2="{y1 * s:.1f}" stroke="{colour}" '
+                   f'stroke-width="5"><title>{name} ({ROLE_WORD[d.role]})</title></line>')
+        mx, my = d.mid
+        nx, ny = d.normal
+        if d.role in ("both", "entrance"):
+            out.append(_arrow(mx * s - ny * 6, my * s + nx * 6, nx, ny, True, s, colour))
+        if d.role in ("both", "exit"):
+            out.append(_arrow(mx * s + ny * 6, my * s - nx * 6, nx, ny, False, s, colour))
+        lx, ly = mx * s + nx * (0.75 * s + 8), my * s + ny * (0.75 * s + 8)
+        out.append(f'<text x="{lx:.1f}" y="{ly + 4:.1f}" text-anchor="middle" fill="{INK}" font-size="11" '
+                   f'paint-order="stroke" stroke="#ffffff" stroke-width="3">{name} ({ROLE_WORD[d.role]})</text>')
+    return "".join(out)
+
+
 def floor_map(venue, grid: list[list[float]], cell: float, *, label: str, width=640) -> str:
     title = f"Floor map: {label}"
     s = width / venue.width
@@ -174,9 +226,7 @@ def floor_map(venue, grid: list[list[float]], cell: float, *, label: str, width=
                    f'<text x="{(a.x0 + a.x1) / 2 * s:.1f}" y="{(a.y0 + a.y1) / 2 * s:.1f}" text-anchor="middle" '
                    f'fill="{INK}" font-size="11" paint-order="stroke" stroke="#ffffff" stroke-width="3">'
                    f"{escape(b.name)}</text>")
-    d0, d1 = venue.door
-    out.append(f'<line x1="{d0 * s:.1f}" x2="{d1 * s:.1f}" y1="1" y2="1" stroke="{SERIES[1]}" stroke-width="4"/>'
-               f'<text x="{d1 * s + 6:.1f}" y="14" fill="{INK}" font-size="11">Door</text>')
+    out.append(layout_marks(venue, s))
     out.append(f'<text x="0" y="{height + 18:.1f}" fill="{INK2}">Darker blue: more {escape(label)} '
                f"(busiest cell {_num(top)})</text></svg>")
     return "".join(out)

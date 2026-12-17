@@ -171,3 +171,19 @@ html.ph-page,html.ph-page body{height:100%;margin:0;background:var(--navy)}
 .pm-hot{fill:rgba(220,60,61,.12);stroke:#DC3C3D;stroke-width:5;stroke-dasharray:14 8}
 .pm-exit circle{fill:#16A34A;stroke:#fff;stroke-width:3}
 .pm-exit path{fill:none;stroke:#fff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+
+/* layout elements (layout-draw.js): doors by role, barriers, closed areas, obstacles */
+.lx-door-g .lx-door{stroke:#fff;stroke-width:9}
+.lx-arrow{fill:none;stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+.lx-in{stroke:#15803D}
+.lx-out{stroke:#C2410C}
+.lx-entrance .lx-door-label{fill:#15803D}
+.lx-exit .lx-door-label{fill:#C2410C}
+.lx-barrier{fill:none;stroke:#334155;stroke-width:5;stroke-dasharray:12 8;stroke-linecap:round}
+.lx-closed{stroke:#94A3B8;stroke-width:2}
+.lx-hatch-line{stroke:#94A3B8;stroke-width:2}
+.lx-block{fill:#94A3B8;stroke:#64748B;stroke-width:2}
+.lx-door-g .pm-door{stroke:#0E9488;stroke-width:14;stroke-linecap:round}
+.pm-axis.lx-door-label{font-size:24px;fill:#0E9488;font-weight:650}
+.lx-entrance .pm-axis.lx-door-label{fill:#15803D}
+.lx-exit .pm-axis.lx-door-label{fill:#C2410C}

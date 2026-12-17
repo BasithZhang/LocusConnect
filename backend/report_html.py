@@ -173,6 +173,15 @@ def _analysis(an: dict | None, T, venue) -> str:
                        f"<td class=\"n\">{b['speed_mps']} m/s</td></tr>" for b in an["bottlenecks"]) + "</tbody></table>")
     else:
         out.append('<p class="empty">No bottleneck: the busy aisles kept moving.</p>')
+    if an.get("doors"):
+        out.append("<h3>Doors</h3>")
+        out.append(f"<p>{T('People in and out by each door, and the queue at it (slow, within 1.5 m, not at a booth); jammed: 4 or more queuing.')}</p>")
+        out.append('<table><thead><tr><th>Door</th><th>Role</th><th class="n">In</th><th class="n">Out</th>'
+                   '<th class="n">Queue (avg)</th><th class="n">Longest</th><th class="n">Jammed</th></tr></thead><tbody>' + "".join(
+                       f"<tr><td>{escape(x['name'])}</td><td>{escape(x['role_text'])}</td><td class=\"n\">{x['in']}</td>"
+                       f"<td class=\"n\">{x['out']}</td><td class=\"n\">{x['queue_avg']:.1f}</td>"
+                       f"<td class=\"n\">{x['queue_max']}</td><td class=\"n\">{_dur(x['jam_s'])} ({_pct(x['jam_share'])})</td></tr>"
+                       for x in an["doors"]) + "</tbody></table>")
     d = an["dwell"]
     out.append("<h3>Dwell heatmap: where people stood</h3>")
     if venue is not None and any(v for row in d["grid"] for v in row):

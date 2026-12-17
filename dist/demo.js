@@ -672,17 +672,19 @@
       base += '<rect x="' + u(x0) + '" y="' + u(y0) + '" width="' + u(x1 - x0) + '" height="' + u(y1 - y0) + '" rx="6" class="dm-area"/>';
     }
     base += '<rect x="0" y="0" width="' + u(W) + '" height="' + u(D) + '" class="dm-wall"/>';
-    if (Array.isArray(v.door) && v.door.length === 2) {
-      const [d0, d1] = v.door;
-      base += '<line x1="' + u(d0) + '" y1="0" x2="' + u(d1) + '" y2="0" class="dm-door"/>' +
-        '<text x="' + u((d0 + d1) / 2) + '" y="-14" text-anchor="middle" class="dm-axis">Door</text>';
-    }
-    base += '<text x="' + u(W) + '" y="-14" text-anchor="end" class="dm-axis">' + esc(W) + ' m × ' + esc(D) + ' m · 1 m grid</text>';
+    if (window.LocusLayoutDraw) base += LocusLayoutDraw.marks(v, W, D, u, { prefix: 'dm' });   // doors, barriers, closed areas, obstacles
+    // the room's size: in a corner whose wall half holds no door label (top right, top left, bottom right, bottom left)
+    const ds = window.LocusLayoutDraw ? LocusLayoutDraw.doorsOf(v, W, D) : [];
+    const taken = (wall, right) => ds.some(d => d.wall === wall && (right ? d.b > W / 2 : d.a < W / 2));
+    const corner = [['top', true], ['top', false], ['bottom', true], ['bottom', false]].find(([w, r]) => !taken(w, r)) || ['top', true];
+    base += '<text x="' + (corner[1] ? u(W) : 0) + '" y="' + (corner[0] === 'top' ? -14 : u(D) + 30) + '" text-anchor="' +
+      (corner[1] ? 'end' : 'start') + '" class="dm-axis">' + esc(W) + ' m × ' + esc(D) + ' m · 1 m grid</text>';
     $('demo-l-base').innerHTML = base;
 
     let fur = '';
+    const elements = new Set((v.closed || []).concat(v.blocks || []).map(r => r.join(',')));   // drawn with the doors
     for (const o of v.obstacles) {
-      if (tables.has(o.join(','))) continue;
+      if (tables.has(o.join(',')) || elements.has(o.join(','))) continue;
       const [x0, y0, x1, y1] = o;
       // the stage: a raised platform, a solid darker block with a heavier front edge (the side facing the room)
       fur += '<g class="dm-stage-g"><title>Stage</title>' +
@@ -1593,8 +1595,11 @@
     if (!T || !state.venue || !canTest(s)) { say(TT_WHY + '.', true); return; }
     T.setRoom(state.venue.room.width, state.venue.room.depth);
     const name = T.nextName(s.tags.map(t => t.tag));
-    const k = testNames().length, door = state.venue.door || [7.5, 8.5];
-    T.set(name, (door[0] + door[1]) / 2, 0.5 + 0.25 * (k % 6), 'monitor');   // door = x range on y=0: just inside it, staggered down
+    const k = testNames().length, v = state.venue;
+    const ent = window.LocusLayoutDraw ? LocusLayoutDraw.doorsOf(v, v.room.width, v.room.depth).find(d => d.role !== 'exit') : null;
+    const door = v.door || [7.5, 8.5];
+    const at = ent ? ent.pt((ent.a + ent.b) / 2, 0.5 + 0.25 * (k % 6)) : [(door[0] + door[1]) / 2, 0.5 + 0.25 * (k % 6)];
+    T.set(name, at[0], at[1], 'monitor');   // just inside the first entrance, staggered into the room
     selectTest(name);
     renderTestTrue();
     if (!s.follow) {                       // nothing followed yet: the phone panel shows the new tag

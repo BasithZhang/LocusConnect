@@ -128,3 +128,72 @@ def test_legacy_desk_layout_renders_the_stage(server, page):
     label = page.locator("#demo-l-furniture .dm-stage-label")
     label.wait_for(state="attached", timeout=5000)
     assert label.text_content() == "STAGE" and page.locator("#demo-l-furniture .dm-stage").count() == 1
+
+
+def test_doors_barriers_closed_areas_and_obstacles(server, page):
+    """Add a second door and make the two an entrance and an exit, add a barrier, a closed area and an obstacle, save,
+    run the crowd on it: the live map draws each element (doors with their role)."""
+    base, layouts = server
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    page.goto(f"{base}/#demo")
+    page.locator("#demo-edit-layout").click()
+    page.locator("#lp-layout").wait_for(state="visible", timeout=10000)
+    page.locator("#lp-layout").select_option("classroom_9x7")
+    page.locator("#lp-open").click()
+    page.wait_for_function("document.querySelectorAll('#lp-issues li.lp-ok').length === 1", timeout=10000)
+
+    page.locator("#lp-add-door").click()
+    page.wait_for_function("LocusLayoutPlanner.plan.doors.length === 2", timeout=5000)
+    assert page.locator("#lp-door-role").is_enabled()
+    page.locator("#lp-door-role").select_option("exit")
+    page.locator('#demo-l-plan [data-part="door"][data-k="0"]').click()
+    page.locator("#lp-door-role").select_option("entrance")
+    assert page.evaluate("LocusLayoutPlanner.plan.doors.map(d => d.role)") == ["entrance", "exit"]
+
+    # drag door 2 onto the right wall, between NestSense and GreenCompute (y about 4.1)
+    page.wait_for_timeout(500)                  # the plan is redrawn after each check: measure once it settled
+    page.evaluate("document.querySelector('#demo-map').scrollIntoView({block: 'end'})")   # the bottom wall in view
+    floor = page.evaluate("""() => { const r = document.querySelector('#demo-l-plan [data-part="floor"]').getBoundingClientRect();
+        return {x: r.x, y: r.y, width: r.width}; }""")
+    pm = floor["width"] / 9.0
+    x, y = page.evaluate("""() => { const r = document.querySelector('#demo-l-plan [data-part="door"][data-k="1"]').getBoundingClientRect();
+        return [r.x + r.width / 2, r.y + r.height / 2]; }""")
+    page.evaluate("document.getElementById('demo-feedback').style.visibility = 'hidden'")   # the toast covers the wall
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(floor["x"] + 8.95 * pm, floor["y"] + 4.1 * pm, steps=6)
+    page.mouse.up()
+    d2 = page.evaluate("LocusLayoutPlanner.plan.doors[1]")
+    assert d2["wall"] == "right" and 3.5 <= d2["span"][0] <= 3.7, d2
+    page.evaluate("document.getElementById('demo-feedback').style.visibility = ''")
+
+    page.locator("#lp-add-barrier").click()
+    page.locator("#lp-add-closed").click()
+    page.locator("#lp-add-obstacle").click()
+    p = page.evaluate("LocusLayoutPlanner.plan")
+    assert len(p["barriers"]) == 1 and len(p["closed"]) == 1 and len(p["obstacles"]) == 1
+    page.wait_for_function("document.querySelectorAll('#lp-issues li').length && !document.querySelector('#lp-issues .lp-error')",
+                           timeout=5000)
+    # Delete removes the selected element (the obstacle just added), then add it back
+    page.locator('#demo-l-plan [data-part="obstacle"]').click()
+    page.keyboard.press("Delete")
+    assert page.evaluate("LocusLayoutPlanner.plan.obstacles.length") == 0
+    page.locator("#lp-add-obstacle").click()
+    page.wait_for_function("!document.querySelector('#lp-issues .lp-error')", timeout=5000)
+    assert page.evaluate("LocusHelp.untitledControls()") == []
+
+    page.locator("#lp-save-name").fill("ui-elements")
+    page.locator("#lp-save").click()
+    page.wait_for_function("document.getElementById('demo-feedback').textContent.includes('Saved as ui-elements')", timeout=5000)
+    room = json.loads((layouts / "ui-elements" / "room.json").read_text(encoding="utf-8"))
+    assert [d["role"] for d in room["doors"]] == ["entrance", "exit"] and room["doors"][1]["wall"] == "right"
+    assert len(room["barriers"]) == 1 and len(room["closed"]) == 1 and len(room["obstacles"]) == 1
+
+    page.locator("#lp-layout").select_option("ui-elements")
+    page.locator("#lp-switch").click()
+    page.wait_for_function("document.getElementById('demo-feedback').textContent.includes('now uses ui-elements')", timeout=5000)
+    page.wait_for_function("document.querySelectorAll('#demo-l-base .lx-door-g').length === 2", timeout=5000)
+    assert page.locator("#demo-l-base .lx-entrance").count() == 1 and page.locator("#demo-l-base .lx-exit").count() == 1
+    assert page.locator("#demo-l-base .lx-barrier").count() == 1
+    assert page.locator("#demo-l-base .lx-closed").count() == 1 and page.locator("#demo-l-base .lx-block").count() == 1
+    assert page.locator("#demo-l-furniture .dm-stage").count() == 1          # closed areas and obstacles are no stage

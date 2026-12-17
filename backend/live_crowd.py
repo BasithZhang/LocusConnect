@@ -1,12 +1,15 @@
 """Live JuPedSim crowd for the attendee demo's simulator (scripts/live_sim.py).
 
-People come in at the door with an intention (crowd_rules.INTENTIONS: pitch listener, exhibitor talker, browser,
+People come in at an entrance (spread over the entrances by width) with an intention (crowd_rules.INTENTIONS: pitch listener, exhibitor talker, browser,
 goal-directed, social) that sets which booths they visit (popularity x a random interest), how long they stand there
 (lognormal) and how they walk. On top: hurry/dawdle pace drift, look-around pauses, aisle chats, turning back to a booth
 just passed, and group members drifting off and regrouping. They stand close (bodies ~0.4 m apart) and leave by the
-door; arrivals keep the count near `people`, and a changed target is reached gradually (set_people).
+exit nearest along the walkable path; arrivals keep the count near `people`, and a changed target is reached gradually
+(set_people). Doors are spans on any wall (DemoVenue.doors, role both / entrance / exit); every door rule below works in
+the door's own frame (along the wall, depth into the room), so the original single top-wall door behaves as before.
 
-JuPedSim (model chosen by `model=`, see crowd_models.py) does the walking on the room minus tables/stage. Each agent sits in one
+JuPedSim (model chosen by `model=`, see crowd_models.py) does the walking on the room minus tables, the stage,
+closed areas, obstacles and barriers (BARRIER_M thick walls). Each agent sits in one
 direct-steering journey; this class routes on the walkable area (kept 0.3 m off walls and tables) and sets the
 agent's target to the next waypoint. Never imported by the fog node (backend/app.py): JuPedSim is optional.
 """
@@ -24,7 +27,7 @@ from shapely.ops import nearest_points
 from backend import crowd_rules as cr
 from backend.crowd_metrics import AgentInfo
 from backend.crowd_models import MODELS, agent_parameters
-from backend.demo_venue import Booth, DemoVenue, booth_capacity
+from backend.demo_venue import BARRIER_M, Booth, DemoVenue, Door, booth_capacity
 from backend.talks import timetable_of
 
 SIM_DT = 0.05            # JuPedSim step
@@ -148,6 +151,8 @@ class _Person:
     sway_hz: float = 1.9
     sway_ph: float = 0.0
     stride: float = 0.0              # stride fluctuation of the walking speed (a fraction, about +-STRIDE_SD)
+    door: int = 0                    # index (venue.doors) of the entrance it came in by
+    exit: int | None = None          # index of the exit it leaves by (chosen when it starts to leave)
 
 
 class LiveCrowd:
@@ -168,13 +173,21 @@ class LiveCrowd:
         self._acc = 0.0
         self._booths: dict[str, Booth] = {b.id: b for b in venue.booths}
         room = box(0.0, 0.0, venue.width, venue.depth)
-        walk = room.difference(shapely.union_all([box(o.x0, o.y0, o.x1, o.y1) for o in venue.obstacles]))
+        solid = [box(o.x0, o.y0, o.x1, o.y1) for o in venue.obstacles]
+        solid += [LineString(b).buffer(BARRIER_M / 2) for b in venue.barriers if len(b) >= 2]
+        walk = room.difference(shapely.union_all(solid))
         self.walkable = _largest(walk)
         self.safe = _largest(walk.buffer(-CLEARANCE))
         shapely.prepare(self.safe)  # covers() checks of aim chords run every tick
         self._inner = self.safe.buffer(-SNAP_INSET)
         self._floor = _largest(walk.buffer(-cr.RADIUS_RANGE[1]))  # where a body clears walls and tables  # snapping lands inside this, clear of the boundary
         self.routing = jps.RoutingEngine(self.safe)
+        doors = list(venue.doors)
+        usable = [i for i, d in enumerate(doors) if self.safe.covers(Point(*d.point((d.a + d.b) / 2, CLEARANCE + 0.05)))]
+        usable = usable or list(range(len(doors)))   # a door cut off from the main floor is not used
+        self._entries = [i for i in usable if doors[i].entrance] or usable
+        self._exits = [i for i in usable if doors[i].exit] or usable
+        self._entry_w = [doors[i].width for i in self._entries]
         self.sim = jps.Simulation(model=self._spec.make(self.rng), geometry=self.walkable, dt=dt)
         self._stage = self.sim.add_direct_steering_stage()
         self._journey = self.sim.add_journey(jps.JourneyDescription([self._stage]))
@@ -304,6 +317,7 @@ class LiveCrowd:
         self._crowd_routing: tuple | None = None  # (time, routing engine, its area, area inset) round standing people
         self._next_sample = at
         self._size: int | None = None  # the next arriving unit's size, drawn once and kept until it fits
+        self._next_door: int | None = None   # ... and its entrance (several entrances: drawn by width, kept too)
         self._counter = 0
         self._next_arrival = at
         self._wave_end = at + cr.WAVE_S
@@ -482,7 +496,7 @@ class LiveCrowd:
                 self._next_leave = self.time + cr.leave_gap(math.ceil(excess / 1.6))   # ~1.6 people per unit
             return
         cap = self._cap()
-        for _ in range(ARRIVALS_PER_TICK):     # side by side: up to two units step in through the 1 m door at once
+        for _ in range(ARRIVALS_PER_TICK * len(self._entries)):   # side by side: up to two units per 1 m door at once
             if not self._arrival(cap, len(active)):
                 break
             active = [p for p in self.people.values() if p.phase not in ("leave", "gather")]
@@ -506,20 +520,23 @@ class LiveCrowd:
                 return True
         return False
 
-    def _entry_spot(self) -> tuple[float, float] | None:
-        """First free, walkable spot just inside the door: across its width, a few depths in.
+    def _entry_spot(self, door: int | None = None) -> tuple[tuple[float, float], int] | None:
+        """First free, walkable spot just inside an entrance (`door` first, then the others): across its width, a few
+        depths in. (spot, door index), or None when every entrance is blocked.
 
         No random draws, so a blocked retry costs none and the run stays deterministic."""
-        d0, d1 = self.venue.door
-        n = ENTRY_SPOTS_X
-        xs = [d0 - ENTRY_SIDE_M + (d1 - d0 + 2 * ENTRY_SIDE_M) * k / (n - 1) for k in range(n)]
-        for y in ENTRY_DEPTHS:
-            for x in xs:
-                spot = (x, y)
-                if (self.safe.contains(Point(spot))
-                        and not any(_in_area(b, x, y) for b in self._booths.values())
-                        and self._is_free(spot, ignore=None)):
-                    return spot
+        order = self._entries if door is None else [door] + [i for i in self._entries if i != door]
+        for i in order:
+            d = self.venue.doors[i]
+            n = ENTRY_SPOTS_X
+            xs = [d.a - ENTRY_SIDE_M + (d.b - d.a + 2 * ENTRY_SIDE_M) * k / (n - 1) for k in range(n)]
+            for y in ENTRY_DEPTHS:
+                for x in xs:
+                    spot = d.point(x, y)
+                    if (self.safe.contains(Point(spot))
+                            and not any(_in_area(b, *spot) for b in self._booths.values())
+                            and self._is_free(spot, ignore=None)):
+                        return spot, i
         return None
 
     def _new_person(self, plan: list[str]) -> _Person:
@@ -535,18 +552,22 @@ class LiveCrowd:
 
     def _arrive(self, room: int = 1) -> int:
         """A solo person or a group arrives (at most `room` people); how many people that is, 0 when the door is blocked."""
-        spot = self._entry_spot()
-        if spot is None:
+        if self._next_door is None:
+            self._next_door = (self._entries[0] if len(self._entries) == 1
+                               else self.rng.choices(self._entries, weights=self._entry_w)[0])
+        found = self._entry_spot(self._next_door)
+        if found is None:
             return 0
+        spot, door = found
         if self._size is None:
             self._size = cr.group_size(self.rng)
         self._size = min(self._size, self.target)  # a group bigger than the whole target comes in cut to it
         if self._size > room and self.time >= self._wave_end:
             return 0  # after the wave a group that fits the target waits outside until there is room for all of it
-        size, self._size = min(self._size, room), None
+        size, self._size, self._next_door = min(self._size, room), None, None
         intent = cr.intention(self.rng, pitch=cr.PITCH_BOOTH in self._booths)  # no Startup Alley: no pitch
         p = self._new_person(self._choose_booths(intent))
-        p.intent = intent
+        p.intent, p.door = intent, door
         try:
             p.aid = self._add_agent(spot, p)
         except RuntimeError:
@@ -558,7 +579,7 @@ class LiveCrowd:
             p.group = p.tag
             for _ in range(size - 1):  # members share the leader's plan; they spawn one per tick
                 m = self._new_person([])
-                m.intent = intent
+                m.intent, m.door = intent, door
                 r, a = self.rng.uniform(*SLOT_RADIUS), self.rng.uniform(math.pi / 2, 3 * math.pi / 2)
                 m.group, m.phase, m.slot = p.tag, "follow", (r * math.cos(a), r * math.sin(a))
                 p.members.append(m.tag)
@@ -567,13 +588,14 @@ class LiveCrowd:
 
     def _spawn_member(self) -> None:
         """At most ARRIVALS_PER_TICK queued group members enter per tick (side by side), when a door spot is free."""
-        for _ in range(ARRIVALS_PER_TICK):
+        for _ in range(ARRIVALS_PER_TICK * len(self._entries)):
             if not self._door_queue:
                 return
-            spot = self._entry_spot()
-            if spot is None:
-                return
             m = self._door_queue[0]
+            found = self._entry_spot(m.door)   # the members come in by their leader's door (another if it is blocked)
+            if found is None:
+                return
+            spot, m.door = found
             try:
                 m.aid = self._add_agent(spot, m)
             except RuntimeError:
@@ -846,9 +868,10 @@ class LiveCrowd:
             return
         self._route(p, self._standing_point(booth, ignore=p.tag))
 
-    def _leave(self, p: _Person) -> None:
+    def _leave(self, p: _Person, exit: int | None = None) -> None:
         p.phase = "leave"
         p.booth = None
+        p.exit = exit if exit is not None else self._choose_exit(p)
         for t in list(p.members):  # the whole group leaves
             m = self.people.get(t)
             if m is None:
@@ -858,7 +881,7 @@ class LiveCrowd:
                 continue
             if m.phase == "stay":
                 self._end_stay(m)
-            self._leave(m)
+            self._leave(m, p.exit)   # by the leader's exit
         if p.aid is not None:
             self._route(p, self._leave_point(p))
         else:
@@ -1186,16 +1209,45 @@ class LiveCrowd:
         elif new.phase == "stay":
             new.stay_until = p.stay_until
 
+    def _choose_exit(self, p: _Person) -> int:
+        """The exit nearest along the walkable path from where p is (straight-line distance when it cannot route)."""
+        if len(self._exits) == 1:
+            return self._exits[0]
+        if p.aid is None:   # not on the floor (pending re-add): straight-line nearest from where it will be
+            where = self._pending.get(p.tag) or (self.venue.width / 2, self.venue.depth / 2)
+            return min(self._exits, key=lambda i: self.venue.doors[i].distance(*where))
+        start = self._pos(p.aid)
+        frm = start if self.routing.is_routable(start) else self._snap(*start)
+        best, best_d = self._exits[0], math.inf
+        for i in self._exits:
+            d = self.venue.doors[i]
+            goal = d.point((d.a + d.b) / 2, CLEARANCE + 0.05)
+            try:
+                path = [frm] + list(self.routing.compute_waypoints(frm, goal))[1:]
+                length = sum(math.dist(a, b) for a, b in zip(path, path[1:]))
+            except RuntimeError:
+                length = math.inf
+            if length < best_d:
+                best, best_d = i, length
+        if not math.isfinite(best_d):
+            best = min(self._exits, key=lambda i: self.venue.doors[i].distance(*start))
+        return best
+
+    def _exit_door(self, p: _Person) -> Door:
+        if p.exit is None:
+            p.exit = self._choose_exit(p)
+        return self.venue.doors[p.exit]
+
     def _leave_point(self, p: _Person) -> tuple[float, float]:
-        """The door, or for a leader with members a spot at the wall beside it (keeps the doorway clear while it waits)."""
+        """The exit, or for a leader with members a spot at the wall beside it (keeps the doorway clear while it waits)."""
         if not any(t in self.people for t in p.members):
-            return self._door_point()
-        d0, d1 = self.venue.door
-        for x in (d1 + 0.35, d0 - 0.35):
-            spot = (x, CLEARANCE + 0.05)
+            return self._door_point(p)
+        d = self._exit_door(p)
+        for s in (d.b + 0.35, d.a - 0.35):
+            spot = d.point(s, CLEARANCE + 0.05)
             if self.safe.contains(Point(spot)):
                 return spot
-        return self._door_point()
+        return self._door_point(p)
 
     def _route(self, p: _Person, goal: tuple[float, float]) -> None:
         p.goal = goal
@@ -1363,16 +1415,22 @@ class LiveCrowd:
         return None
 
     def _in_aisle(self, pt) -> bool:
-        """The entry aisle: the walkway just inside the door, not counting a booth's own strip."""
-        d0, d1 = self.venue.door
-        lo, hi = (d0 - 0.4, d1 + 1.5) if (d0 + d1) / 2 < self.venue.width / 2 else (d0 - 1.5, d1 + 0.4)  # towards the room
-        return (pt[1] < ENTRY_DEPTHS[-1] + 1.2 and lo <= pt[0] <= hi
-                and not any(b.area.contains(*pt) for b in self._booths.values()))
+        """The entry aisle: the walkway just inside a door, not counting a booth's own strip."""
+        for d in self.venue.doors:
+            u, dep = d.local(*pt)
+            L = self.venue.width if d.wall in ("top", "bottom") else self.venue.depth
+            lo, hi = (d.a - 0.4, d.b + 1.5) if (d.a + d.b) / 2 < L / 2 else (d.a - 1.5, d.b + 0.4)  # towards the room
+            if dep < ENTRY_DEPTHS[-1] + 1.2 and lo <= u <= hi:
+                return not any(b.area.contains(*pt) for b in self._booths.values())
+        return False
 
     def _in_entry(self, pt) -> bool:
-        """The doorway zone: arrivals appear here, so nobody stops or queues in it."""
-        d0, d1 = self.venue.door
-        return pt[1] < ENTRY_DEPTHS[-1] + ENTRY_MARGIN_Y and d0 - ENTRY_MARGIN_X <= pt[0] <= d1 + ENTRY_MARGIN_X
+        """A doorway zone: arrivals appear here and leavers go out here, so nobody stops or queues in it."""
+        for d in self.venue.doors:
+            u, dep = d.local(*pt)
+            if dep < ENTRY_DEPTHS[-1] + ENTRY_MARGIN_Y and d.a - ENTRY_MARGIN_X <= u <= d.b + ENTRY_MARGIN_X:
+                return True
+        return False
 
     def _jittered(self, pt, offset) -> tuple[float, float]:
         """pt shifted by offset, else by half of it, else pt itself: the first that is inside the safe area."""
@@ -1408,15 +1466,17 @@ class LiveCrowd:
             fallback = fallback or cand
         return fallback or self._snap((a.x0 + a.x1) / 2, (a.y0 + a.y1) / 2)
 
-    def _door_point(self) -> tuple[float, float]:
-        d0, d1 = self.venue.door
-        x, y = self.rng.uniform(d0 + CLEARANCE, d1 - CLEARANCE), CLEARANCE + 0.05
-        if not self._is_free((x, y), ignore=None, margin=0.0):  # someone stands there: the nearest free spot along the door
-            for k in sorted(range(5), key=lambda k: abs(d0 + CLEARANCE + (d1 - d0 - 2 * CLEARANCE) * k / 4 - x)):
-                cand = (d0 + CLEARANCE + (d1 - d0 - 2 * CLEARANCE) * k / 4, y)
+    def _door_point(self, p: _Person | None = None) -> tuple[float, float]:
+        """A point just inside p's exit (the first exit without p), across its width; a free one when someone stands
+        on the drawn point."""
+        d = self._exit_door(p) if p is not None else self.venue.doors[self._exits[0]]
+        u, y = self.rng.uniform(d.a + CLEARANCE, d.b - CLEARANCE), CLEARANCE + 0.05
+        if not self._is_free(d.point(u, y), ignore=None, margin=0.0):  # someone stands there: the nearest free spot along the door
+            for k in sorted(range(5), key=lambda k: abs(d.a + CLEARANCE + (d.b - d.a - 2 * CLEARANCE) * k / 4 - u)):
+                cand = d.point(d.a + CLEARANCE + (d.b - d.a - 2 * CLEARANCE) * k / 4, y)
                 if self._is_free(cand, ignore=None, margin=0.0):
                     return cand
-        return (x, y)
+        return d.point(u, y)
 
     def _random_point(self) -> tuple[float, float]:
         x0, y0, x1, y1 = self.safe.bounds

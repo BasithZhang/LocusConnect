@@ -3,7 +3,9 @@
 Built from a frozen (or running) EventStats, on the event's own clock (simulated time under fast-forward), with the
 layout helpers of backend/reports.py and the aisle check of the layout planner (backend/layout_planner.py):
 
-* bottlenecks: aisle spots that were both busy and slow (density x low speed), with the aisle's width;
+* bottlenecks: aisle spots that were both busy and slow (density x low speed), with the aisle's width, and doors
+  that jammed (kind "door": DOOR_JAM_N or more people queuing at them);
+* doors: per door, people in and out, the queue at it (average, longest) and how long it was jammed;
 * dwell heatmap: where people stood still (person-minutes per 0.5 m cell);
 * blocking: booth pairs whose full crowds stood in each other's way;
 * stuck spots: still for 8 s or more (near-stuck) or 20 s or more (stuck) in an aisle, aisle chats included;
@@ -19,12 +21,14 @@ import math
 
 from backend import svg_charts as ch
 from backend.crowd_rules import PITCH_BOOTH
-from backend.demo_venue import nearest_booth
-from backend.event_stats import NEAR_STUCK_S, SAMPLE_S, STUCK_S, EventStats
+from backend.demo_venue import door_label, nearest_booth
+from backend.event_stats import DOOR_JAM_N, DOOR_QUEUE_M, NEAR_STUCK_S, SAMPLE_S, STUCK_S, EventStats
 from backend.layout_planner import AISLE_MIN_M, check, plan_of
 from backend.reports import aisle_cells, bottleneck_cells, regions
 
-SECTIONS = ("bottlenecks", "dwell", "blocking", "stuck", "crowded", "intentions", "planner", "suggestions")
+SECTIONS = ("bottlenecks", "doors", "dwell", "blocking", "stuck", "crowded", "intentions", "planner", "suggestions")
+ROLE_WORD = {"both": "in and out", "entrance": "entrance", "exit": "exit"}
+DOOR_JAM_MIN_S = 10.0    # a door jammed at least this long (and 2 % of the run) is a bottleneck
 WALK_MPS = 1.2          # free walking speed: a spot moving at this has no congestion
 AISLE_GOOD_M = 1.2      # a busy aisle should be at least this wide (two people pass)
 SCAN_STEP_M = 0.05
@@ -64,9 +68,22 @@ def _blocker(venue, x: float, y: float) -> str | None:
         t = b.table
         if t.x0 < x < t.x1 and t.y0 < y < t.y1:
             return b.name
+    for k, o in enumerate(getattr(venue, "closed", ())):
+        if o.x0 < x < o.x1 and o.y0 < y < o.y1:
+            return "a closed area"
+    for k, o in enumerate(getattr(venue, "blocks", ())):
+        if o.x0 < x < o.x1 and o.y0 < y < o.y1:
+            return "an obstacle"
     for o in venue.obstacles:
         if o.x0 < x < o.x1 and o.y0 < y < o.y1:
             return "the stage"
+    for pts in getattr(venue, "barriers", ()):
+        for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+            dx, dy = bx - ax, by - ay
+            L2 = dx * dx + dy * dy
+            u = 0.0 if L2 == 0 else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / L2))
+            if math.hypot(x - ax - u * dx, y - ay - u * dy) < 0.05:
+                return "a barrier"
     for b in venue.booths:
         if b.area.contains(x, y):
             return b.name
@@ -137,12 +154,47 @@ def _bottlenecks(stats: EventStats, duration: float, planner: dict) -> list[dict
         x, y = (ix + 0.5) * c, (iy + 0.5) * c
         w = aisle_width(venue, x, y)
         narrow = any(_in_band(b, x, y) for b in planner["narrow"])
-        out.append({"at": [round(x, 2), round(y, 2)], "near": _between(w["sides"]), "sides": w["sides"],
+        out.append({"kind": "aisle", "at": [round(x, 2), round(y, 2)], "near": _between(w["sides"]), "sides": w["sides"],
                     "width_m": w["width_m"], "density": round(density, 2), "speed_mps": round(speed, 2),
                     "busy_share": round(min(1.0, in_use / duration), 3) if duration > 0 else 0.0,
                     "person_min": round(tot / 60.0, 1), "score": round(score, 2), "planner_narrow": narrow})
+    out += _door_jams(stats, duration)
     out.sort(key=lambda b: (-b["score"], -b["person_min"]))
     return out[:MAX_SPOTS]
+
+
+def _doors(stats: EventStats, duration: float) -> list[dict]:
+    """Per door: people in and out (and per minute), the queue at it and how long it was jammed."""
+    venue = stats.venue
+    out = []
+    mins = duration / 60.0 if duration > 0 else 0.0
+    for i, (d, st) in enumerate(zip(venue.doors, stats.doors)):
+        out.append({"door": i, "name": door_label(venue, i), "role": d.role, "role_text": ROLE_WORD[d.role],
+                    "wall": d.wall, "width_m": round(d.width, 2), "at": [round(v, 2) for v in d.mid],
+                    "in": st["in"], "out": st["out"],
+                    "in_per_min": round(st["in"] / mins, 1) if mins else None,
+                    "out_per_min": round(st["out"] / mins, 1) if mins else None,
+                    "queue_avg": round(st["queue_ps"] / duration, 2) if duration > 0 else 0.0,
+                    "queue_max": st["queue_max"], "jam_s": round(st["jam_s"], 1),
+                    "jam_share": round(st["jam_s"] / duration, 3) if duration > 0 else 0.0})
+    return out
+
+
+def _door_jams(stats: EventStats, duration: float) -> list[dict]:
+    """Doors that jammed (DOOR_JAM_N or more queuing) long enough to count as a bottleneck."""
+    out = []
+    for row in _doors(stats, duration):
+        st = stats.doors[row["door"]]
+        if st["jam_s"] < max(DOOR_JAM_MIN_S, 0.02 * duration):
+            continue
+        waiting = st["queue_ps"] / duration if duration > 0 else 0.0
+        density = waiting / (row["width_m"] * DOOR_QUEUE_M + math.pi * DOOR_QUEUE_M ** 2 / 2) * 2   # half disc + strip
+        out.append({"kind": "door", "door": row["door"], "at": row["at"],
+                    "near": f"{row['name']} ({row['role_text']})", "sides": [], "width_m": row["width_m"],
+                    "density": round(density, 2), "speed_mps": 0.0, "busy_share": row["jam_share"],
+                    "person_min": round(st["queue_ps"] / 60.0, 1), "score": round(max(density, 0.1) + row["jam_share"], 2),
+                    "planner_narrow": False, "queue_max": row["queue_max"], "jam_s": row["jam_s"]})
+    return out
 
 
 def _dwell(stats: EventStats) -> dict:
@@ -290,6 +342,18 @@ def _suggestions(a: dict, layout: dict | None) -> list[str]:
     out: list[str] = []
     tied = set()
     for b in a["bottlenecks"][:3]:
+        if b.get("kind") == "door":
+            text = (f"{b['near']} was jammed ({DOOR_JAM_N} or more people queuing) for {_dur(b['jam_s'])}, "
+                    f"{_pct(b['busy_share'])} of the run, with up to {b['queue_max']} waiting.")
+            doors = a.get("doors") or []
+            if len(doors) == 1:
+                text += " Add a second door, and make one the entrance and the other the exit (Edit layout)."
+            elif b["near"].endswith("(in and out)"):
+                text += " Make it an entrance or an exit only, so people coming in and going out do not meet there."
+            else:
+                text += " Widen it, or add another door for the same direction."
+            out.append(text)
+            continue
         w = b["width_m"]
         size = f"under 1 m ({w:.1f} m)" if w < 1.0 else f"{w:.1f} m wide"
         moved = ("barely moved" if b["speed_mps"] < 0.1 else f"moved at only {b['speed_mps']:.1f} m/s")
@@ -349,6 +413,7 @@ def analyse(stats: EventStats, *, now: float | None = None, talks=(), layout: di
     duration = max(0.0, end - stats.started)
     a: dict = {"duration_s": round(duration, 1)}
     a["planner"] = _planner(stats.venue)
+    a["doors"] = _doors(stats, duration)
     a["bottlenecks"] = _bottlenecks(stats, duration, a["planner"])
     a["dwell"] = _dwell(stats)
     a["blocking"] = _blocking(stats, duration)

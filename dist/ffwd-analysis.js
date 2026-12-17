@@ -183,7 +183,7 @@
       out.push('<rect x="' + a[0] * S + '" y="' + a[1] * S + '" width="' + (a[2] - a[0]) * S + '" height="' + (a[3] - a[1]) * S + '" class="an-area"/>' +
         '<text x="' + (a[0] + a[2]) / 2 * S + '" y="' + (a[1] + a[3]) / 2 * S + '" class="an-label">' + esc(b.name) + '</text>');
     });
-    out.push('<line x1="' + v.door[0] * S + '" x2="' + v.door[1] * S + '" y1="1" y2="1" class="an-door"/>');
+    if (window.LocusLayoutDraw) out.push(LocusLayoutDraw.marks(v, W, D, m => Math.round(m * S * 10) / 10, { prefix: 'an', labels: false }));
     an.stuck.spots.forEach(p => {
       const x = p.at[0] * S, y = p.at[1] * S;
       out.push('<path d="M' + x + ' ' + (y - 9) + 'L' + (x + 9) + ' ' + y + 'L' + x + ' ' + (y + 9) + 'L' + (x - 9) + ' ' + y + 'Z" class="an-stuck"><title>Stuck spot: ' + esc(p.near) + '</title></path>');
@@ -223,10 +223,21 @@
     try { hintOff = localStorage.getItem(HINT_KEY) === '1'; } catch (_) { /* no storage */ }
     const m = data.meta || {};
     const bn = an.bottlenecks.length
-      ? '<ol class="an-list">' + an.bottlenecks.map(b => '<li><strong>' + esc(b.near.charAt(0).toUpperCase() + b.near.slice(1)) + '</strong> · ' +
+      ? '<ol class="an-list">' + an.bottlenecks.map(b => b.kind === 'door'
+        ? '<li><strong>' + esc(b.near) + '</strong> · door jam · ' + b.width_m.toFixed(1) + ' m wide · jammed ' + pct(b.busy_share) + ' of the time (' + dur(b.jam_s) +
+          ') · up to ' + b.queue_max + ' people queuing</li>'
+        : '<li><strong>' + esc(b.near.charAt(0).toUpperCase() + b.near.slice(1)) + '</strong> · ' +
           b.width_m.toFixed(1) + ' m wide · busy ' + pct(b.busy_share) + ' of the time · ' + b.density + ' people per m² while in use · ' +
           b.speed_mps + ' m/s' + (b.planner_narrow ? ' · <span class="an-flag" title="Edit layout shows this aisle as a red band: narrower than 0.9 m.">narrow in Edit layout</span>' : '') + '</li>').join('') + '</ol>'
       : '<p class="demo-muted">No bottleneck: the busy aisles kept moving.</p>';
+    const doors = (an.doors || []).length
+      ? '<table class="demo-table an-table an-doors"><thead><tr><th title="Each door of the layout, numbered as in Edit layout.">Door</th><th title="Entrance, exit, or in and out.">Role</th>' +
+        '<th title="People who came in by this door.">In</th><th title="People who left by this door.">Out</th>' +
+        '<th title="People queuing at the door (slow, within 1.5 m of it, not at a booth), on average over the run.">Queue (avg)</th>' +
+        '<th title="The longest queue at the door.">Longest</th><th title="How long 4 or more people queued at the door.">Jammed</th></tr></thead><tbody>' +
+        an.doors.map(d => '<tr><td>' + esc(d.name) + '</td><td>' + esc(d.role_text) + '</td><td>' + d.in + '</td><td>' + d.out + '</td><td>' +
+          d.queue_avg.toFixed(1) + '</td><td>' + d.queue_max + '</td><td>' + dur(d.jam_s) + ' (' + pct(d.jam_share) + ')</td></tr>').join('') + '</tbody></table>'
+      : '';
     const st = an.stuck;
     const stuck = '<p>Still in an aisle for ' + st.stuck_s + ' s or more (stuck): <strong>' + st.stuck + '</strong> times · ' + st.near_stuck_s + '–' + st.stuck_s +
       ' s (near-stuck): <strong>' + st.near_stuck + '</strong> times. Aisle chats count too.</p>' +
@@ -254,6 +265,7 @@
         '<div class="an-grid"><div class="an-mapcol">' + mapSvg(data) +
           '<p class="an-key"><span class="an-k an-k-dwell"></span>Where people stood (darker: longer) <span class="an-k an-k-bn"></span>Bottleneck <span class="an-k an-k-stuck"></span>Stuck spot</p></div>' +
         '<div class="an-col">' + section('Bottlenecks', bn) + section('Stuck and near-stuck spots', stuck) + section('Booths that blocked each other', bl) + '</div></div>' +
+        (doors ? section('Doors', doors) : '') +
         section('Crowded time', crowded) +
         section('What each kind of visitor got', intents) +
       '</div>';

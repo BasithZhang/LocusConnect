@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Mapping, Protocol, Sequence
 
 from backend.crowd_rules import BROWSE_ZONE_M, FOLLOW_M
-from backend.demo_venue import booth_capacity, door_distance, door_width, nearest_booth
+from backend.demo_venue import booth_capacity, door_distance, door_width, nearest_booth, nearest_door
 from backend.density import LABELS, Result
 from backend.density_alerts import AlertEvent
 from backend.density_geom import Buckets, Room
@@ -45,6 +45,9 @@ DT_MAX = 1.0        # longest time one frame may add to a duration (at x1; the h
 STILL_R_M = 0.6     # staying within this of where one stopped counts as standing still (UWB noise included)
 NEAR_STUCK_S = 8.0  # standing still in an aisle this long: near-stuck
 STUCK_S = 20.0      # ... this long: stuck (an aisle chat counts too)
+DOOR_NEAR_M = 2.0   # first seen / last seen this close to a door: came in / went out by it
+DOOR_QUEUE_M = 1.5  # people (not at a booth) slower than QUEUE_SPEED_MPS this close to a door queue at it
+DOOR_JAM_N = 4      # a door with this many queuing is jammed
 
 
 class XY(Protocol):
@@ -190,6 +193,9 @@ class EventStats:
         self.still_occ: list[list[float]] = [[0.0] * self.cols for _ in range(self.rows)]   # person-s standing
         self.busy: list[list[float]] = [[0.0] * self.cols for _ in range(self.rows)]       # s with anyone there
         self.still_spells: list[tuple[float, float, float]] = []   # (x, y, seconds) still >= NEAR_STUCK_S in an aisle
+        # per door (venue.doors order): came in, went out, person-seconds queuing, longest queue, seconds jammed
+        self.doors: list[dict] = [{"in": 0, "out": 0, "queue_ps": 0.0, "queue_max": 0, "jam_s": 0.0}
+                                  for _ in getattr(venue, "doors", ())]
 
     # ---------------------------------------------------------------- input
 
@@ -255,11 +261,38 @@ class EventStats:
                 busy.add((iy, ix))
         for iy, ix in busy:
             self.busy[iy][ix] += dt
+        if self.doors:
+            self._door_queues(dt, fixes, at)
         now_n = self._now
         for a, b in self._block_pairs:
             if (now_n[a] and now_n[a] >= booth_capacity(self._booth[a])
                     and now_n[b] and now_n[b] >= booth_capacity(self._booth[b])):
                 self.block_s[(a, b)] = self.block_s.get((a, b), 0.0) + dt
+
+    def _door_queues(self, dt: float, fixes, at) -> None:
+        """People queuing at each door: slow, within DOOR_QUEUE_M of it and not standing at a booth."""
+        doors, tracks = self.venue.doors, self._tracks
+        counts = [0] * len(doors)
+        for tag, f in fixes.items():
+            if at.get(tag) is not None or tracks[tag].speed >= QUEUE_SPEED_MPS:
+                continue
+            for i, d in enumerate(doors):
+                if d.distance(f.x, f.y) <= DOOR_QUEUE_M:
+                    counts[i] += 1
+                    break
+        for st, n in zip(self.doors, counts):
+            st["queue_ps"] += n * dt
+            if n > st["queue_max"]:
+                st["queue_max"] = n
+            if n >= DOOR_JAM_N:
+                st["jam_s"] += dt
+
+    def _door_count(self, x: float, y: float, key: str) -> None:
+        if not self.doors:
+            return
+        i = nearest_door(self.venue, x, y, "entrance" if key == "in" else "exit")
+        if self.venue.doors[i].distance(x, y) <= DOOR_NEAR_M:
+            self.doors[i][key] += 1
 
     def set_ach(self, ach) -> None:
         self.air.set_ach(ach)
@@ -298,11 +331,13 @@ class EventStats:
             p = self.people[tag] = PersonStats(tag, f.kind, now, arrival, (x, y))
             self._tracks[tag] = _Track((now, x, y), (x, y))
             self._flow(now, 0)
+            self._door_count(x, y, "in")
         elif p.left_at is not None:
             if arrival <= p.left_at:
                 return   # a reading that was already in flight when the person left: not a return
             p.left_at, p.left_reason = None, None
             self._flow(now, 0)
+            self._door_count(x, y, "in")
             self._tracks[tag] = _Track((now, x, y), (x, y))
         p.last_seen = max(p.last_seen, arrival)
         p.last_xy = (x, y)
@@ -418,6 +453,8 @@ class EventStats:
 
     def _leave(self, p: PersonStats, t: float, reason: str) -> None:
         p.left_at, p.left_reason = t, reason
+        if reason in ("door", "left"):
+            self._door_count(*p.last_xy, "out")
         for v in p.visits:
             if v[2] is None:
                 v[2] = max(v[1], t)

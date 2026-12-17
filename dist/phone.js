@@ -273,11 +273,18 @@
     const isMine = f => f.mine === true || (f.tag != null && f.tag === st.tag);
     const dur = s => !fin(s) ? '—' : s >= 3600 ? Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' min'
       : s >= 60 ? Math.floor(s / 60) + ' min ' + Math.round(s % 60) + ' s' : Math.round(s) + ' s';
-    function doorWhere() {
+    // where an exit is, in words: "top right", "left", ... (ex: {x, y, wall}; default the first door on the top wall)
+    function doorWhere(ex) {
       const v = st.venue;
-      if (!v || !Array.isArray(v.door)) return 'entrance';
-      const mx = (v.door[0] + v.door[1]) / 2, W = v.room.width;
-      return mx < W / 3 ? 'top left' : mx > 2 * W / 3 ? 'top right' : 'top';
+      if (!v) return 'entrance';
+      const W = v.room.width, D = v.room.depth;
+      if (!ex || !fin(ex.x)) {
+        if (!Array.isArray(v.door)) return 'entrance';
+        ex = { x: (v.door[0] + v.door[1]) / 2, y: 0, wall: 'top' };
+      }
+      const wall = ex.wall || 'top';
+      if (wall === 'top' || wall === 'bottom') return wall + (ex.x < W / 3 ? ' left' : ex.x > 2 * W / 3 ? ' right' : '');
+      return (ex.y < D / 3 ? 'top ' : ex.y > 2 * D / 3 ? 'bottom ' : '') + wall + (ex.y < D / 3 || ex.y > 2 * D / 3 ? '' : ' wall');
     }
     let toastTimer = null;
     function toast(text) {
@@ -459,15 +466,19 @@
       el.map.setAttribute('viewBox', [-25, -45, u(W) + 50, u(D) + 70].join(' '));
       let g = '<rect x="0" y="0" width="' + u(W) + '" height="' + u(D) + '" rx="8" class="pm-floor"/>';
       const tables = new Set(v.booths.map(b => b.table.join(',')));
+      const elements = new Set((v.closed || []).concat(v.blocks || []).map(r => r.join(',')));
       for (const o of v.obstacles || []) {
-        if (tables.has(o.join(','))) continue;
+        if (tables.has(o.join(',')) || elements.has(o.join(','))) continue;
         g += '<rect x="' + u(o[0]) + '" y="' + u(o[1]) + '" width="' + u(o[2] - o[0]) + '" height="' + u(o[3] - o[1]) + '" rx="5" class="pm-stage"/>' +
           '<text x="' + u((o[0] + o[2]) / 2) + '" y="' + (u((o[1] + o[3]) / 2) + 8) + '" text-anchor="middle" class="pm-stage-label">STAGE</text>';
       }
-      if (Array.isArray(v.door) && v.door.length === 2) {
-        g += '<line x1="' + u(v.door[0]) + '" y1="0" x2="' + u(v.door[1]) + '" y2="0" class="pm-door"/>' +
-          '<text x="' + u((v.door[0] + v.door[1]) / 2) + '" y="-14" text-anchor="middle" class="pm-door-label">Entrance · exit</text>' +
-          '<g class="pm-exit" transform="translate(' + u((v.door[0] + v.door[1]) / 2) + ' 0)"><title>Exit</title><circle r="13"/><path d="M0 9V-6M-6 0l6-6 6 6"/></g>';
+      if (window.LocusLayoutDraw) {   // doors (by role), barriers, closed areas and obstacles; an exit badge on each exit
+        g += LocusLayoutDraw.marks(v, W, D, u, { prefix: 'pm', phone: true });
+        for (const d of LocusLayoutDraw.doorsOf(v, W, D)) {
+          if (d.role === 'entrance') continue;
+          const rot = { top: 0, bottom: 180, left: -90, right: 90 }[d.wall];
+          g += '<g class="pm-exit" transform="translate(' + u(d.mid[0]) + ' ' + u(d.mid[1]) + ') rotate(' + rot + ')"><title>Exit</title><circle r="13"/><path d="M0 9V-6M-6 0l6-6 6 6"/></g>';
+        }
       }
       for (const b of v.booths) {
         const [a0, a1, a2, a3] = b.area, [t0, t1, t2, t3] = b.table;
@@ -683,11 +694,15 @@
         if (roomKey !== '-') { roomKey = '-'; el.vRoom.innerHTML = '<h3 class="ph-title">Room</h3><p class="ph-muted">Waiting for the room…</p>'; }
         return;
       }
-      const a = r.air || {}, ex = r.exit || {}, p = myPos(), hots = r.hotspots || [];
+      const a = r.air || {}, p = myPos(), hots = r.hotspots || [];
+      let ex = r.exit || {};
+      if (p && Array.isArray(r.exits) && r.exits.length > 1) {   // several exits: the nearest one
+        ex = r.exits.reduce((m, e) => Math.hypot(p[0] - e.x, p[1] - e.y) < Math.hypot(p[0] - m.x, p[1] - m.y) ? e : m, r.exits[0]);
+      }
       let dist = ex.distance_m;
       if (!fin(dist) && p && fin(ex.x) && fin(ex.y)) dist = Math.round(Math.hypot(p[0] - ex.x, p[1] - ex.y) * 10) / 10;
       const k = JSON.stringify([r.people, r.busyness, r.density_per_m2, a.air, a.co2_ppm, a.temp_c, (a.assumptions || []).length,
-        hots.map(h => h.booth_id), dist, st.venue ? 1 : 0]);
+        hots.map(h => h.booth_id), dist, st.venue ? 1 : 0, ex.x, ex.y]);
       if (k === roomKey) return;
       roomKey = k;
       const air = String(a.air || 'OK');
@@ -702,7 +717,7 @@
         '<h4 class="ph-h">Crowds to avoid</h4><ul class="ph-avoid">' + (hots.length
           ? hots.map(h => '<li>Crowded near ' + esc(h.booth_id ? boothName(h.booth_id) : 'the middle of the room') + '</li>').join('')
           : '<li class="ph-muted">No crowded spots right now.</li>') + '</ul>' +
-        '<h4 class="ph-h">Way out</h4><p class="ph-exit">Exit: the door at the ' + esc(doorWhere()) +
+        '<h4 class="ph-h">Way out</h4><p class="ph-exit">Exit: the door at the ' + esc(doorWhere(ex)) +
           (fin(dist) ? ', ' + dist.toFixed(1) + ' m from you' : '') + '</p>';
     }
 
@@ -755,7 +770,12 @@
         : !can ? 'Turn Actual on in the monitor to use this.' : '';
     }
     const startSpot = () => {
-      const d = st.venue && Array.isArray(st.venue.door) ? st.venue.door : [7.5, 8.5];
+      const v = st.venue;
+      if (v && window.LocusLayoutDraw) {   // just inside the first entrance
+        const d = LocusLayoutDraw.doorsOf(v, v.room.width, v.room.depth).find(x => x.role !== 'exit');
+        if (d) return d.pt((d.a + d.b) / 2, 0.5);
+      }
+      const d = v && Array.isArray(v.door) ? v.door : [7.5, 8.5];
       return [(d[0] + d[1]) / 2, 0.5];   // the door is an x range on y=0
     };
     async function startMove(newTag) {
