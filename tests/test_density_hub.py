@@ -1,6 +1,7 @@
 import pytest
 
 from backend.attendee import DemoHub, IngestMessage, nearest_booth
+from backend.density import DEFAULT_METHOD
 from backend.demo_venue import load_venue
 from density_sets import RF6
 
@@ -12,6 +13,13 @@ def hub(tmp_path):
     h = DemoHub(load_venue(), tmp_path)
     h.set_mode("realtime")
     return h
+
+
+@pytest.fixture
+def grid_hub(hub):
+    """The alert plumbing tests drive Grid with a group of six (k-NN, the default, needs seven, like the reference)."""
+    hub.set_density("grid", 2.0)
+    return hub
 
 
 def send(hub, kind, tag, x, y, arrival):
@@ -38,20 +46,22 @@ def events(snaps, kind):
 def test_defaults_in_snapshot(hub):
     hub.tick(0.0)
     d = hub.snapshot(0.0)["density"]
-    assert d["method"] == "grid" and d["threshold"] == 2.0
+    assert d["method"] == DEFAULT_METHOD == "knn" and d["threshold"] == 2.0
     assert [m["label"] for m in d["methods"]] == ["Grid", "Grid 1 m", "Lab grid", "DBSCAN", "KDE", "Voronoi", "k-NN"]
     assert d["alerts"] == [] and d["events"] == []
-    assert d["field"]["cell"] == 0.5
+    assert d["field"]["cell"] == 0.25          # k-NN draws its field on the 0.25 m raster
 
 
-def test_cluster_raises_one_alert_naming_the_booth(hub):
+def test_cluster_raises_one_alert_naming_the_booth(grid_hub):
+    hub = grid_hub
     snaps = run(hub, 0.0, 2.5)
     (a,) = snaps[-1]["density"]["alerts"]
     assert a["people"] == 6 and a["booth_id"] == "roboforge" and len(a["outline"]) >= 3
     assert len(events(snaps, "alert")) == 1 and events(snaps, "alert")[0]["booth_id"] == "roboforge"
 
 
-def test_alert_clears_when_people_leave(hub):
+def test_alert_clears_when_people_leave(grid_hub):
+    hub = grid_hub
     snaps = run(hub, 0.0, 3.0)
     t0 = 3.0 + DT
     after = run(hub, t0, 6.0, sending=False)
@@ -60,7 +70,8 @@ def test_alert_clears_when_people_leave(hub):
     assert after[-1]["density"]["alerts"] == []
 
 
-def test_every_fresh_position_counts(hub):
+def test_every_fresh_position_counts(grid_hub):
+    hub = grid_hub
     hub.set_sources(True, True)
     snaps = run(hub, 0.0, 2.5, kinds=("actual",) * 3 + ("simulated",) * 3)
     (a,) = snaps[-1]["density"]["alerts"]
@@ -71,12 +82,13 @@ def test_set_density_validation(hub):
     for bad in (("foo", 2), ("kde", 0.5), ("kde", 7), ("kde", float("nan")), ("kde", True), ("kde", "3")):
         with pytest.raises(ValueError):
             hub.set_density(*bad)
-    assert (hub.density_method, hub.density_threshold) == ("grid", 2.0)
+    assert (hub.density_method, hub.density_threshold) == (DEFAULT_METHOD, 2.0)
     hub.set_density("kde", 3)
     assert (hub.density_method, hub.density_threshold) == ("kde", 3.0)
 
 
-def test_method_change_clears_alerts_without_events(hub):
+def test_method_change_clears_alerts_without_events(grid_hub):
+    hub = grid_hub
     run(hub, 0.0, 3.0)
     hub.set_density("dbscan", 2.0)
     snaps = run(hub, 3.25, 1.5)
@@ -86,17 +98,18 @@ def test_method_change_clears_alerts_without_events(hub):
     assert len(events(snaps, "alert")) == 1 and snaps[-1]["density"]["method"] == "dbscan"
 
 
-def test_reset_restores_grid_and_two(hub):
+def test_reset_restores_the_default_and_two(hub):
     hub.set_density("voronoi", 4.0)
     hub.reset()
-    assert (hub.density_method, hub.density_threshold) == ("grid", 2.0)
+    assert (hub.density_method, hub.density_threshold) == (DEFAULT_METHOD, 2.0)
     hub.set_density("voronoi", 4.0)
     hub.set_mode("simulation")
     hub.reset()
-    assert (hub.density_method, hub.density_threshold) == ("grid", 2.0)
+    assert (hub.density_method, hub.density_threshold) == (DEFAULT_METHOD, 2.0)
 
 
-def test_modes_keep_separate_alerts(hub):
+def test_modes_keep_separate_alerts(grid_hub):
+    hub = grid_hub
     run(hub, 0.0, 2.5)
     hub.set_mode("simulation")
     hub.tick(2.75)

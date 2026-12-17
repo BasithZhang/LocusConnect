@@ -1,5 +1,6 @@
 """The fog node's display tracker (backend/uwb_tracker.py): outliers gated, Kalman-smoothed, dropouts bridged for at
-most BRIDGE_S, kept out of walls and tables; and it is display only (density, presence and stats use the raw fixes)."""
+most BRIDGE_S, kept out of walls and tables. With noise On the dots and the crowd density use it; presence, stats and
+recordings use the raw fixes."""
 import math
 import random
 
@@ -90,7 +91,9 @@ def _send(hub, kind, tag, x, y, t):
     hub.ingest(IngestMessage(source="trk", kind=kind, positions=[{"tag": tag, "x": x, "y": y, "t": t}]), t)
 
 
-def test_hub_sends_the_estimate_with_noise_on_and_density_uses_the_raw_fix(tmp_path):
+def test_hub_sends_the_estimate_with_noise_on_and_density_uses_it_too(tmp_path):
+    # Changed on purpose: density used the raw fix, so one outlier could make or break a crowd and keep restarting
+    # an alert's 2 s timer. With noise On it now uses the tracked estimate; presence and stats keep the raw fix.
     hub = _hub(tmp_path)
     for k in range(10):
         _send(hub, "simulated", "S1", 3.0, 3.0, 100 + k * 0.1)
@@ -99,7 +102,17 @@ def test_hub_sends_the_estimate_with_noise_on_and_density_uses_the_raw_fix(tmp_p
     tag = next(t for t in hub.snapshot(101.0)["tags"] if t["tag"] == "S1")
     assert tag["x"] == 3.8                                         # the raw reading is still shown (faint dot) ...
     assert abs(tag["ex"] - 3.0) < 0.05                             # ... the dot is the tracked estimate
-    assert hub.fixes(101.0)["S1"].x == 3.8                         # density, presence and stats get the raw fix
+    assert hub.fixes(101.0)["S1"].x == 3.8                         # presence and stats get the raw fix
+    (x, y), = hub._density_points(hub.fixes(101.0))
+    assert abs(x - 3.0) < 0.05                                     # density gets the estimate
+
+
+def test_hub_density_uses_exact_positions_with_noise_off(tmp_path):
+    hub = _hub(tmp_path)
+    hub.set_noise(False)
+    _send(hub, "simulated", "S1", 3.8, 3.0, 100.0)
+    hub.tick(100.0)
+    assert hub._density_points(hub.fixes(100.0)) == [(3.8, 3.0)]
 
 
 def test_hub_noise_off_draws_every_tag_exactly(tmp_path):

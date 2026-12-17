@@ -146,6 +146,8 @@ def drive(speed, tmp_path, sim_seconds=40.0):
     seconds with its clock; the hub frames every 0.1 wall seconds on its own (simulated) clock."""
     w = Wall(9000.0)
     hub = DemoHub(load_venue(), tmp_path)
+    hub.set_density("grid", 2.0)      # RF6 is a group of six: the cell grid sees it, k-NN (k 7) by design does not
+    hub.set_noise(False)              # exact positions: the RF6 group teleports 4 m at 26 s, which the tracker would glide
     hub.sim_clock = SimClock(wall=w)
     hub.set_speed(speed)
     sim0 = 100.0

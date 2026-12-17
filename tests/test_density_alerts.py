@@ -46,12 +46,36 @@ def test_short_gap_keeps_alert():
     assert [t.id for t in tr.alerting()] == [ev[0].id]
 
 
-def test_pending_drops_on_gap():
+def test_pending_survives_a_short_gap():
+    # UWB noise can dip a real crowd under the threshold for a frame: the 2 s on-timer does not start again
     tr = AlertTracker()
     ev = run(tr, frames(0, 1.5), [H(5, 5)])
     ev += tr.update(1.75, [])
     ev += run(tr, frames(2.0, 5.0), [H(5, 5)])
+    assert [(e.kind, e.t) for e in ev] == [("alert", 2.0)]
+
+
+def test_pending_drops_on_gap():
+    tr = AlertTracker()
+    ev = run(tr, frames(0, 1.5), [H(5, 5)])
+    ev += run(tr, frames(1.75, 2.25), [])               # 0.75 s without it: longer than GAP_S
+    ev += run(tr, frames(2.5, 5.0), [H(5, 5)])
+    assert [(e.kind, e.t) for e in ev] == [("alert", 4.5)]
+
+
+def test_reference_tracker_has_no_grace():
+    from backend.density_score import reference_tracker
+    tr = reference_tracker()
+    ev = run(tr, frames(0, 1.5), [H(5, 5)])
+    ev += tr.update(1.75, [])
+    ev += run(tr, frames(2.0, 5.0), [H(5, 5)])
     assert [(e.kind, e.t) for e in ev] == [("alert", 4.0)]
+
+
+def test_split_crowd_raises_one_alert():
+    tr = AlertTracker()
+    ev = run(tr, frames(0, 4.0), lambda t: [H(5, 5)] + ([H(5.8, 5)] if int(t * 4) % 2 else []))
+    assert [e.kind for e in ev] == ["alert"]
 
 
 def test_drift_matches_jump_does_not():

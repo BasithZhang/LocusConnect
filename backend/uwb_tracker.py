@@ -13,8 +13,9 @@ estimate(tag, now) predicts the track to `now`: plain constant velocity for PRED
 (time constant FADE_S), and after BRIDGE_S without a fix the dot stands still: a dropout is bridged by prediction
 for at most BRIDGE_S, never flung across the room. The estimate is kept inside the room and out of the tables.
 
-Display only: density, alerts, presence, stats and the recorded trails use the fixes as received
-(backend/attendee.py), never this estimate.
+With UWB noise On the crowd density and its alerts use this estimate (backend/attendee.py, _density_points): a stray
+reading neither makes nor breaks a crowd. Presence, stats, recordings and the recorded trails use the fixes as
+received.
 """
 from __future__ import annotations
 

@@ -1,7 +1,12 @@
 """Hotspot alerts: a hotspot alerts after ALERT_ON_S above the threshold and clears after ALERT_OFF_S without it.
 
-Hotspots are matched frame to frame by centroid within MATCH_M (greedy, nearest pair first). The same tracker,
-with on_s=2 and off_s=0, turns reference hotspots into reference episodes for the scorer. Pure Python.
+Hotspots are matched frame to frame by centroid within MATCH_M (greedy, nearest pair first). A hotspot that is not yet
+alerting may be missing for up to GAP_S (a noisy reading dips it under the threshold for a frame or two) without
+its 2 s on-timer starting again; a hotspot left over within MATCH_M of a track that already took a hotspot this
+frame is the same crowd split in two by the noise and starts no track of its own (`absorb`).
+
+The same tracker with on_s=2, off_s=0, gap_s=0 and absorb=False (reference_tracker() in backend/density_score.py)
+turns reference hotspots into reference episodes for the scorer. Pure Python.
 """
 from __future__ import annotations
 
@@ -14,6 +19,7 @@ from backend.density import Hotspot
 ALERT_ON_S = 2.0
 ALERT_OFF_S = 3.0
 MATCH_M = 1.5
+GAP_S = 0.6
 
 
 @dataclass
@@ -47,8 +53,9 @@ class Track:
 
 
 class AlertTracker:
-    def __init__(self, on_s: float = ALERT_ON_S, off_s: float = ALERT_OFF_S, match_m: float = MATCH_M):
-        self.on_s, self.off_s, self.match_m = on_s, off_s, match_m
+    def __init__(self, on_s: float = ALERT_ON_S, off_s: float = ALERT_OFF_S, match_m: float = MATCH_M,
+                 gap_s: float = GAP_S, absorb: bool = True):
+        self.on_s, self.off_s, self.match_m, self.gap_s, self.absorb = on_s, off_s, match_m, gap_s, absorb
         self.tracks: list[Track] = []
         self.episodes: list[Episode] = []
         self._next_id = 1
@@ -84,14 +91,20 @@ class AlertTracker:
                     events.append(self._event("clear", tr, t))
                 else:
                     kept.append(tr)
-            # an unmatched pending track is dropped
+            elif t - tr.last_seen < self.gap_s - 1e-9:
+                kept.append(tr)          # a pending track missing for a moment keeps its onset
+            # otherwise an unmatched pending track is dropped
+        taken = [self.tracks[ti].hotspot for ti in used_t]
         for hi, h in enumerate(hotspots):
-            if hi not in used_h:
-                tid = self._next_id
-                self._next_id += 1
-                kept.append(Track(tid, h, t, t, False, Episode(tid, t, None, t, [(t, h.x, h.y)])))
+            if hi in used_h:
+                continue
+            if self.absorb and any(math.hypot(o.x - h.x, o.y - h.y) <= self.match_m for o in taken):
+                continue                 # the same crowd, split in two this frame
+            tid = self._next_id
+            self._next_id += 1
+            kept.append(Track(tid, h, t, t, False, Episode(tid, t, None, t, [(t, h.x, h.y)])))
         for tr in kept:
-            if not tr.alerting and t - tr.onset >= self.on_s - 1e-9:
+            if not tr.alerting and tr.last_seen == t and t - tr.onset >= self.on_s - 1e-9:
                 tr.alerting = True
                 tr.episode.start = t
                 self.episodes.append(tr.episode)

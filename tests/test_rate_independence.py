@@ -31,6 +31,8 @@ def stream(t):
 def drive(frame_s, seconds=40.0, t0=1000.0):
     hub = DemoHub(load_venue(), _tmp())
     hub.set_mode("realtime")
+    hub.set_density("grid", 2.0)      # RF6 is a group of six: the cell grid sees it, k-NN (k 7) by design does not
+    hub.set_noise(False)              # exact positions: the RF6 group teleports 4 m at 26 s, which the tracker would glide
     alerts, n_send = [], 0
     k = 0
     while True:

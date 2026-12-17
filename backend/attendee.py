@@ -26,9 +26,10 @@ from backend.attendee_store import ModeStore
 from backend.crowd_rules import LEVEL_SHARES, level_counts
 from backend import alignment as uwb_alignment
 from backend.demo_venue import ROOT, DemoVenue, nearest_booth  # noqa: F401  (re-exported)
-from backend.density import DEFAULT_THRESHOLD, LIVE_METHODS, LABELS, THRESHOLD_RANGE, Result, make_method
+from backend.density import DEFAULT_METHOD, DEFAULT_THRESHOLD, LIVE_METHODS, LABELS, THRESHOLD_RANGE, Result, make_method
 from backend.density_alerts import AlertEvent, AlertTracker
-from backend.density_geom import Room
+from backend.density_score import Agreement, reference_density, reference_hotspots, reference_tracker
+from backend.density_geom import Room, buffered_hull
 from backend.environment import ACH_DEFAULT, RoomAir
 from backend.event_stats import DT_MAX as EVENT_DT_MAX, EventStats
 from backend.heatmap import TrailMap, crowd_grid
@@ -148,6 +149,9 @@ class _ModeState:
     alerts: AlertTracker = field(default_factory=AlertTracker)   # crowding alerts of this mode
     density: Result | None = None                                # the latest density result
     density_t: float | None = None                               # ... and when it was computed
+    ref_alerts: AlertTracker = field(default_factory=reference_tracker)   # Simulation: the reference's crowding
+    agreement: Agreement = field(default_factory=Agreement)       # ... and how well the method's alerts agree
+    accuracy: dict | None = None                                  # the latest accuracy view (organizer only)
     density_events: list[AlertEvent] = field(default_factory=list)
     left_reports: list[tuple[str, float]] = field(default_factory=list)   # (tag, arrival): the simulator says they left
     event: EventStats | None = None          # this mode's current event (None until its first tick)
@@ -155,6 +159,11 @@ class _ModeState:
     summarised: set[str] = field(default_factory=set)   # tags whose personal summary is current
     display: DisplayTracker | None = None    # display-only track of each tag's fixes (backend/uwb_tracker.py)
     shown: dict[str, tuple] = field(default_factory=dict)   # tag -> (x, y, vx, vy) the last tick's display estimate
+
+
+def buffered_outline(hull) -> list[tuple[float, float]]:
+    """A reference hotspot's outline for the map: the hull of its people grown by half a body."""
+    return buffered_hull(list(hull), 0.25, 8)
 
 
 class DemoHub:
@@ -180,7 +189,7 @@ class DemoHub:
         # Commands for the live simulator ({"cmd": "place" | "people" | "noise" | "reset", ...}); the API drains this list
         # and sends each one to every open /ws/positions/ingest socket.
         self.commands: list[dict] = []
-        self.density_method: str = "grid"              # crowd density method and alert level: global, like noise
+        self.density_method: str = DEFAULT_METHOD      # crowd density method and alert level: global, like noise
         self.density_threshold: float = DEFAULT_THRESHOLD
         self._methods: dict = {}
         self._room = Room.from_venue(venue)
@@ -305,7 +314,7 @@ class DemoHub:
         st.dragging.clear()
         if not self.noise:
             self.set_noise(True)  # a reset also puts the noise back on
-        self.set_density("grid", DEFAULT_THRESHOLD)  # and the density method and alert level back to Grid / 2
+        self.set_density(DEFAULT_METHOD, DEFAULT_THRESHOLD)   # and the density method and alert level back
         if self.sim_clock.speed != 1:
             self.set_speed(1)                            # and fast-forward back to x1
         self.commands.append({"cmd": "reset"})
@@ -349,6 +358,9 @@ class DemoHub:
             st.alerts.reset()
             st.density_events.clear()
             st.density = None
+            st.ref_alerts = reference_tracker()
+            st.agreement = Agreement()
+            st.accuracy = None
 
     def _method(self):
         m = self._methods.get(self.density_method)
@@ -532,12 +544,59 @@ class DemoHub:
         new_alerts = []
         if st.density is None or st.density_t is None or now - st.density_t >= DENSITY_EVERY_S - 1e-6 \
                 or now < st.density_t:
-            res = self._method().analyze([(f.x, f.y) for f in fixes.values()], self.density_threshold)
+            res = self._method().analyze(self._density_points(fixes), self.density_threshold)
             st.density, st.density_t = res, now
             new_alerts = st.alerts.update(now, res.hotspots)
             st.density_events += new_alerts
+            self._accuracy(now, res)
         self._event_tick(now, fixes, events, new_alerts)
         return events
+
+    def _clusters(self) -> list[dict]:
+        """DBSCAN's clusters (each outline with its density) for the map; empty for the other methods."""
+        res = self._st.density
+        if res is None or not res.clusters:
+            return []
+        r3 = lambda a: round(a, 3)  # noqa: E731
+        return [{"x": r3(h.x), "y": r3(h.y), "people": h.people, "density": round(h.density, 2),
+                 "outline": [[r3(x), r3(y)] for x, y in h.outline]} for h in res.clusters]
+
+    def _density_points(self, fixes: dict[str, Fix]) -> list[tuple[float, float]]:
+        """What the density methods see: with UWB noise On, each tag's tracker estimate (the dot drawn on the map:
+        outliers gated, Kalman-smoothed), so one stray reading neither makes nor breaks a crowd; with noise Off the
+        exact positions. Presence, stats and recordings keep the fixes as received."""
+        shown = self._st.shown
+        out = []
+        for tag, f in fixes.items():
+            e = shown.get(tag) if self._filtered(f.kind) else None
+            out.append((e[0], e[1]) if e is not None else (f.x, f.y))
+        return out
+
+    def _accuracy(self, now: float, res: Result) -> None:
+        """Simulation only (the true positions exist): the reference (people within 1 m of each true position)
+        beside the method, frame by frame, for the organizer's accuracy view."""
+        st = self._st
+        if self.mode != "simulation":
+            st.accuracy = None
+            return
+        truth = [(r.x, r.y) for r in st.truth.values() if self._fresh(r, now)]
+        thr = self.density_threshold
+        st.ref_alerts.update(now, reference_hotspots(truth, thr))
+        refs = [tr for tr in st.ref_alerts.alerting() if tr.last_seen == now]
+        alerts = st.alerts.alerting()
+        st.agreement.add(now, [(tr.hotspot.x, tr.hotspot.y) for tr in alerts], [tr.hotspot.outline for tr in refs])
+        dens = reference_density(truth)
+        r3 = lambda a: round(a, 3)  # noqa: E731
+        st.accuracy = {
+            "reference": {"max_density": round(max(dens), 2) if dens else 0.0, "alerting": bool(refs),
+                          "hotspots": [{"x": r3(tr.hotspot.x), "y": r3(tr.hotspot.y), "people": tr.hotspot.people,
+                                        "density": round(tr.hotspot.density, 2),
+                                        "outline": [[r3(x), r3(y)] for x, y in
+                                                    buffered_outline(tr.hotspot.outline)]} for tr in refs]},
+            "method": {"max_density": round(max((max(row) for row in res.grid), default=0.0), 2),
+                       "alerting": bool(alerts)},
+            **st.agreement.scores(now),
+        }
 
     # ---------------------------------------------------------- events and reports
 
@@ -851,6 +910,7 @@ class DemoHub:
                   for e in st.density_events]
         st.density_events = []
         return {"method": self.density_method, "threshold": self.density_threshold,
+                "accuracy": st.accuracy, "clusters": self._clusters(),
                 "methods": [{"id": m, "label": LABELS[m]} for m in LIVE_METHODS],
                 "field": None if res is None else {"cell": res.cell,
                                                    "grid": [[round(x, 2) for x in row] for row in res.grid]},
@@ -904,7 +964,7 @@ class DemoHub:
         st.density_events = []
         return {"type": "fast", "mode": self.mode, "noise": self.noise, "follow": self.follow,
                 "tags": self._tags(now), "truth": self._truth(now), "events": self._take_events(),
-                "density": {"alerts": alerts, "events": events},
+                "density": {"alerts": alerts, "events": events, "clusters": self._clusters()},
                 "clock": self.day_clock(now), "speed": self.speed_status(), "sim": dict(self.sim)}
 
     def snapshot(self, now: float) -> dict:

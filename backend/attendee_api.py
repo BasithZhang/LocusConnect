@@ -186,6 +186,7 @@ class DemoStream:
         self.exhibitor_codes: dict[asyncio.Queue, str] = {}     # the code each exhibitor socket was opened with
         self.last: dict | None = None   # the latest snapshot (the exhibitor live API reads it)
         self.feeds: list = []           # feed(now) before every tick: a LEAPS replay (backend/uwb_api.py)
+        self._rec_state = None          # the recorder state the last full frame carried
         self.recorder = None            # backend.recordings.Recorder: captures every frame while recording
         self.dirty = True               # a full snapshot goes out on the next frame (a control changed something)
         self._frames = 0
@@ -206,6 +207,10 @@ class DemoStream:
             self.hub.sim = self.sim.status()
             if self.hub.sim["status"] == "running":
                 self.hub.sim["people"] = self.hub.people   # people changes reach a running child as commands
+        # a recording that starts, fills or stops shows on the next frame
+        state = self.recorder.status().get("state") if self.recorder is not None else None
+        if state != self._rec_state:
+            self._rec_state, self.dirty = state, True
         full = self._frames % FULL_EVERY == 0 or self.dirty
         self._frames += 1
         if full:

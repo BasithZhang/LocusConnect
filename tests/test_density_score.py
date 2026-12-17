@@ -124,3 +124,13 @@ def test_time_score_sprawling_alerts_score_low_precision():
     s = ts.scores()
     assert s["time_precision"] == pytest.approx(0.25) and s["time_recall"] == 1.0
     assert s["time_f1"] == pytest.approx(0.4)
+
+
+def test_time_score_matches_the_reference_outline_not_only_its_centre():
+    big = ((0.0, 0.0), (6.0, 0.0), (6.0, 4.0), (0.0, 4.0))   # a crowd filling a 6 x 4 m corner; centre (3, 2)
+    ts = TimeScore()
+    ts.add([(5.5, 3.5)], [big])                          # inside the crowd, 2.9 m from its centre: right
+    ts.add([(7.4, 2.0)], [big])                          # 1.4 m outside its edge: still near
+    ts.add([(8.0, 2.0)], [big])                          # 2 m outside: wrong, and the crowd has no alert
+    s = ts.scores()
+    assert (s["time_precision"], s["time_recall"]) == (pytest.approx(2 / 3), pytest.approx(2 / 3))

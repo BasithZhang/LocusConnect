@@ -41,26 +41,30 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from backend.attendee import FRESH_S  # noqa: E402
 from backend.crowd_metrics import percentile  # noqa: E402
 from backend.demo_venue import load_venue  # noqa: E402
-from backend.density import ALL_METHODS, DEFAULTS, DEMO_METHODS, LABELS, make_method  # noqa: E402
-from backend.density_alerts import AlertTracker  # noqa: E402
-from backend.density_geom import Point, Room  # noqa: E402
-from backend.density_score import (TimeScore, mean_sd, reference_density, reference_hotspots, robustness,  # noqa: E402
-                                   score_run)
-from backend.live_crowd import DEFAULT_MODEL, LiveCrowd  # noqa: E402
-from backend.uwb_model import UwbModel  # noqa: E402
-from live_sim import bodies_between  # noqa: E402
+from backend.density import (ALL_METHODS, DEFAULT_METHOD, DEFAULT_THRESHOLD, DEFAULTS, DEMO_METHODS,  # noqa: E402
+                             LABELS, make_method)
+from backend.density_alerts import MATCH_M, AlertTracker  # noqa: E402
+from backend.density_geom import Point, Room, buffered_hull, distance_to_shape, free_area, polygon_area  # noqa: E402
+from backend.density_score import (TimeScore, match, mean_sd, reference_density, reference_groups,  # noqa: E402
+                                   reference_hotspots, reference_tracker, robustness, score_run)
+from backend.live_crowd import DEFAULT_MODEL  # noqa: E402
+from density_tune import SITUATIONS  # noqa: E402
 
-SIZES = (20, 40, 60)
+SIZES = (20, 40, 60, 75)
 SEEDS = 5
 MINUTES = 10.0
 QUICK_SEEDS = 1
 QUICK_MINUTES = 2.0
-FRAME_S = 0.2            # the study was run at the old 5 Hz send rate; kept so its results stay comparable
+FIRST_SEED = 11          # the assessment's seeds start here; the tuning used seeds 1-3
+COST_SIZES = (20, 40, 75, 150)
+FRAME_S = 0.2            # the hub's density rate (backend/attendee.DENSITY_EVERY_S, 5 Hz)
 CONDITIONS = ("on", "off")
 MARK_START = "<!-- density-methods:start -->"
 MARK_END = "<!-- density-methods:end -->"
-SCORES = ("time_precision", "time_recall", "time_f1", "precision", "recall", "f1", "false_alarms_per_min", "delay_median_s", "delay_p95_s", "density_mae",
-          "flicker_per_min", "cost_median_ms", "cost_p95_ms")
+SCORES = ("time_precision", "time_recall", "time_f1", "precision", "recall", "f1", "false_alarms_per_min",
+          "false_alerts_per_h", "missed_per_h", "delay_median_s", "delay_p90_s", "delay_p95_s", "clear_delay_median_s",
+          "location_error_m", "area_ratio", "density_mae", "density_bias", "flicker_per_min", "flaps_per_h",
+          "cost_median_ms", "cost_p95_ms")
 REFERENCE = "people within 1.0 m, self included, / π m²"
 OWN_REF = {"lab_grid": 5.0}           # baselines with a fixed rule, also scored against a reference at that level
 INFLATED = 1.25                       # time-F1 On above this many times Off: flagged as noise-inflated
@@ -78,67 +82,120 @@ def _nan_none(v):
     return None if v is None or (isinstance(v, float) and math.isnan(v)) else v
 
 
-def run_one(size: int, seed: int, minutes: float, threshold: float = 2.0) -> dict:
-    """One crowd run measured with UWB noise On and Off; {"on": {method: scores}, "off": {...}}."""
+def run_one(size: int, seed: int, minutes: float, threshold: float = 2.0, save: str | None = None,
+            source: str | None = None) -> dict:
+    """One crowd run of the live pipeline (density_tune.record: LiveCrowd, LEAPS UWB model at 10 Hz, the fog node's
+    tracker), measured with UWB noise On (the tracker's estimates) and Off (exact positions), every FRAME_S (the
+    hub's 5 Hz density rate); {"on": {method: scores}, "off": {...}, ...}."""
+    from density_tune import record
+    if source and (Path(source) / f"run_{size}_{seed}.pkl").exists():   # replay a run recorded with --save-runs
+        import pickle
+        return assess(pickle.loads((Path(source) / f"run_{size}_{seed}.pkl").read_bytes()), threshold)
+    run = record(size, seed, minutes, labels=True)
+    if save:      # keep the recorded frames, so density_tune.py can replay them (e.g. --before)
+        import pickle
+        Path(save).mkdir(parents=True, exist_ok=True)
+        (Path(save) / f"run_{size}_{seed}.pkl").write_bytes(pickle.dumps(run))
+    return assess(run, threshold)
+
+
+def _majority(items):
+    best, n = None, -1
+    for v in set(items):
+        c = items.count(v)
+        if c > n or (c == n and str(v) < str(best)):
+            best, n = v, c
+    return best
+
+
+def _hull_area(outline) -> float:
+    return polygon_area(list(outline))
+
+
+def assess(run: dict, threshold: float = 2.0, methods=ALL_METHODS) -> dict:
     venue = load_venue()
     room = Room.from_venue(venue)
-    crowd = LiveCrowd(venue, people=size, seed=seed, tag_prefix="S", model=DEFAULT_MODEL)
-    uwb = {"on": UwbModel(venue.anchors, seed=seed + 1), "off": UwbModel(venue.anchors, seed=seed + 1)}
-    uwb["off"].exact = True
-    methods = {m: make_method(m, room) for m in ALL_METHODS}
-    in_flight = {c: [] for c in CONDITIONS}
-    latest = {c: {} for c in CONDITIONS}
-    trackers = {c: {m: AlertTracker() for m in ALL_METHODS} for c in CONDITIONS}
-    changes = {c: {m: 0 for m in ALL_METHODS} for c in CONDITIONS}
-    err = {c: {m: [0.0, 0] for m in ALL_METHODS} for c in CONDITIONS}
-    cost = {c: {m: [] for m in ALL_METHODS} for c in CONDITIONS}
-    ref_tracker = AlertTracker(on_s=2.0, off_s=0.0)
-    timed = {c: {m: TimeScore() for m in ALL_METHODS} for c in CONDITIONS}
-    own_ref = {m: AlertTracker(on_s=2.0, off_s=0.0) for m in OWN_REF}
-    own_timed = {c: {m: TimeScore() for m in OWN_REF} for c in CONDITIONS}
-    crowded = {"main": 0, **{m: 0 for m in OWN_REF}}
-    frames = int(round(minutes * 60.0 / FRAME_S))
+    frames = run["frames"]
+    minutes = len(frames) * FRAME_S / 60.0
+    hours = minutes / 60.0
+    meths = {m: make_method(m, room) for m in methods}
+    trackers = {c: {m: AlertTracker() for m in methods} for c in CONDITIONS}
+    changes = {c: {m: 0 for m in methods} for c in CONDITIONS}
+    err = {c: {m: [0.0, 0.0, 0] for m in methods} for c in CONDITIONS}    # abs sum, signed sum, n
+    cost = {c: {m: [] for m in methods} for c in CONDITIONS}
+    timed = {c: {m: TimeScore() for m in methods} for c in CONDITIONS}
+    loc = {c: {m: [] for m in methods} for c in CONDITIONS}
+    area = {c: {m: [] for m in methods} for c in CONDITIONS}
+    sit_rec = {c: {m: {} for m in methods} for c in CONDITIONS}          # situation -> [hits, frames]
+    sit_prec = {c: {m: {} for m in methods} for c in CONDITIONS}
+    ref_tracker = reference_tracker()
+    own_ref = {m: reference_tracker() for m in OWN_REF if m in methods}
+    own_timed = {c: {m: TimeScore() for m in own_ref} for c in CONDITIONS}
+    crowded = {"main": 0, **{m: 0 for m in own_ref}}
+    lim = MATCH_M + 1e-9
     t = 0.0
-    for k in range(1, frames + 1):
-        t = round(k * FRAME_S, 6)
-        exact = crowd.step(FRAME_S)
-        truth = [(x, y) for _, x, y in exact]
-        blocked = [bodies_between(x, y, truth[:i] + truth[i + 1:], venue.anchors) for i, (x, y) in enumerate(truth)]
-        for c in CONDITIONS:
-            for (tag, x, y), b in zip(exact, blocked):
-                r = uwb[c].measure(tag, x, y, t, b)
-                if r is not None:
-                    in_flight[c].append(r)
-            arrived = [r for r in in_flight[c] if r.t_arrive <= t + 1e-9]
-            in_flight[c] = [r for r in in_flight[c] if r.t_arrive > t + 1e-9]
-            for r in sorted(arrived, key=lambda r: r.t_measured):
-                prev = latest[c].get(r.tag)
-                if prev is None or r.t_measured >= prev[2]:
-                    latest[c][r.tag] = (r.x, r.y, r.t_measured, t)   # arrival = the frame it was delivered
+    for f in frames:
+        t = f["t"]
+        truth = f["truth"]
+        labels = f.get("labels") or [("aisle", False)] * len(truth)
         ref = reference_density(truth)
-        ref_tracker.update(t, reference_hotspots(truth, threshold))
-        ref_now = _active(ref_tracker, t)
+        groups = reference_groups(truth, threshold)
+        members = {id(h): idx for h, idx in groups}
+        ref_tracker.update(t, [h for h, _ in groups])
+        active = [tr.hotspot for tr in ref_tracker.alerting() if tr.last_seen == t]
+        ref_now = [h.outline for h in active]
         crowded["main"] += bool(ref_now)
+        ref_sit = []
+        for h in active:
+            idx = members.get(id(h), [])
+            what = _majority([labels[i][0] for i in idx]) if idx else "aisle"
+            edge = sum(labels[i][1] for i in idx) * 2 > len(idx) if idx else False
+            ref_sit.append((what, edge))
         own_now = {}
-        for m, level in OWN_REF.items():
-            own_ref[m].update(t, reference_hotspots(truth, level))
-            own_now[m] = _active(own_ref[m], t)
+        for m, tr in own_ref.items():
+            tr.update(t, reference_hotspots(truth, OWN_REF[m]))
+            own_now[m] = [x.hotspot.outline for x in tr.alerting() if x.last_seen == t]
             crowded[m] += bool(own_now[m])
         for c in CONDITIONS:
-            pts = fresh_fixes(latest[c], t)
-            for m, meth in methods.items():
+            pts = f[c]
+            for m, meth in meths.items():
                 t0 = time.perf_counter()
                 res = meth.analyze(pts, threshold)
                 cost[c][m].append((time.perf_counter() - t0) * 1000.0)
                 changes[c][m] += len(trackers[c][m].update(t, res.hotspots))
-                outlines = [(tr.hotspot.x, tr.hotspot.y) for tr in trackers[c][m].alerting()]
-                timed[c][m].add(outlines, ref_now)
-                if m in OWN_REF:
-                    own_timed[c][m].add(outlines, own_now[m])
+                alerting = [tr.hotspot for tr in trackers[c][m].alerting()]
+                centres = [(h.x, h.y) for h in alerting]
+                timed[c][m].add(centres, ref_now)
+                if m in own_now:
+                    own_timed[c][m].add(centres, own_now[m])
                 e = err[c][m]
                 for (x, y), d in zip(truth, ref):
-                    e[0] += abs(res.density_at(x, y) - d)
-                e[1] += len(truth)
+                    v = res.density_at(x, y) - d
+                    e[0] += abs(v)
+                    e[1] += v
+                e[2] += len(truth)
+                for h in alerting:
+                    if active:
+                        dist, k = min((distance_to_shape(h.x, h.y, r.outline), k) for k, r in enumerate(active))
+                        near = active[k]
+                        if dist <= lim:     # matched: how far its centre is from the crowd's centre
+                            loc[c][m].append(math.hypot(h.x - near.x, h.y - near.y))
+                            ra = free_area(buffered_hull(list(near.outline), 0.25, 8), room)
+                            if ra > 0:
+                                area[c][m].append(free_area(list(h.outline), room) / ra)
+                    near_people = [labels[i][0] for i, (x, y) in enumerate(truth)
+                                   if math.hypot(x - h.x, y - h.y) <= MATCH_M]
+                    key = _majority(near_people) if near_people else "empty"
+                    hit = any(distance_to_shape(h.x, h.y, r) <= lim for r in ref_now)
+                    row = sit_prec[c][m].setdefault(key, [0, 0])
+                    row[0] += hit
+                    row[1] += 1
+                for (what, edge), r in zip(ref_sit, ref_now):
+                    hit = any(distance_to_shape(ax, ay, r) <= lim for ax, ay in centres)
+                    for key in ([what] + (["edge"] if edge else [])):
+                        row = sit_rec[c][m].setdefault(key, [0, 0])
+                        row[0] += hit
+                        row[1] += 1
     ref_tracker.finish(t)
     refs = ref_tracker.episodes
     for tr in own_ref.values():
@@ -146,22 +203,39 @@ def run_one(size: int, seed: int, minutes: float, threshold: float = 2.0) -> dic
     out = {}
     for c in CONDITIONS:
         out[c] = {}
-        for m in ALL_METHODS:
+        for m in methods:
             trackers[c][m].finish(t)
-            s = score_run(trackers[c][m].episodes, refs, minutes, changes[c][m])
+            eps = trackers[c][m].episodes
+            s = score_run(eps, refs, minutes, changes[c][m])
+            mt = match(eps, refs)
+            delays = [max(0.0, min(eps[ai].start for ai in hits) - refs[ri].onset) for ri, hits in mt.items()]
+            clears = [max(eps[ai].end for ai in hits) - refs[ri].end for ri, hits in mt.items()]
             ts = timed[c][m].scores()
             s.update({k: ts[k] for k in ("time_precision", "time_recall", "time_f1")})
-            s["density_mae"] = err[c][m][0] / err[c][m][1] if err[c][m][1] else None
+            matched = {ai for hits in mt.values() for ai in hits}
+            s["false_alerts_per_h"] = (len(eps) - len(matched)) / hours if hours else None
+            s["missed_per_h"] = (len(refs) - len(mt)) / hours if hours else None
+            s["delay_p90_s"] = _nan_none(percentile(delays, 90))
+            s["clear_delay_median_s"] = _nan_none(percentile(clears, 50))
+            s["location_error_m"] = _nan_none(percentile(loc[c][m], 50))
+            s["area_ratio"] = _nan_none(percentile(area[c][m], 50))
+            n = err[c][m][2]
+            s["density_mae"] = err[c][m][0] / n if n else None
+            s["density_bias"] = err[c][m][1] / n if n else None
+            s["flaps_per_h"] = changes[c][m] / hours if hours else None
             s["cost_median_ms"] = _nan_none(percentile(cost[c][m], 50))
             s["cost_p95_ms"] = _nan_none(percentile(cost[c][m], 95))
             out[c][m] = s
+            out.setdefault("situations", {}).setdefault(c, {})[m] = {
+                "recall": {k: v for k, v in sit_rec[c][m].items()},
+                "precision": {k: v for k, v in sit_prec[c][m].items()}}
     out["reference_episodes"] = len(refs)
-    out["reference_crowded_share"] = crowded["main"] / frames if frames else None
+    out["reference_crowded_share"] = crowded["main"] / len(frames) if frames else None
     out["own_reference"] = {}
-    for m, level in OWN_REF.items():
-        o = {"threshold": level, "reference_crowded_share": crowded[m] / frames if frames else None}
+    for m, tr in own_ref.items():
+        o = {"threshold": OWN_REF[m], "reference_crowded_share": crowded[m] / len(frames) if frames else None}
         for c in CONDITIONS:
-            s = score_run(trackers[c][m].episodes, own_ref[m].episodes, minutes, changes[c][m])
+            s = score_run(trackers[c][m].episodes, tr.episodes, minutes, changes[c][m])
             ts = own_timed[c][m].scores()
             s.update({k: ts[k] for k in ("time_precision", "time_recall", "time_f1")})
             o[c] = {k: s[k] for k in OWN_KEYS}
@@ -169,9 +243,67 @@ def run_one(size: int, seed: int, minutes: float, threshold: float = 2.0) -> dic
     return out
 
 
-def _active(tracker: AlertTracker, t: float) -> list[Point]:
-    """Centres of the reference hotspots that are crowded (2 s or longer) and seen in this frame."""
-    return [(tr.hotspot.x, tr.hotspot.y) for tr in tracker.alerting() if tr.last_seen == t]
+def pool_situations(per_seed: list[dict]) -> dict:
+    """{cond: {method: {"recall": {situation: share}, "precision": {...}, "frames": {"recall": {...}, ...}}}}:
+    hits over frames, pooled over the seeds."""
+    out = {}
+    for c in CONDITIONS:
+        out[c] = {}
+        for m in ALL_METHODS:
+            row = {"recall": {}, "precision": {}, "frames": {"recall": {}, "precision": {}}}
+            for kind in ("recall", "precision"):
+                tot: dict = {}
+                for run in per_seed:
+                    for k, (h, n) in ((run.get("situations") or {}).get(c, {}).get(m, {}).get(kind, {})).items():
+                        t = tot.setdefault(k, [0, 0])
+                        t[0] += h
+                        t[1] += n
+                for k, (h, n) in tot.items():
+                    row[kind][k] = h / n if n else None
+                    row["frames"][kind][k] = n
+            out[c][m] = row
+    return out
+
+
+def _crowd(n: int, seed: int = 7) -> list[Point]:
+    """Half the people spread over the free floor, plus two packed groups of a quarter each (test_density_budget)."""
+    import random
+    rng, rm, pts = random.Random(seed), Room.from_venue(load_venue()), []
+    while len(pts) < n - 2 * (n // 4):
+        p = (rng.uniform(0, rm.width), rng.uniform(0, rm.depth))
+        if rm.free(*p):
+            pts.append(p)
+    for c in ((6.6, 1.8), (2.2, 5.0)):
+        k = 0
+        while k < n // 4:
+            p = (c[0] + rng.uniform(-0.45, 0.45), c[1] + rng.uniform(-0.45, 0.45))
+            if rm.free(*p):
+                pts.append(p)
+                k += 1
+    return pts
+
+
+def compute_cost(sizes=COST_SIZES, repeats: int = 40) -> dict:
+    """ms per analysis (median, p95) per method and crowd size, single-threaded on this machine, and the share of one
+    CPU core at the hub's 5 Hz density rate."""
+    room = Room.from_venue(load_venue())
+    out = {}
+    for m in ALL_METHODS:
+        meth = make_method(m, room)
+        out[m] = {}
+        for n in sizes:
+            pts = _crowd(n)
+            for _ in range(3):
+                meth.analyze(pts, 2.0)
+            ms = []
+            for _ in range(repeats):
+                t0 = time.perf_counter()
+                meth.analyze(pts, 2.0)
+                ms.append((time.perf_counter() - t0) * 1000.0)
+            med = percentile(ms, 50)
+            out[m][str(n)] = {"median_ms": round(med, 2), "p95_ms": round(percentile(ms, 95), 2),
+                              "core_pct_at_5hz": round(med * 5 / 10, 1)}
+    return out
 
 
 def aggregate(per_seed: list[dict]) -> dict:
@@ -238,6 +370,54 @@ def best(report: dict) -> dict:
                                    f"{_fmt(off)} with noise Off), {_fmt(ms)} ms per frame"}
 
 
+def _avg_over_sizes(report: dict, m: str, cond: str, key: str):
+    vals = [_mean(report, m, cond, key, s) for s in map(str, report["config"]["sizes"])]
+    vals = [v for v in vals if v is not None]
+    return sum(vals) / len(vals) if vals else None
+
+
+def recommendation(report: dict) -> list[dict]:
+    """The best method overall and per need, worded for these simulated runs. Every figure is the mean over the crowd
+    sizes (noise On unless said); a method is a candidate for a need only when its time-F1 is within 10 % of the best."""
+    sizes = ", ".join(map(str, report["config"]["sizes"]))
+    cands = _comparable(report)
+    avg = lambda m, key, cond="on": _avg_over_sizes(report, m, cond, key)  # noqa: E731
+    f1 = {m: avg(m, "time_f1") for m in cands}
+    f1 = {m: v for m, v in f1.items() if v is not None}
+    if not f1:
+        return []
+    top = max(f1.values())
+    good = [m for m in f1 if f1[m] >= 0.9 * top - 1e-12]
+    best_m = max(f1, key=f1.get)
+    out = [{"need": "Best overall (Live demo default)", "method": best_m,
+            "why": f"highest time-F1 with UWB noise On, mean over {sizes} people: {f1[best_m]:.2f} "
+                   f"({_fmt(avg(best_m, 'time_f1', 'off'))} with noise Off)"}]
+
+    def pick(need, vals, fmt):
+        vals = {m: v for m, v in vals.items() if v is not None}
+        if vals:
+            m = min(vals, key=vals.get)
+            out.append({"need": need, "method": m, "why": fmt(m) + f"; time-F1 {f1[m]:.2f}"})
+    pick("Fastest alerts", {m: avg(m, "delay_median_s") for m in good},
+         lambda m: f"{avg(m, 'delay_median_s'):.1f} s median from crowding to alert")
+    pick("Fewest false alerts", {m: avg(m, "false_alerts_per_h") for m in good},
+         lambda m: f"{avg(m, 'false_alerts_per_h'):.0f} false alerts an hour")
+    pick("Outlines closest to the real crowd's size",
+         {m: abs(math.log(avg(m, "area_ratio"))) if (avg(m, "area_ratio") or 0) > 0 else None for m in good},
+         lambda m: f"alert area / reference area {avg(m, 'area_ratio'):.2f}")
+    cost = report.get("compute") or {}
+    pick("Cheapest to compute", {m: (cost.get(m, {}).get("75") or {}).get("median_ms") for m in good},
+         lambda m: f"{cost[m]['75']['median_ms']:.1f} ms per analysis at 75 people")
+    rob = {}
+    for m in good:
+        on, off = avg(m, "time_f1"), avg(m, "time_f1", "off")
+        if on is not None and off is not None and off >= 0.5:
+            rob[m] = abs(on - off)
+    pick("Least changed by UWB noise", rob,
+         lambda m: f"time-F1 {avg(m, 'time_f1'):.2f} On vs {avg(m, 'time_f1', 'off'):.2f} Off")
+    return out
+
+
 def _noise_flags(on, off) -> str:
     if on is None or off is None:
         return ""
@@ -301,30 +481,32 @@ def notes(report: dict) -> list[str]:
     sizes = [str(s) for s in cfg["sizes"]]
     share = report.get("reference_crowded_share") or {}
     out = [
-        "Time-F1 is the main score. Time precision is the share of alert time spent within 1.5 m of real crowding; "
-        "time recall is the share of crowded time that has an alert within 1.5 m. Per-alert F1 (shown second) "
-        "counts an alert as right if it touches real crowding even once, so a few long, wandering alerts score well "
-        "there.",
+        "Time-F1 is the main score. Time precision is the share of alert time whose alert centre is within 1.5 m of "
+        "real crowding (the outline of the crowded people); time recall is the share of crowded time that has an "
+        "alert within 1.5 m. Per-alert F1 (shown second) counts an alert as right if its centre comes within 1.5 m "
+        "of a crowded spot's centre even once.",
         f"How often the reference finds crowding ({thr:g} people/m² or more for 2 s): "
         + ", ".join(f"{_pct(share.get(s))} of the time at {s} people" for s in sizes)
-        + ". When crowding is almost always somewhere, an alert anywhere near the crowd is easily \"right\", so "
-          "look at time precision too.",
+        + ". When crowding is almost always somewhere (the 9 x 7 m room holds about 65-75 people), an alert anywhere "
+          "in the crowd is right, so the bigger crowds separate the methods less: look at the smaller sizes, the "
+          "area ratio and the false alerts too.",
+        "The runs follow the Live demo's own pipeline: the live crowd, the LEAPS-fitted UWB model at 10 Hz, and with "
+        "noise On the fog node's tracker (outliers gated, Kalman-smoothed) before the density method, which runs 5 "
+        "times a second like the hub; noise Off uses the exact positions.",
     ]
     if "grid" in report["results"]:
-        p_on = _mean(report, "grid", "on", "time_precision")
         f_on, f_off = _mean(report, "grid", "on", "time_f1"), _mean(report, "grid", "off", "time_f1")
-        near = "" if p_on is None else f"; only {100 * p_on:.0f} % of its alert time with noise On is near real crowding"
         out.append(
             f"Grid counts people in 0.5 m squares and needs at least 2 in one square, so it really alerts at about "
-            f"8 people/m², whatever the Alert at level says. Exact positions rarely put two people in one square; "
-            f"UWB noise pulls positions together, so with noise On Grid shows extra, noise-made outlines in dense "
-            f"crowds. That is why its time-F1 is {_fmt(f_on)} with noise On but {_fmt(f_off)} Off at {size} people"
-            f"{near}.")
+            f"8 people/m², whatever the Alert at level says: small squares that flicker on and off as people move. "
+            f"Time-F1 {_fmt(f_on)} with noise On, {_fmt(f_off)} Off at {size} people.")
     if "dbscan" in report["results"]:
+        d = DEFAULTS["dbscan"]
         out.append(
-            "DBSCAN, at its default settings (neighbours within 1 m, at least 3), links people into chains, so "
-            "most of a busy room becomes a few big groups. Its density is people over the whole group's area, "
-            f"which comes out low, so it rarely reaches {thr:g} people/m².")
+            f"DBSCAN groups people with at least {d['min_people']} within {d['eps_m']:g} m; a group's density is its "
+            f"people over its outline grown by {d['buffer_m']:g} m (half a body). A group larger than "
+            f"{d['max_area_m2']:g} m² is split at its thinner links (a smaller distance), so a busy room no longer "
+            f"chains into one sprawling, low-density group.")
     for m, level in OWN_REF.items():
         r = report["results"].get(m, {}).get(size) or {}
         own = r.get("own_reference") or {}
@@ -407,11 +589,12 @@ def readme_block(report: dict) -> str:
                      f"| {pair('density_mae')} | {pair('flicker_per_min')} | {_ms(r['robustness'])} | {cost} "
                      f"| {_qualifier(m, report)} |")
     b = report.get("best") or best(report)
-    lines += ["", f"Best on these simulated runs: {LABELS.get(b['method'], 'none')} ({b['reason']})."]
+    lines += ["", f"Highest time-F1 at the largest crowd size (the overall pick is under Recommendation): {LABELS.get(b['method'], 'none')} ({b['reason']})."]
     lines += ["", "Notes:", ""] + [f"- {n}" for n in (report.get("notes") or notes(report))]
     lines += ["", "In the Live demo, pick the density **Method** and the **Alert at** level (people/m²) beside the "
-                  "Crowd heatmap; a crowded spot alerts after 2 s and clears after 3 s below. **Reset** puts them back "
-                  "to Grid / 2."]
+                  "Crowd heatmap (Density tab); a crowded spot alerts after 2 s and clears after 3 s below. **Reset** puts "
+                  f"them back to {LABELS[DEFAULT_METHOD]} / {DEFAULT_THRESHOLD:g}. In the Simulation the Density tab "
+                  "also shows how well the method agrees with the reference, live."]
     lines += ["", "Other crowd sizes, a chart and every score: Research lab → Density methods."]
     regen = ".venv/Scripts/python.exe scripts/density_compare.py"
     if cfg.get("quick"):
@@ -447,6 +630,10 @@ def parse_args(argv):
     ap.add_argument("--readme", type=Path, default=None)
     ap.add_argument("--no-readme", action="store_true")
     ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--first-seed", type=int, default=FIRST_SEED)
+    ap.add_argument("--save-runs", default=None, help="keep each run's recorded frames here (pickles)")
+    ap.add_argument("--from-runs", default=None, help="replay the runs saved with --save-runs instead of recording")
+    ap.add_argument("--tuning", type=Path, default=ROOT / "evaluation" / "density_tuning.json")
     a = ap.parse_args(argv)
     a.sizes = [int(s) for s in str(a.sizes).split(",") if s.strip()]
     if a.quick:
@@ -473,13 +660,16 @@ def _clean(o):
 
 def main(argv=None) -> int:
     a = parse_args(sys.argv[1:] if argv is None else argv)
-    jobs = [(size, seed) for size in a.sizes for seed in range(1, a.seeds + 1)]
+    # held-out seeds: the tuning (scripts/density_tune.py) used seeds 1-3
+    jobs = [(size, seed) for size in sorted(a.sizes, reverse=True)
+            for seed in range(a.first_seed, a.first_seed + a.seeds)]
     started = time.perf_counter()
     if a.jobs == 1:
-        runs = [run_one(size, seed, a.minutes, a.threshold) for size, seed in jobs]
+        runs = [run_one(size, seed, a.minutes, a.threshold, a.save_runs, a.from_runs) for size, seed in jobs]
     else:
         with ProcessPoolExecutor(max_workers=a.jobs) as pool:
-            futures = [pool.submit(run_one, size, seed, a.minutes, a.threshold) for size, seed in jobs]
+            futures = [pool.submit(run_one, size, seed, a.minutes, a.threshold, a.save_runs, a.from_runs)
+                       for size, seed in jobs]
             runs = []
             for (size, seed), f in zip(jobs, futures):
                 runs.append(f.result())
@@ -489,13 +679,16 @@ def main(argv=None) -> int:
     for (size, _seed), run in zip(jobs, runs):
         by_size.setdefault(size, []).append(run)
     results = {m: {} for m in ALL_METHODS}
-    ref_counts, crowded_share = {}, {}
+    ref_counts, crowded_share, situations = {}, {}, {}
     for size, per_seed in by_size.items():
         agg = aggregate(per_seed)
         for m in ALL_METHODS:
             results[m][str(size)] = agg[m]
         ref_counts[str(size)] = [run.get("reference_episodes") for run in per_seed]
         crowded_share[str(size)] = mean_sd([run.get("reference_crowded_share") for run in per_seed])
+        situations[str(size)] = pool_situations(per_seed)
+    print("timing the methods ...", file=sys.stderr, flush=True)
+    compute = compute_cost()
     report = {
         "schema_version": 2,
         "generated": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -506,9 +699,15 @@ def main(argv=None) -> int:
         "results": results,
         "reference_episodes": ref_counts,
         "reference_crowded_share": crowded_share,
+        "situations": situations,
+        "situation_labels": SITUATIONS,
+        "compute": compute,
     }
+    if a.tuning and Path(a.tuning).exists():
+        report["tuning"] = json.loads(Path(a.tuning).read_text(encoding="utf-8"))
     report = _clean(report)
     report["best"] = best(report)
+    report["recommendation"] = recommendation(report)
     report["verdicts"] = {m: verdict(m, report) for m in ALL_METHODS}
     report["notes"] = notes(report)
     text = json.dumps(report, indent=2)

@@ -385,7 +385,7 @@
                 '<div class="demo-side-block"><span class="mini-label">LEGEND</span><ul class="demo-legend">' +
                   '<li><i class="lg-actual"></i>Actual tag</li><li><i class="lg-sim"></i>Simulated person</li>' +
                   '<li><i class="lg-follow"></i>Followed · drag to move</li><li><i class="lg-truth"></i>True position</li>' +
-                  '<li title="With UWB noise On the faint small dot is the raw UWB reading. With Smooth display On the person\'s dot is the fog node\'s tracked estimate (outliers dropped, Kalman-smoothed); Off, it is the newest reading. Density, alerts and visits use the readings, never the display."><i class="lg-raw"></i>Raw UWB reading (noise On)</li>' +
+                  '<li title="With UWB noise On the faint small dot is the raw UWB reading. With Smooth display On the person\'s dot is the fog node\'s tracked estimate (outliers dropped, Kalman-smoothed); Off, it is the newest reading. Density and its alerts use the tracked estimate; visits use the readings."><i class="lg-raw"></i>Raw UWB reading (noise On)</li>' +
                   '<li><i class="lg-area"></i>Booth presence area</li><li><i class="lg-anchor"></i>UWB anchor</li></ul>' +
                   '<ul class="demo-intents" id="demo-intents" aria-label="Intentions"></ul>' +
                   '<div class="demo-heat-key" id="demo-heat-key"></div></div>' +
@@ -423,6 +423,9 @@
                 '<span class="demo-label">Density</span><button type="button" data-method="grid" aria-pressed="true">Grid</button></div>' +
               '<label class="demo-follow demo-thr" for="demo-threshold"><span class="demo-label">Alert at</span><input type="number" id="demo-threshold" min="1" max="6" step="0.5" value="2" title="Density in people per m² at which a crowded spot alerts after 2 s; it clears after 3 s below. 1 to 6, default 2."> /m²</label>' +
                 '</div></div>' +
+                '<div class="demo-side-block" id="demo-accuracy-block"><span class="mini-label">ACCURACY</span>' +
+                  '<label class="demo-ref-toggle" for="demo-ref-toggle" title="Draw where the true positions say it is crowded (thin dashed outlines), to compare with the method\'s red alert outlines. Simulation only."><input type="checkbox" id="demo-ref-toggle"> Show reference on the map</label>' +
+                  '<div id="demo-accuracy"></div></div>' +
               '</section>' +
               '<section class="panel demo-trends demo-tabpanel" id="demo-trends" role="tabpanel" aria-labelledby="demo-tab-trends"></section>' +
               '<section class="panel demo-reports demo-tabpanel" id="demo-reports" role="tabpanel" aria-labelledby="demo-tab-reports"></section>' +
@@ -572,6 +575,11 @@
       if (b && b.getAttribute('aria-pressed') !== 'true') sendDensity(b.dataset.method);
     });
     $('demo-threshold').addEventListener('change', () => sendDensity());
+    $('demo-ref-toggle').addEventListener('change', e => {
+      showRef = !!e.target.checked;
+      store('lc-density-ref', showRef ? '1' : '0');
+      if (state.snapshot && state.venue) renderAlerts(state.snapshot);
+    });
     $('demo-smooth').checked = state.smooth;
     $('demo-smooth').addEventListener('change', e => {
       state.smooth = e.target.checked;
@@ -793,10 +801,62 @@
     ul.innerHTML = alerts.length
       ? alerts.map(a => '<li class="is-alert">Crowded near <strong>' + esc(boothName(a.booth_id)) + '</strong> · ' + (a.people | 0) + ' people · ' + (fin(a.density) ? a.density.toFixed(1) : '—') + ' /m²</li>').join('')
       : '<li class="demo-empty">No crowded spots. A spot alerts after 2 s at or above ' + esc(fmtNum(d.threshold)) + ' /m² (Alert at).</li>';
+    renderAccuracy(s);
+  }
+  // The reference (Simulation only): people within 1 m of each true position, crowded for 2 s. The organizer can
+  // draw it on the map and compare it with the method's alerts in the Density tab.
+  let showRef = stored('lc-density-ref', '0') === '1';
+  const pct = v => fin(v) ? Math.round(v * 100) + ' %' : '—';
+  const dens = v => fin(v) ? v.toFixed(1) + ' /m²' : '—';
+  let accKey = '';
+  function renderAccuracy(s) {
+    const d = s.density || {};
+    const a = d.accuracy;
+    let html;
+    if (s.mode !== 'simulation') {
+      html = '<p class="demo-muted">Accuracy can\'t be measured in Real-time: there are no true positions to compare with, only the tags\' readings. Use the Simulation to see how well a method agrees with the truth.</p>';
+    } else if (!a) {
+      html = '<p class="demo-muted">Waiting for the first frames…</p>';
+    } else {
+      const row = (name, m) => '<tr><th scope="row">' + name + '</th><td>' + dens(m.max_density) + '</td><td>' +
+        (m.alerting ? '<span class="demo-acc-on">Crowded</span>' : 'No') + '</td></tr>';
+      const win = Math.round((a.window_s || 120) / 60);
+      html = '<table class="demo-acc-table"><thead><tr><th></th><th scope="col">Max density</th><th scope="col">Alerting</th></tr></thead><tbody>' +
+        row('Reference', a.reference) + row(esc(methodLabel(d.method)), a.method) + '</tbody></table>' +
+        '<div class="demo-acc-f1" title="Time-F1: how much of the alert time is near real crowding (precision) and how much of the real crowding has an alert nearby (recall), within 1.5 m, frame by frame. 100 % = the method alerts exactly when and where the reference does.">' +
+        'Agreement (time-F1): <strong id="demo-acc-win">' + pct(a.f1_window) + '</strong> last ' + win + ' min · <strong id="demo-acc-total">' + pct(a.f1_total) + '</strong> since start' +
+        (a.f1_total === null || a.f1_total === undefined ? ' <span class="demo-muted">(no crowding yet on either side)</span>' : '') + '</div>' +
+        '<p class="demo-muted demo-acc-note">Reference = people within 1 m of each person, from the true positions; a crowded spot counts after 2 s at or above Alert at.</p>';
+    }
+    if (html !== accKey) { accKey = html; $('demo-accuracy').innerHTML = html; }
+    const box = $('demo-ref-toggle');
+    box.disabled = s.mode !== 'simulation';
+    box.checked = showRef;
+  }
+  function outlineSvg(cls, pts, label, title) {
+    const top = Math.min(...pts.map(p => p[1]));
+    const cx = pts.reduce((acc, p) => acc + p[0], 0) / pts.length;
+    return '<g class="' + cls + '"><title>' + esc(title) + '</title><polygon points="' + pts.map(p => u(p[0]) + ',' + u(p[1])).join(' ') + '"/>' +
+      (label ? '<text class="' + cls + '-label" x="' + u(cx) + '" y="' + (u(top) - 6) + '" text-anchor="middle">' + esc(label) + '</text>' : '') + '</g>';
   }
   function renderAlerts(s) {
     const d = s.density;
     let out = '';
+    const alertIds = new Set(((d && d.alerts) || []).map(a => a.x + ',' + a.y));
+    if (d && d.method === 'dbscan') {           // every DBSCAN cluster, thin, with its density
+      for (const c of d.clusters || []) {
+        const pts = (c.outline || []).filter(p => fin(p[0]) && fin(p[1]));
+        if (pts.length < 3 || alertIds.has(c.x + ',' + c.y)) continue;
+        out += outlineSvg('dm-cluster', pts, dens(c.density), 'DBSCAN cluster: ' + (c.people | 0) + ' people · ' + dens(c.density));
+      }
+    }
+    if (showRef && s.mode === 'simulation' && d && d.accuracy) {
+      for (const r of d.accuracy.reference.hotspots || []) {
+        const pts = (r.outline || []).filter(p => fin(p[0]) && fin(p[1]));
+        if (pts.length < 3) continue;
+        out += outlineSvg('dm-ref', pts, '', 'Reference: crowded by the true positions · ' + (r.people | 0) + ' people · ' + dens(r.density));
+      }
+    }
     for (const a of (d && d.alerts) || []) {
       const pts = (a.outline || []).filter(p => fin(p[0]) && fin(p[1]));
       if (pts.length < 3) continue;

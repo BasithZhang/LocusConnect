@@ -11,14 +11,20 @@ from __future__ import annotations
 
 import math
 import statistics
+from collections import deque
 from typing import Sequence
 
 from backend.crowd_metrics import percentile
 from backend.density import Hotspot
-from backend.density_alerts import Episode
-from backend.density_geom import Buckets, Point, convex_hull
+from backend.density_alerts import AlertTracker, Episode
+from backend.density_geom import Buckets, Point, convex_hull, distance_to_shape
 
 REF_RADIUS_M = 1.0
+
+
+def reference_tracker() -> AlertTracker:
+    """Reference episodes: a reference hotspot crowded for 2 s, ended the frame it is gone (no grace, no merging)."""
+    return AlertTracker(on_s=2.0, off_s=0.0, gap_s=0.0, absorb=False)
 
 
 def reference_density(points: Sequence[Point]) -> list[float]:
@@ -28,6 +34,11 @@ def reference_density(points: Sequence[Point]) -> list[float]:
 
 
 def reference_hotspots(points: Sequence[Point], threshold: float) -> list[Hotspot]:
+    return [h for h, _ in reference_groups(points, threshold)]
+
+
+def reference_groups(points: Sequence[Point], threshold: float) -> list[tuple[Hotspot, list[int]]]:
+    """reference_hotspots with each hotspot's members (indices into points)."""
     pts = [(float(x), float(y)) for x, y in points]
     dens = reference_density(pts)
     hot = [i for i, d in enumerate(dens) if d >= threshold]
@@ -49,9 +60,10 @@ def reference_hotspots(points: Sequence[Point], threshold: float) -> list[Hotspo
                     stack.append(j)
         members = [sub[i] for i in group]
         n = len(members)
-        out.append(Hotspot(sum(p[0] for p in members) / n, sum(p[1] for p in members) / n, n,
-                           sum(dens[hot[i]] for i in group) / n, tuple(convex_hull(members))))
-    return sorted(out, key=lambda h: (-h.density, h.y, h.x))
+        out.append((Hotspot(sum(p[0] for p in members) / n, sum(p[1] for p in members) / n, n,
+                            sum(dens[hot[i]] for i in group) / n, tuple(convex_hull(members))),
+                    sorted(hot[i] for i in group)))
+    return sorted(out, key=lambda hm: (-hm[0].density, hm[0].y, hm[0].x))
 
 
 def match(alerts: list[Episode], refs: list[Episode], match_m: float = 1.5) -> dict[int, list[int]]:
@@ -114,10 +126,10 @@ def time_f1(precision: float | None, recall: float | None) -> float | None:
 class TimeScore:
     """Time-based precision and recall, accumulated one frame at a time.
 
-    Each frame adds the centres of the alert outlines active in that frame and the centres of the reference
-    hotspots active in that frame. Precision = the share of alert-time (alert outlines x frames) whose centre is
-    within match_m of some reference crowding in the same frame. Recall = the share of reference-crowded time
-    (reference hotspots x frames) with an active alert within match_m. A long alert that sits away from the crowd
+    Each frame adds the centres of the alert outlines active in that frame and the reference hotspots active in that
+    frame (their outlines: the hull of the crowded people). Precision = the share of alert-time (alert outlines x
+    frames) whose centre is within match_m of some reference crowding in the same frame. Recall = the share of
+    reference-crowded time (reference hotspots x frames) with an active alert within match_m. A long alert that sits away from the crowd
     loses precision for every frame it does so, unlike the per-alert score, where one touching frame is enough.
     """
 
@@ -125,13 +137,16 @@ class TimeScore:
         self.match_m = match_m
         self.alert_frames = self.alert_hits = self.ref_frames = self.ref_hits = 0
 
-    def add(self, alerts: Sequence[Point], refs: Sequence[Point]) -> None:
+    def add(self, alerts: Sequence[Point], refs: Sequence) -> None:
+        """`refs`: the reference hotspots active in this frame, each as its centre (x, y) or as its outline (the
+        hull of its people): an alert counts as near when its centre is within match_m of the outline (inside: 0),
+        so in a crowd that fills half the room an alert over any part of it is right, not only one at its centre."""
         lim = self.match_m + 1e-9
-        near = lambda p, qs: any(math.hypot(p[0] - q[0], p[1] - q[1]) <= lim for q in qs)  # noqa: E731
+        hit = [[distance_to_shape(a[0], a[1], r) <= lim for r in refs] for a in alerts]
         self.alert_frames += len(alerts)
-        self.alert_hits += sum(near(a, refs) for a in alerts)
+        self.alert_hits += sum(any(row) for row in hit)
         self.ref_frames += len(refs)
-        self.ref_hits += sum(near(r, alerts) for r in refs)
+        self.ref_hits += sum(any(hit[i][j] for i in range(len(alerts))) for j in range(len(refs)))
 
     def scores(self) -> dict[str, float | int | None]:
         p = self.alert_hits / self.alert_frames if self.alert_frames else None
@@ -152,3 +167,42 @@ def mean_sd(values: list[float | None]) -> dict:
     if not vals:
         return {"mean": None, "sd": None, "n": 0}
     return {"mean": statistics.fmean(vals), "sd": statistics.stdev(vals) if len(vals) > 1 else 0.0, "n": len(vals)}
+
+
+class Agreement:
+    """Live agreement between a method's alerts and the reference, for the Live demo's accuracy view: time-F1 (as
+    TimeScore) over the last window_s and since the start. One add() per density frame."""
+
+    def __init__(self, window_s: float = 120.0, match_m: float = 1.5):
+        self.window_s, self.match_m = window_s, match_m
+        self.total = TimeScore(match_m)
+        self.frames: deque = deque()          # (t, alert_frames, alert_hits, ref_frames, ref_hits)
+        self.started: float | None = None
+
+    def add(self, t: float, alerts: Sequence[Point], refs: Sequence[Point]) -> None:
+        if self.started is None:
+            self.started = t
+        one = TimeScore(self.match_m)
+        one.add(alerts, refs)
+        self.total.add(alerts, refs)
+        self.frames.append((t, one.alert_frames, one.alert_hits, one.ref_frames, one.ref_hits))
+        while self.frames and t - self.frames[0][0] > self.window_s:
+            self.frames.popleft()
+
+    @staticmethod
+    def _f1(af, ah, rf, rh):
+        p = ah / af if af else None
+        r = rh / rf if rf else None
+        return time_f1(p, r)
+
+    def scores(self, t: float) -> dict:
+        w = [sum(f[i] for f in self.frames) for i in range(1, 5)]
+        tot = self.total
+        return {"window_s": self.window_s,
+                "seconds": 0.0 if self.started is None else round(t - self.started, 1),
+                "f1_window": _round(self._f1(*w)),
+                "f1_total": _round(self._f1(tot.alert_frames, tot.alert_hits, tot.ref_frames, tot.ref_hits))}
+
+
+def _round(v):
+    return None if v is None else round(v, 3)

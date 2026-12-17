@@ -51,6 +51,7 @@ def test_no_other_positions_reach_the_phone(server, phone):
 
 
 def test_room_tab_shows_busyness_air_exit_and_avoid(server, phone):
+    control(server, action="density", method="grid", threshold=2)    # Grid alerts on a group of six (k-NN needs 7)
     phone.goto(server + "/phone.html?tag=A1")
     th = in_background(post, server, {**{f"R{i}": xy for i, xy in enumerate(RF6)}, "A1": (4.0, 3.0)}, 6.0)
     phone.locator('.ph-tabs [data-tab="room"]').click()

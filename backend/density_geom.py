@@ -199,3 +199,25 @@ def free_area(poly: Sequence[Point], room: Room) -> float:
             continue
         area -= polygon_area(clip_rect(inside, x0, y0, x1, y1))
     return max(0.0, area)
+
+
+def _seg_dist(px: float, py: float, a: Point, b: Point) -> float:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    L2 = dx * dx + dy * dy
+    u = 0.0 if L2 == 0 else max(0.0, min(1.0, ((px - a[0]) * dx + (py - a[1]) * dy) / L2))
+    return math.hypot(px - (a[0] + u * dx), py - (a[1] + u * dy))
+
+
+def distance_to_shape(px: float, py: float, shape) -> float:
+    """Distance from (px, py) to a point (x, y) or to a convex polygon given as its vertices (0 inside; one or two
+    vertices: a point or a segment)."""
+    if not shape:
+        return math.inf
+    if not isinstance(shape[0], (tuple, list)):
+        return math.hypot(px - shape[0], py - shape[1])
+    pts = list(shape)
+    if len(pts) == 1:
+        return math.hypot(px - pts[0][0], py - pts[0][1])
+    if len(pts) >= 3 and point_in_convex(pts, px, py):
+        return 0.0
+    return min(_seg_dist(px, py, pts[i], pts[(i + 1) % len(pts)]) for i in range(len(pts)))
