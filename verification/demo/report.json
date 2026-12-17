@@ -1,6 +1,6 @@
 {
-  "started_at": "2026-12-16T20:23:21.185355+00:00",
-  "base_url": "http://127.0.0.1:8014",
+  "started_at": "2026-12-17T07:32:56.161176+00:00",
+  "base_url": "http://127.0.0.1:8031",
   "groups": {
     "layout": "pass",
     "simulation crowd": "pass",
@@ -12,7 +12,13 @@
     "presentation": "pass",
     "noise switch": "pass",
     "test tag noise": "pass",
-    "real-time crowd layer": "pass"
+    "real-time crowd layer": "pass",
+    "density method picker": "pass",
+    "density alert": "pass",
+    "end event reports": "pass",
+    "exhibitor wrong code": "pass",
+    "attendee no other positions": "pass",
+    "personal summary after leaving": "pass"
   },
   "screenshots": [
     "verification\\demo\\layout-1920x1080.png",
@@ -25,7 +31,13 @@
     "verification\\demo\\reset.png",
     "verification\\demo\\test-tag.png",
     "verification\\demo\\move-me.png",
-    "verification\\demo\\presentation-1920x1080.png"
+    "verification\\demo\\presentation-1920x1080.png",
+    "verification\\demo\\density-kde.png",
+    "verification\\demo\\density-alert.png",
+    "verification\\demo\\end-event.png",
+    "verification\\demo\\exhibitor.png",
+    "verification\\demo\\attendee-room.png",
+    "verification\\demo\\attendee-summary.png"
   ],
   "page_errors": [],
   "console_errors": [],
@@ -38,7 +50,7 @@
     "scrollH": 1080,
     "innerH": 1080
   },
-  "sim_tags_after_s": 0.3,
+  "sim_tags_after_s": 0.0,
   "presentation_1920x1080": {
     "map_before": [
       859.71875,
@@ -58,6 +70,6 @@
     ]
   },
   "place_requests_last": [],
-  "finished_at": "2026-12-16T20:24:51.379151+00:00",
+  "finished_at": "2026-12-17T07:35:55.965580+00:00",
   "all_passed": true
 }

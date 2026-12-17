@@ -1,12 +1,28 @@
 {
-  "started_at": "2026-12-16T20:25:10.894059+00:00",
-  "base_url": "http://127.0.0.1:8022",
+  "started_at": "2026-12-17T07:35:56.848077+00:00",
+  "base_url": "http://127.0.0.1:8031",
   "results": [
     {
       "part": "demo",
       "page": "demo",
       "viewport": "1920x1080",
       "screenshot": "demo-demo-1920x1080.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "demo",
+      "page": "exhibitor",
+      "viewport": "1920x1080",
+      "screenshot": "demo-exhibitor-1920x1080.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "demo",
+      "page": "attendee",
+      "viewport": "1920x1080",
+      "screenshot": "demo-attendee-1920x1080.png",
       "passed": true,
       "problems": []
     },
@@ -68,6 +84,14 @@
     },
     {
       "part": "lab",
+      "page": "density",
+      "viewport": "1920x1080",
+      "screenshot": "lab-density-1920x1080.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "lab",
       "page": "configuration",
       "viewport": "1920x1080",
       "screenshot": "lab-configuration-1920x1080.png",
@@ -79,6 +103,22 @@
       "page": "demo",
       "viewport": "1280x800",
       "screenshot": "demo-demo-1280x800.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "demo",
+      "page": "exhibitor",
+      "viewport": "1280x800",
+      "screenshot": "demo-exhibitor-1280x800.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "demo",
+      "page": "attendee",
+      "viewport": "1280x800",
+      "screenshot": "demo-attendee-1280x800.png",
       "passed": true,
       "problems": []
     },
@@ -140,15 +180,103 @@
     },
     {
       "part": "lab",
+      "page": "density",
+      "viewport": "1280x800",
+      "screenshot": "lab-density-1280x800.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "lab",
       "page": "configuration",
       "viewport": "1280x800",
       "screenshot": "lab-configuration-1280x800.png",
       "passed": true,
       "problems": []
+    },
+    {
+      "part": "demo",
+      "page": "phone",
+      "viewport": "1920x1080",
+      "screenshot": "phone-1920x1080.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "demo",
+      "page": "phone-tag",
+      "viewport": "1920x1080",
+      "screenshot": "phone-tag-1920x1080.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "demo",
+      "page": "phone",
+      "viewport": "1280x800",
+      "screenshot": "phone-1280x800.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "demo",
+      "page": "phone-tag",
+      "viewport": "1280x800",
+      "screenshot": "phone-tag-1280x800.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "demo",
+      "page": "phone",
+      "viewport": "390x844",
+      "screenshot": "phone-390x844.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "demo",
+      "page": "phone-tag",
+      "viewport": "390x844",
+      "screenshot": "phone-tag-390x844.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "demo",
+      "page": "exhibitor",
+      "viewport": "1920x1080",
+      "screenshot": "exhibitor-1920x1080.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "demo",
+      "page": "report",
+      "viewport": "1920x1080",
+      "screenshot": "report-1920x1080.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "demo",
+      "page": "exhibitor",
+      "viewport": "1280x800",
+      "screenshot": "exhibitor-1280x800.png",
+      "passed": true,
+      "problems": []
+    },
+    {
+      "part": "demo",
+      "page": "report",
+      "viewport": "1280x800",
+      "screenshot": "report-1280x800.png",
+      "passed": true,
+      "problems": []
     }
   ],
   "failed": [],
-  "finished_at": "2026-12-16T20:26:43.548772+00:00",
+  "finished_at": "2026-12-17T07:38:08.622294+00:00",
   "all_passed": true,
   "usability_pass": {
     "date": "2026-12-17",
