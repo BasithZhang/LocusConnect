@@ -105,7 +105,7 @@ def test_load_a_leaps_recording_preview_turn_drag_autofit_save(server, page, lay
     shift = page.locator("#uwb-shift").text_content()
     assert shift.startswith("Shift 1") or shift.startswith("Shift 0.9"), shift
     page.click("#uwb-autofit")
-    page.wait_for_function("document.getElementById('uwb-status').textContent.startsWith('Auto-fit')", timeout=8000)
+    page.wait_for_function("document.getElementById('uwb-status').textContent.startsWith('Auto-fit') && !document.getElementById('uwb-status').textContent.includes('trying')", timeout=8000)
     assert page.locator("#uwb-cands [data-cand]").count() >= 1
     page.click("#uwb-save")
     page.wait_for_function("document.getElementById('uwb-status').textContent.includes('saved')", timeout=5000)
