@@ -5,15 +5,52 @@ code), report pages and downloads, links and the events list. `register_roles` i
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
+from urllib.parse import quote
 
-from fastapi import FastAPI, WebSocket
+from fastapi import FastAPI, HTTPException, WebSocket
+from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from backend.attendee_api import CLOSE_KEY, QUEUE_LEN, SEND_TIMEOUT_S, DemoStream, _run_both, _until_disconnect
-from backend.attendee import DemoHub
-from backend.roles import check_code
+from backend.attendee import MODES, TAG_SHOW_S, DemoHub
+from backend.demo_venue import ROOT
+from backend.report_archive import BOOTH_ID_RE, person_key
+from backend.report_html import render
+from backend.roles import check_code, exhibitor_frame
 
 TAG_MAX = 32
+EXHIBITOR_HTML = ROOT / "dist" / "exhibitor.html"
+NOT_VALID = "This exhibitor link is not valid. Ask the organizer for your booth's QR code."
+REFUSED_PAGE = ("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" "
+                "content=\"width=device-width, initial-scale=1\"><title>LocusConnect · Exhibitor</title>"
+                "<link rel=\"stylesheet\" href=\"/styles.css\"></head><body><main style=\"max-width:560px;"
+                "margin:40px auto;padding:0 20px\"><h1>Exhibitor link</h1><p id=\"ex-not-valid\">" + NOT_VALID
+                + "</p><p><a href=\"/\" title=\"Go to the LocusConnect start page.\">Go to the start page</a>"
+                "</p></main></body></html>")
+
+
+def _split(name: str) -> tuple[str, str]:
+    stem, dot, fmt = name.rpartition(".")
+    if not dot or fmt not in ("html", "json"):
+        raise HTTPException(status_code=404, detail="Report not found.")
+    return stem, fmt
+
+
+def _report_response(report: dict | None, kind: str, fmt: str, download: bool, filename: str, base: str,
+                     extra: str, venue) -> Response:
+    if report is None:
+        raise HTTPException(status_code=404, detail="Report not found.")
+    sep = "&" if extra else ""
+    if fmt == "json":
+        body = json.dumps(report, ensure_ascii=False, indent=1)
+        headers = {"Content-Disposition": f'attachment; filename="{filename}.json"'} if download else {}
+        return Response(body, media_type="application/json", headers=headers)
+    if download:
+        return HTMLResponse(render(report, kind, tools=False, venue=venue),
+                            headers={"Content-Disposition": f'attachment; filename="{filename}.html"'})
+    links = {"html": f"{base}.html?{extra}{sep}download=1", "json": f"{base}.json?{extra}{sep}download=1"}
+    return HTMLResponse(render(report, kind, tools=True, links=links, venue=venue))
 
 
 async def _pump_role(websocket: WebSocket, queue: asyncio.Queue) -> None:
@@ -26,6 +63,109 @@ async def _pump_role(websocket: WebSocket, queue: asyncio.Queue) -> None:
 
 
 def register_roles(application: FastAPI, hub: DemoHub, stream: DemoStream) -> None:
+    names = {b.id: b.name for b in hub.venue.booths}
+
+    def gate(booth, code) -> None:
+        if not check_code(hub.codes, booth, code):
+            raise HTTPException(status_code=403, detail="Wrong exhibitor code.")
+
+    def event_entry(mode: str, ev: dict, current: bool) -> dict:
+        eid = ev["id"]
+        on_disk = set(hub.archive.names(mode, eid)) if eid else set()
+        st = hub._states[mode]
+        people = []
+        if eid:
+            tags = sorted(st.summarised) if current and eid == st.event_id else []
+            people = [{"tag": t, "url": f"/reports/me/{mode}/{eid}/{quote(t, safe='')}.html"} for t in tags]
+        return {"id": eid, "started": ev.get("started"), "ended": ev.get("ended"), "ended_by": ev.get("ended_by"),
+                "people": ev.get("people"),
+                "report": f"/reports/event/{mode}/{eid}.html" if "event" in on_disk else None,
+                "booths": [{"booth_id": b, "name": n,
+                            "url": f"/reports/booth/{mode}/{eid}/{b}.html?code={hub.codes[b]}"}
+                           for b, n in names.items() if f"booth-{b}" in on_disk],
+                "people_reports": people}
+
+    @application.get("/exhibitor")
+    async def exhibitor_page(booth: str | None = None, code: str | None = None):
+        if not check_code(hub.codes, booth, code):
+            return HTMLResponse(REFUSED_PAGE, status_code=403)
+        return FileResponse(EXHIBITOR_HTML, media_type="text/html")
+
+    @application.get("/api/exhibitor/live")
+    async def exhibitor_live(booth: str | None = None, code: str | None = None):
+        gate(booth, code)
+        snap = dict(stream.last if stream.last is not None else hub.snapshot(stream.clock()))
+        snap["event"] = ev = hub.event_info()
+        report = None
+        if ev.get("ended") is not None and ev.get("id"):
+            report = f"/reports/booth/{snap['mode']}/{ev['id']}/{booth}.html?code={code}"
+        return exhibitor_frame(snap, booth, hub.booth_items(booth), report)
+
+    @application.get("/api/exhibitor/reports")
+    async def exhibitor_reports(booth: str | None = None, code: str | None = None):
+        gate(booth, code)
+        out = []
+        for mode in MODES:
+            for e in hub.archive.events(mode):
+                if f"booth-{booth}" in hub.archive.names(mode, e["id"]):
+                    out.append({"event_id": e["id"], "mode": mode, "started": e["started"], "ended": e["ended"],
+                                "url": f"/reports/booth/{mode}/{e['id']}/{booth}.html?code={code}"})
+        out.sort(key=lambda e: e["started"] or 0, reverse=True)
+        return out
+
+    @application.get("/api/demo/links")
+    async def demo_links():
+        return {"attendee": "/phone.html",
+                "exhibitors": [{"booth_id": b, "name": n, "code": hub.codes[b],
+                                "path": f"/exhibitor?booth={b}&code={hub.codes[b]}"} for b, n in names.items()]}
+
+    @application.get("/api/demo/events")
+    async def demo_events(mode: str | None = None):
+        mode = mode or hub.mode
+        if mode not in MODES:
+            raise HTTPException(status_code=422, detail="mode must be simulation or realtime")
+        st = hub._states[mode]
+        current = None
+        if st.event is not None:
+            ev = st.event
+            current = event_entry(mode, {"id": st.event_id, "started": ev.started, "ended": ev.ended,
+                                         "ended_by": ev.ended_by, "people": ev.so_far()}, True)
+        past = [event_entry(mode, e, False) for e in hub.archive.events(mode) if e["id"] != st.event_id]
+        return {"mode": mode, "current": current, "past": past}
+
+    @application.get("/api/attendee/people")
+    async def attendee_people():
+        now = stream.clock()
+        st = hub._st
+        left = sorted(st.summarised)
+        present = sorted(tag for tag, r in st.latest.items()
+                         if hub._used(r.kind) and now - r.arrival <= TAG_SHOW_S and tag not in st.summarised)
+        return {"mode": hub.mode, "present": present, "left": left}
+
+    @application.get("/reports/event/{mode}/{name}")
+    async def report_event(mode: str, name: str, download: int = 0):
+        eid, fmt = _split(name)
+        return _report_response(hub.archive.read(mode, eid, "event"), "event", fmt, bool(download),
+                                f"locusconnect-event-{eid}", f"/reports/event/{mode}/{eid}", "", hub.venue)
+
+    @application.get("/reports/booth/{mode}/{event_id}/{name}")
+    async def report_booth(mode: str, event_id: str, name: str, code: str | None = None, download: int = 0):
+        booth, fmt = _split(name)
+        if not BOOTH_ID_RE.match(booth) or booth not in names:
+            raise HTTPException(status_code=404, detail="Report not found.")
+        gate(booth, code)
+        return _report_response(hub.archive.read(mode, event_id, f"booth-{booth}"), "booth", fmt, bool(download),
+                                f"locusconnect-booth-{event_id}-{booth}", f"/reports/booth/{mode}/{event_id}/{booth}",
+                                f"code={code}", hub.venue)
+
+    @application.get("/reports/me/{mode}/{event_id}/{rest:path}")
+    async def report_me(mode: str, event_id: str, rest: str, download: int = 0):
+        tag, fmt = _split(rest)
+        if not 1 <= len(tag) <= TAG_MAX:
+            raise HTTPException(status_code=404, detail="Report not found.")
+        return _report_response(hub.archive.read(mode, event_id, person_key(tag)), "person", fmt, bool(download),
+                                f"locusconnect-me-{event_id}", f"/reports/me/{mode}/{event_id}/{quote(tag, safe='')}",
+                                "", hub.venue)
 
     @application.websocket("/ws/attendee")
     async def attendee_ws(websocket: WebSocket):

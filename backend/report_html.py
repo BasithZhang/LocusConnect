@@ -51,7 +51,7 @@ h3{font-size:15px;margin:16px 0 4px}.sub{color:var(--ink2);margin:0 0 12px}.purp
 .button,button{display:inline-block;padding:6px 12px;border:1px solid var(--accent);border-radius:6px;background:#fff;
 color:var(--accent);font:inherit;text-decoration:none;cursor:pointer}
 .howto{background:#eef5fd;border:1px solid #cce3fd;border-radius:6px;padding:8px 12px;margin:0 0 12px;display:flex;
-gap:12px;align-items:flex-start}.howto p{margin:0;flex:1}
+gap:12px;align-items:flex-start}.howto[hidden]{display:none}.howto p{margin:0;flex:1}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:8px 0}
 .tile{border:1px solid var(--line);border-radius:6px;padding:8px}.tile b{display:block;font-size:20px}
 .tile span{color:var(--ink2);font-size:13px}
