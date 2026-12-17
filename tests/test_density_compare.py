@@ -105,3 +105,18 @@ def test_quick_run_writes_valid_json(m, tmp_path):
     text = readme.read_text(encoding="utf-8")
     assert m.MARK_START in text and m.MARK_END in text
     assert all(label in text for label in m.LABELS.values())
+
+
+def test_committed_results_are_complete_and_match_readme(m):
+    # the m fixture skips without jupedsim (the script imports the simulator)
+    rep = json.loads((ROOT / "evaluation" / "density_methods.json").read_text(encoding="utf-8"))
+    c = rep["config"]
+    assert (c["sizes"], c["seeds"], c["minutes"], c["quick"]) == ([20, 40, 60], 5, 10.0, False)
+    for meth in m.ALL_METHODS:
+        for size in ("20", "40", "60"):
+            r = rep["results"][meth][size]
+            assert set(r["on"]) == set(r["off"]) == set(m.SCORES) and "robustness" in r
+        assert "on these simulated runs" in rep["verdicts"][meth]
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    inside = readme.split(m.MARK_START)[1].split(m.MARK_END)[0]
+    assert inside.strip() == m.readme_block(rep).strip()

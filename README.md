@@ -337,3 +337,27 @@ Benchmark per model:
 
 Regenerate: `.venv/Scripts/python.exe scripts/crowd_realism.py --seeds 1 --seconds 60 --people 10`
 <!-- crowd-realism:end -->
+
+## Crowd density methods
+
+<!-- density-methods:start -->
+Runs: crowd sizes 20, 40, 60; 5 seed(s) each; 10 min of event time each; alert threshold 2 people/m²; reference = people within 1.0 m, self included, / π m² on the true positions (a reference hotspot is a group at or above the threshold for 2 s); noise On and Off share each crowd run. Values below are at 60 people, mean ± sd over seeds.
+
+| Method | Defaults | F1 (On / Off) | Precision (On / Off) | Recall (On / Off) | False alarms/min (On / Off) | Delay median / p95 s (On / Off) | Density MAE /m² (On / Off) | Flicker/min (On / Off) | Robustness | ms/frame median / p95 (On / Off) | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Grid | cell_m 0.5, min_people 2 | 0.95 ± 0.02 / 0.06 ± 0.06 | 0.99 ± 0.02 / 0.48 ± 0.36 | 0.91 ± 0.04 / 0.03 ± 0.03 | 0.02 ± 0.04 / 0.20 ± 0.12 | 0.0 ± 0.0, 0.0 ± 0.0 / 6.9 ± 6.2, 15.9 ± 10.8 | 2.11 ± 0.01 / 2.55 ± 0.02 | 3.76 ± 0.78 / 0.76 ± 0.38 | 18.83 ± 10.02 | 0.3 ± 0.0, 0.4 ± 0.0 / 0.2 ± 0.0, 0.3 ± 0.0 | about as good as the best on these simulated runs |
+| DBSCAN | eps_m 1, min_people 3, buffer_m 0.5 | 0.00 ± 0.00 / 0.04 ± 0.02 | — / 1.00 ± 0.00 | 0.00 ± 0.00 / 0.02 ± 0.01 | 0.00 ± 0.00 / 0.00 ± 0.00 | —, — / 28.7 ± 13.2, 38.1 ± 21.0 | 0.47 ± 0.01 / 0.41 ± 0.00 | 0.00 ± 0.00 / 0.32 ± 0.23 | 0.00 ± 0.00 | 7.7 ± 0.7, 11.1 ± 0.3 / 8.4 ± 0.6, 11.6 ± 0.2 | behind the best on these simulated runs; loses more than 20 % of its F1 to UWB noise |
+| KDE | sigma_m 0.7, cut_sigmas 3 | 0.83 ± 0.02 / 0.79 ± 0.05 | 1.00 ± 0.00 / 0.93 ± 0.08 | 0.71 ± 0.02 / 0.68 ± 0.05 | 0.00 ± 0.00 / 0.10 ± 0.12 | 0.0 ± 0.0, 2.6 ± 2.3 / 0.0 ± 0.0, 3.3 ± 0.6 | 0.29 ± 0.00 / 0.22 ± 0.00 | 3.88 ± 0.58 / 2.48 ± 0.51 | 1.05 ± 0.06 | 8.0 ± 0.8, 11.0 ± 0.2 / 8.2 ± 0.8, 11.2 ± 0.1 | behind the best on these simulated runs |
+| Voronoi | max_radius_m 2 | 0.92 ± 0.02 / 0.82 ± 0.04 | 0.99 ± 0.02 / 0.75 ± 0.04 | 0.87 ± 0.05 / 0.89 ± 0.07 | 0.02 ± 0.04 / 0.94 ± 0.27 | 0.0 ± 0.0, 1.1 ± 1.7 / 0.0 ± 0.0, 2.3 ± 0.4 | 0.53 ± 0.01 / 0.33 ± 0.01 | 5.42 ± 0.38 / 7.40 ± 1.31 | 1.14 ± 0.07 | 14.7 ± 1.3, 20.0 ± 0.3 / 14.7 ± 1.4, 20.0 ± 0.2 | behind the best on these simulated runs |
+| k-NN | k 4 | 0.93 ± 0.04 / 0.64 ± 0.06 | 0.97 ± 0.02 / 0.50 ± 0.07 | 0.90 ± 0.05 / 0.92 ± 0.02 | 0.10 ± 0.07 / 1.78 ± 0.32 | 0.0 ± 0.0, 1.6 ± 0.5 / 0.0 ± 0.0, 1.1 ± 0.7 | 0.60 ± 0.01 / 0.44 ± 0.01 | 6.32 ± 1.05 / 6.92 ± 0.40 | 1.47 ± 0.17 | 8.3 ± 0.4, 10.2 ± 0.1 / 8.4 ± 0.4, 10.3 ± 0.1 | about as good as the best on these simulated runs |
+| Lab grid | cell_m 1, threshold 5, min_people 5 | 0.00 ± 0.00 / 0.00 ± 0.00 | — / — | 0.00 ± 0.00 / 0.00 ± 0.00 | 0.00 ± 0.00 / 0.00 ± 0.00 | —, — / —, — | 0.81 ± 0.01 / 0.69 ± 0.01 | 0.00 ± 0.00 / 0.00 ± 0.00 | — | 0.2 ± 0.0, 0.3 ± 0.0 / 0.2 ± 0.0, 0.3 ± 0.0 | behind the best on these simulated runs |
+| Grid 1 m | cell_m 1, min_people 2 | 0.98 ± 0.02 / 0.83 ± 0.04 | 0.95 ± 0.03 / 0.71 ± 0.06 | 1.00 ± 0.00 / 1.00 ± 0.00 | 0.40 ± 0.29 / 6.58 ± 1.36 | 0.0 ± 0.0, 0.0 ± 0.0 / 0.0 ± 0.0, 0.0 ± 0.0 | 0.81 ± 0.01 / 0.69 ± 0.01 | 15.00 ± 0.51 / 44.10 ± 1.82 | 1.18 ± 0.05 | 0.3 ± 0.0, 0.4 ± 0.0 / 0.3 ± 0.0, 0.4 ± 0.0 | best on these simulated runs |
+
+Best on these simulated runs: Grid 1 m (highest mean F1 with UWB noise On at 60 people (0.98), 0.27 ms per frame).
+
+In the Live demo, pick the density **Method** and the **Alert at** level (people/m²) beside the Crowd heatmap; a crowded spot alerts after 2 s and clears after 3 s below. **Reset** puts them back to Grid / 2.
+
+Other crowd sizes, a chart and every score: Research lab → Density methods.
+
+Regenerate: `.venv/Scripts/python.exe scripts/density_compare.py`
+<!-- density-methods:end -->
