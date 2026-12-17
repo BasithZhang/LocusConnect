@@ -40,6 +40,23 @@ DENSITY_EVERY_S = 0.2  # as the hub
 T0 = 1_000_000.0       # the trial's clock starts here (any epoch-like number works)
 
 
+def metrics_of(a: dict) -> dict:
+    """The numbers a layout is scored on, from an analysis (backend/analysis.analyse): the busy seconds of the worst
+    aisle bottleneck, door jam seconds and queue (all doors), stuck counts, crowded time and the peak density."""
+    aisles = [b for b in a["bottlenecks"] if b.get("kind", "aisle") == "aisle"]
+    doors = a.get("doors") or []
+    return {
+        "bottleneck_s": round(max((b["busy_share"] for b in aisles), default=0.0) * a["duration_s"], 1),
+        "bottlenecks": len(aisles),
+        "door_jam_s": round(sum(d["jam_s"] for d in doors), 1),
+        "door_queue_avg": round(sum(d["queue_avg"] for d in doors), 2),
+        "door_queue_max": max((d["queue_max"] for d in doors), default=0),
+        "stuck": a["stuck"]["stuck"], "near_stuck": a["stuck"]["near_stuck"],
+        "crowded_s": a["crowded"]["crowded_s"], "above2_s": a["crowded"]["above2_s"],
+        "max_density": a["crowded"]["peak_density"],
+    }
+
+
 def people_for(level: str, max_people: int) -> int:
     """People at a crowd level (quiet / easy / busy / crowded) for a Max people setting, as the Live demo counts."""
     return level_counts(max_people)[level]
@@ -47,9 +64,10 @@ def people_for(level: str, max_people: int) -> int:
 
 def trial(venue: DemoVenue, *, seconds: float = 240.0, people: int = 75, seed: int = 1, warmup_s: float = 60.0,
           density_method: str = DEFAULT_METHOD, threshold: float = DEFAULT_THRESHOLD, model: str | None = None,
-          progress=None) -> dict:
+          progress=None, density_every_s: float = DENSITY_EVERY_S) -> dict:
     """Simulate `venue` for `seconds` (simulated) with a crowd target of `people`; see the module doc for the result.
-    `progress(done_share)` is called about once per simulated 10 s."""
+    `progress(done_share)` is called about once per simulated 10 s. `density_every_s`: how often the density method
+    runs (the hub: 0.2 s; suggested layouts use 0.5 s to save time)."""
     from backend.live_crowd import DEFAULT_MODEL, LiveCrowd   # JuPedSim: only here
     wall0 = time.perf_counter()
     crowd = LiveCrowd(venue, people=people, seed=seed, model=model or DEFAULT_MODEL)
@@ -78,7 +96,7 @@ def trial(venue: DemoVenue, *, seconds: float = 240.0, people: int = 75, seed: i
             stats.intents.setdefault(tag, intent)
         stats.observe(now, fixes, events, tracker.at_booth, False)
         if now >= next_density - 1e-9:
-            next_density = now + DENSITY_EVERY_S
+            next_density = now + density_every_s
             res = method.analyze([(f.x, f.y) for f in fixes.values()], threshold)
             stats.on_density(now, res, alerts.update(now, res.hotspots), density_method, threshold)
         for tag in crowd.pop_left():
@@ -94,18 +112,8 @@ def trial(venue: DemoVenue, *, seconds: float = 240.0, people: int = 75, seed: i
     stats.freeze(now, "stop")
     a = analyse(stats, now=now)
     sim_s = steps * STEP_S
-    aisles = [b for b in a["bottlenecks"] if b.get("kind", "aisle") == "aisle"]
     doors = a["doors"]
-    metrics = {
-        "bottleneck_s": round(max((b["busy_share"] for b in aisles), default=0.0) * a["duration_s"], 1),
-        "bottlenecks": len(aisles),
-        "door_jam_s": round(sum(d["jam_s"] for d in doors), 1),
-        "door_queue_avg": round(sum(d["queue_avg"] for d in doors), 2),
-        "door_queue_max": max((d["queue_max"] for d in doors), default=0),
-        "stuck": a["stuck"]["stuck"], "near_stuck": a["stuck"]["near_stuck"],
-        "crowded_s": a["crowded"]["crowded_s"], "above2_s": a["crowded"]["above2_s"],
-        "max_density": a["crowded"]["peak_density"],
-    }
+    metrics = metrics_of(a)
     n = len(held)
     return {
         "people": people, "seed": seed, "sim_s": round(sim_s, 1), "warmup_s": warmup_s,
