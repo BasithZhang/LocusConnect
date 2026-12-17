@@ -178,6 +178,9 @@ def shoot(browser, output, report, app, url, width, height, ready):
     context.close()
 
 
+PHONE_TAG_READY = '.ph-v-map:not([hidden]) .pm-booth, .ph-v-booth:not([hidden]) .ph-back'
+
+
 def check_role_apps(base, browser, output, report):
     """The stand-alone role-app pages. Returns how many results it adds."""
     phone_sizes = VIEWPORTS + [(390, 844)]
@@ -192,7 +195,11 @@ def check_role_apps(base, browser, output, report):
         started = time.monotonic()
         for width, height in phone_sizes:
             shoot(browser, output, report, 'phone', base + '/phone.html', width, height, '.ph-v-picker #ph-tag-id')   # Real-time: enter your tag id
-            shoot(browser, output, report, 'phone-tag', base + '/phone.html?tag=TESTV1', width, height, '.ph-map .pm-booth')
+            # TESTV1 stands at a booth: once its visit has started, the phone opens that booth's card on its first frame
+            # (by design), which hides the map. Whether the map shows first is a race with the 4 s visit rule, so either
+            # view is ready.
+            shoot(browser, output, report, 'phone-tag', base + '/phone.html?tag=TESTV1', width, height,
+                  PHONE_TAG_READY)
         time.sleep(max(0.0, 6.0 - (time.monotonic() - started)))   # a visit counts after 4 s in front of a booth
         event = control(action='end_event')['event']
         sender.stop.set()

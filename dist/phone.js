@@ -658,6 +658,10 @@
       const k = present.join(',') + '|' + left.join(',') + (loaded ? 1 : 0) + (canNew ? 'm' : '') + (typed ? 't' : '');
       if (k === pickerKey) return;
       pickerKey = k;
+      // The picker is rebuilt when Move me becomes available (the first frame); keep a tag id typed before that.
+      const oldField = el.vPicker.querySelector('#ph-tag-id');
+      const kept = oldField ? { value: oldField.value, focused: document.activeElement === oldField,
+        start: oldField.selectionStart, end: oldField.selectionEnd } : null;
       el.vPicker.innerHTML = '<h3 class="ph-title">Who are you?</h3><p class="ph-muted">' +
         (typed ? 'Enter the id of the tag you are wearing.' : 'Pick the tag you are wearing.') +
         ' This phone only watches it; the organizer\'s monitor is not changed.</p>' +
@@ -673,6 +677,11 @@
               (left.length ? '<h4 class="ph-h">Left · summary ready</h4><ul class="ph-picks">' + left.map(t => pickRow(t, true)).join('') + '</ul>' : '')
             : '<div class="ph-empty"><strong>No tags yet</strong><span>Nothing is sending positions. Start the simulator or a tag, and they appear here.</span></div>') +
         (canNew ? '<p class="ph-muted">No tag with you? Use a test tag.</p><button type="button" class="ph-row ph-move-new" data-move-new><span class="ph-row-main"><strong>Move me</strong><small>Drag your own dot on the map</small></span><span class="ph-dist">›</span></button>' : '');
+      const field = el.vPicker.querySelector('#ph-tag-id');
+      if (field && kept) {
+        field.value = kept.value;
+        if (kept.focused) { field.focus(); try { field.setSelectionRange(kept.start, kept.end); } catch (_) { /* not a text field */ } }
+      }
     }
 
     // ------------------------------------------------ Room: busyness, estimated air, crowds to avoid, the way out

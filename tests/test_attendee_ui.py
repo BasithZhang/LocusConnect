@@ -108,6 +108,27 @@ def test_realtime_picker_asks_for_own_tag_id(server, phone):
     assert "tag=A2" in phone.url
 
 
+def test_typed_tag_survives_picker_rerender(server, phone):
+    """Regression: the first socket frame turns on Move me and rebuilt the picker, wiping a tag id typed before it.
+    The frames are held back until the id is typed, so the rebuild happens after typing every time."""
+    held, release = [], []
+
+    def route(ws):
+        srv = ws.connect_to_server()
+        srv.on_message(lambda m: ws.send(m) if release else held.append(m))
+    phone.route_web_socket("**/ws/attendee*", route)
+    phone.goto(server + "/phone.html")
+    field = phone.locator("#ph-tag-id")
+    field.wait_for(state="visible", timeout=5000)
+    assert phone.locator("[data-move-new]").count() == 0     # no frame yet: Move me is not offered
+    field.fill("A7")
+    release.append(True)
+    phone.locator("[data-move-new]").wait_for(state="visible", timeout=5000)   # the picker was rebuilt
+    assert phone.locator("#ph-tag-id").input_value() == "A7"
+    phone.locator(".ph-tag-go").click()
+    phone.wait_for_function("location.search.includes('tag=A7')", timeout=5000)
+
+
 def test_simulation_picker_keeps_the_pick_list(server, phone):
     control(server, action="mode", mode="simulation")
     control(server, action="sources", actual=True, simulated=True)
