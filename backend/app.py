@@ -25,6 +25,7 @@ from .layout_planner import DEFAULT_LAYOUT, LayoutStore
 from .evaluation import EvaluationConflict, EvaluationRunner, uuid_string
 from .sim_process import SimProcess, default_url as default_sim_url
 from .simulator import FRAME_INTERVAL, Session, validate_threshold
+from .venue_analysis_api import register_venue_analysis
 from .venue import SPEEDS, TICK_S, VENUE_DIR, VenueRun, VenueSession, run_ids, size_job, start_size_job
 
 
@@ -744,6 +745,7 @@ def create_app(evaluation_dir=None, attendee_dir=None):
     hub = DemoHub(start_venue, attendee_dir or attendee_root(), layout=start_layout)
     stream = register_attendee(application, hub, sim)
     register_layouts(application, hub, stream, layouts)
+    register_venue_analysis(application, lambda: venue.run.id if venue.run else None)
 
     @application.middleware("http")
     async def no_stale_dashboard(request, call_next):
