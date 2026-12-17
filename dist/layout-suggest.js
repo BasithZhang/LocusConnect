@@ -102,7 +102,7 @@
         '<span style="width:' + pct + '%"></span></div>' +
         '<p class="sg-status" id="sg-status">' + esc(st.current || 'Starting…') + ' · ' + pct + ' %' +
         (fin(st.eta_s) ? ' · about ' + dur(Math.max(5, st.eta_s)) + ' left' : '') + '</p>' +
-        '<p class="demo-muted">Each candidate runs a short simulation of ' + esc(st.people) + ' people, twice (two seeds), one after the other ' +
+        '<p class="demo-muted">Each layout runs a short headless simulation of ' + esc(st.people) + ' people, one after the other, ' +
         'so the live demo keeps its pace.</p><button type="button" class="button demo-small" data-sg="cancel" id="sg-cancel" title="Stop testing the candidate layouts.">Cancel</button>';
     } else if (st.state === 'error' || st.state === 'cancelled') {
       h += '<p class="' + (st.state === 'error' ? 'sg-error' : 'demo-muted') + '">' + esc(st.state === 'error' ? st.error : 'Cancelled.') + '</p>' +
@@ -117,7 +117,8 @@
       const t = st.trial || {};
       h += '<p class="demo-muted sg-note">Predicted from short simulations: ' + esc(st.people) + ' people (' +
         esc(st.level ? st.level.charAt(0).toUpperCase() + st.level.slice(1) + ' at Max people ' + st.max_people : 'this run\'s count') + '), ' +
-        (t.seeds ? t.seeds.length : 2) + ' runs of ' + dur(t.seconds) + ' each per layout (the first ' + dur(t.warmup_s) + ' fill the room). ' +
+        (t.seeds && t.seeds.length > 1 ? t.seeds.length + ' runs of ' + dur(t.seconds) + ' each per layout' : 'one run of ' + dur(t.seconds) + ' per layout, the same random crowd for each') +
+        ' (the first ' + dur(t.warmup_s) + ' fill the room). ' +
         '“Now” is the layout as it is, simulated the same way.</p>';
     }
     body.innerHTML = h;

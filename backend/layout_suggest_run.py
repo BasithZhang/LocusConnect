@@ -27,9 +27,13 @@ from backend.layout_suggest import MAX_TRIED, candidates, mean_runs, rank
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "layout_suggest.py"
-TRIAL_S = 100.0          # simulated seconds per trial: about 20 s on the weak PC at 75 people, 10 trials in ~3.5 min
-WARMUP_S = 40.0
-SEEDS = (1, 2)
+# One 180 s trial per layout (60 s fill-up), seed 1 for every layout: about 43 s each on the weak PC at 75 people, so
+# the layout as it is plus 4 candidates take about 3.5 minutes. Measured on the classroom at Crowded / Max people 100
+# (report layout-suggest-report.md): 100 s trials x 2 seeds ranked the candidates wrongly (the door jams and the people
+# kept out build up after the first ~2 minutes, when visitors start to leave), 180 s x 1 seed ranked them as 300 s x 2.
+TRIAL_S = 180.0
+WARMUP_S = 60.0
+SEEDS = (1,)
 DENSITY_EVERY_S = 0.5
 STALL_S = 120.0          # no word from the child this long (it reports every simulated 10 s): it is stuck, stop it
 log = logging.getLogger(__name__)
