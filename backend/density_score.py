@@ -2,7 +2,10 @@
 
 Reference: for each person, the people within REF_RADIUS_M (the person included, the bound inclusive) divided by
 pi * 1^2 m2. A reference hotspot is a group of people at or above the threshold, linked within 1.0 m. Reference
-episodes come from AlertTracker(on_s=2.0, off_s=0.0) over the reference hotspots. Pure Python.
+episodes come from AlertTracker(on_s=2.0, off_s=0.0) over the reference hotspots.
+
+Two scores: TimeScore (the primary one) weighs every frame of alert time and of reference-crowded time;
+score_run counts per alert episode, where one frame within 1.5 m is enough for a match. Pure Python.
 """
 from __future__ import annotations
 
@@ -97,6 +100,44 @@ def score_run(alerts: list[Episode], refs: list[Episode], minutes: float, change
         "delay_p95_s": _none_if_nan(percentile(delays, 95)),
         "flicker_per_min": changes / minutes,
     }
+
+
+def time_f1(precision: float | None, recall: float | None) -> float | None:
+    """F1 from precision and recall; None when both are undefined, 0 when either is undefined or both are 0."""
+    if precision is None and recall is None:
+        return None
+    if precision is None or recall is None or precision + recall == 0:
+        return 0.0
+    return 2 * precision * recall / (precision + recall)
+
+
+class TimeScore:
+    """Time-based precision and recall, accumulated one frame at a time.
+
+    Each frame adds the centres of the alert outlines active in that frame and the centres of the reference
+    hotspots active in that frame. Precision = the share of alert-time (alert outlines x frames) whose centre is
+    within match_m of some reference crowding in the same frame. Recall = the share of reference-crowded time
+    (reference hotspots x frames) with an active alert within match_m. A long alert that sits away from the crowd
+    loses precision for every frame it does so, unlike the per-alert score, where one touching frame is enough.
+    """
+
+    def __init__(self, match_m: float = 1.5):
+        self.match_m = match_m
+        self.alert_frames = self.alert_hits = self.ref_frames = self.ref_hits = 0
+
+    def add(self, alerts: Sequence[Point], refs: Sequence[Point]) -> None:
+        lim = self.match_m + 1e-9
+        near = lambda p, qs: any(math.hypot(p[0] - q[0], p[1] - q[1]) <= lim for q in qs)  # noqa: E731
+        self.alert_frames += len(alerts)
+        self.alert_hits += sum(near(a, refs) for a in alerts)
+        self.ref_frames += len(refs)
+        self.ref_hits += sum(near(r, alerts) for r in refs)
+
+    def scores(self) -> dict[str, float | int | None]:
+        p = self.alert_hits / self.alert_frames if self.alert_frames else None
+        r = self.ref_hits / self.ref_frames if self.ref_frames else None
+        return {"time_precision": p, "time_recall": r, "time_f1": time_f1(p, r),
+                "alert_frames": self.alert_frames, "reference_frames": self.ref_frames}
 
 
 def robustness(f1_on: float | None, f1_off: float | None) -> float | None:

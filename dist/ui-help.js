@@ -6,8 +6,8 @@
   const GLOSSARY = {
     'σ': 'Sigma: the typical size of the position error, in metres.',
     'NLOS': 'Non-line-of-sight: a wall or body blocks the radio path between a tag and an anchor, so the distance reads too long.',
-    'DBSCAN': 'Groups people who stand within 1 m of each other (at least 3); a group\'s density is its size divided by the floor it covers.',
-    'KDE': 'Kernel density estimate: spreads each person over a soft circle about 0.7 m wide and adds the circles up, giving a smooth crowd map.',
+    'DBSCAN': 'Groups people who stand within 1 m of each other (at least 3); nearby groups merge into one, and a group\'s density is its size divided by the floor it covers.',
+    'KDE': 'Kernel density estimate: spreads each person over a soft circle about 1.5 m across and adds the circles up, giving a smooth crowd map.',
     'Voronoi': 'Gives each person the floor that is closer to them than to anyone else, up to 2 m away; a small share means a crowded spot.',
     'k-NN': 'Nearest neighbours: how far you must go from a spot to reach 4 people; a short distance means a dense spot.',
     'MAE': 'Mean absolute error: the average size of the difference from the true value.',
@@ -27,7 +27,7 @@
     portal: 'This is one exhibitor\'s booth report, next to the venue median. Change the booth in the address (booth=...) or open it from Crowd Insights.',
     live: 'Press Start to run the 12 by 6 m lab. Choose a scenario and a cell size, then watch cells that reach the threshold turn red and appear under Threshold events.',
     experiments: 'Read the measured results of the 20 controlled cases, or press Run controlled evaluation and keep this tab open for about 135 seconds.',
-    density: 'Pick a crowd size to read how each density method scored on the simulated runs, with UWB noise On and Off side by side. The numbers come from scripts/density_compare.py.',
+    density: 'Pick a crowd size to read how each density method scored on the simulated runs, with UWB noise On and Off side by side. Time-F1 is the main score; the notes explain the surprises. The numbers come from scripts/density_compare.py.',
     configuration: 'Set the alert threshold here and read how the geometry, the pipeline and the simulation are configured.'
   };
 

@@ -3,7 +3,8 @@ import math
 import pytest
 
 from backend.density_alerts import Episode
-from backend.density_score import mean_sd, reference_density, reference_hotspots, robustness, score_run
+from backend.density_score import (TimeScore, mean_sd, reference_density, reference_hotspots, robustness, score_run,
+                                   time_f1)
 from density_sets import CLUSTER6, LAT_A, ONE, TWO
 
 
@@ -67,3 +68,59 @@ def test_robustness_and_mean_sd():
     assert mean_sd([1.0, 2.0, 3.0]) == {"mean": 2.0, "sd": 1.0, "n": 3}
     assert mean_sd([None, 1.0]) == {"mean": 1.0, "sd": 0.0, "n": 1}
     assert mean_sd([None]) == {"mean": None, "sd": None, "n": 0}
+
+
+# ---------------------------------------------------------------- time-based scores (Ruling D-1)
+
+def test_time_score_precision_is_share_of_alert_time_near_reference():
+    ts = TimeScore()
+    ts.add([(5.0, 5.0)], [(5.5, 5.0)])                # near: hit
+    ts.add([(5.0, 5.0), (9.0, 9.0)], [(5.0, 6.4)])    # one near (1.4 m), one far
+    ts.add([(9.0, 9.0)], [])                          # alert with no reference crowding
+    ts.add([], [(1.0, 1.0)])                          # reference with no alert: not alert time
+    s = ts.scores()
+    assert s["time_precision"] == pytest.approx(2 / 4)
+    assert s["alert_frames"] == 4
+
+
+def test_time_score_recall_is_share_of_reference_time_covered():
+    ts = TimeScore()
+    ts.add([(5.0, 5.0)], [(5.0, 5.0), (5.0, 8.0)])    # first covered, second 3 m away
+    ts.add([], [(5.0, 5.0)])                          # not covered
+    ts.add([(2.0, 2.0)], [(2.0, 3.5)])                # 1.5 m exactly: covered (inclusive)
+    s = ts.scores()
+    assert s["time_recall"] == pytest.approx(2 / 4)
+    assert s["reference_frames"] == 4
+
+
+def test_time_score_f1_from_precision_and_recall():
+    ts = TimeScore()
+    ts.add([(0.0, 0.0), (9.0, 9.0)], [(0.0, 0.0)])    # P 1/2, R 1/1
+    ts.add([], [(4.0, 4.0)])                          # R 1/2
+    s = ts.scores()
+    assert s["time_precision"] == pytest.approx(0.5) and s["time_recall"] == pytest.approx(0.5)
+    assert s["time_f1"] == pytest.approx(0.5)
+    assert time_f1(1.0, 0.5) == pytest.approx(2 / 3)
+    assert time_f1(0.0, 0.0) == 0.0
+
+
+def test_time_score_undefined_cases():
+    assert TimeScore().scores()["time_f1"] is None
+    ts = TimeScore()
+    ts.add([], [(1.0, 1.0)])
+    s = ts.scores()
+    assert s["time_precision"] is None and s["time_recall"] == 0.0 and s["time_f1"] == 0.0
+    ts = TimeScore()
+    ts.add([(1.0, 1.0)], [])
+    s = ts.scores()
+    assert s["time_precision"] == 0.0 and s["time_recall"] is None and s["time_f1"] == 0.0
+
+
+def test_time_score_sprawling_alerts_score_low_precision():
+    """Many outlines that sit near crowding only part of the time: per-alert matching would call each correct."""
+    ts = TimeScore()
+    for k in range(10):
+        ts.add([(0.0, 0.0), (6.0, 0.0), (12.0, 0.0), (18.0, 0.0)], [(0.0, 0.0)])
+    s = ts.scores()
+    assert s["time_precision"] == pytest.approx(0.25) and s["time_recall"] == 1.0
+    assert s["time_f1"] == pytest.approx(0.4)
