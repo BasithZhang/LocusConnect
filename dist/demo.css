@@ -509,7 +509,7 @@ html.demo-presenting .noise-switch button,html.demo-presenting .noise-switch-lab
 .sg-status{font-size:13px;margin:4px 0}
 .sg-error{color:#9B2C2C;font-size:13px}
 .sg-note{font-size:12px;margin-top:8px}
-.sg-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
+.sg-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,460px));gap:12px}
 .sg-card{background:#fff;border:1px solid #DDD6FE;border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
 .sg-head{display:flex;align-items:center;gap:8px;font-size:14px}
 .sg-num{flex:none;width:22px;height:22px;border-radius:50%;background:#7C3AED;color:#fff;font-weight:700;font-size:12px;display:inline-flex;align-items:center;justify-content:center}

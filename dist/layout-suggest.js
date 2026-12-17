@@ -160,6 +160,7 @@
 
   // ------------------------------------------------------------ drawing a suggestion
   const asVenue = l => ({ doors: l.doors, barriers: l.barriers, closed: l.closed, blocks: l.obstacles });
+  const NORMAL = { top: [0, 1], bottom: [0, -1], left: [1, 0], right: [-1, 0] };
   const doorMid = (d, W, D) => {
     const m = (d.span[0] + d.span[1]) / 2;
     return d.wall === 'top' ? [m, 0] : d.wall === 'bottom' ? [m, D] : d.wall === 'left' ? [0, m] : [W, m];
@@ -178,9 +179,12 @@
     let h = '';
     (m.moved || []).forEach(x => { h += arrowLine(x.from, x.to, u, 'sg-move', head); });
     (m.moved_doors || []).forEach(x => { if (Math.hypot(x.to[0] - x.from[0], x.to[1] - x.from[1]) > 0.3) h += arrowLine(x.from, x.to, u, 'sg-move', head); });
-    (m.new_doors || []).forEach(i => { const p = doorMid(l.doors[i], W, D); h += badge(Math.min(W - 0.5, Math.max(0.5, p[0])), Math.min(D - 0.4, Math.max(0.4, p[1])), 'new ' + l.doors[i].role, u); });
-    (m.role_changed || []).forEach(i => { const p = doorMid(l.doors[i], W, D); h += badge(Math.min(W - 0.5, Math.max(0.5, p[0])), Math.min(D - 0.4, Math.max(0.4, p[1])), 'now ' + l.doors[i].role, u); });
-    (m.moved_doors || []).forEach(x => { const d = l.doors[x.door]; const p = doorMid(d, W, D); h += badge(Math.min(W - 0.5, Math.max(0.5, p[0])), Math.min(D - 0.4, Math.max(0.4, p[1])), 'changed', u); });
+    // a door's badge sits 0.7 m inside the room, clear of its arrows
+    const spot = d => { const p = doorMid(d, W, D), n = NORMAL[d.wall]; return [p[0] + n[0] * 0.7, Math.min(D - 0.3, Math.max(0.3, p[1] + n[1] * 0.7))]; };
+    const clampX = x => Math.min(W - 0.6, Math.max(0.6, x));
+    (m.new_doors || []).forEach(i => { const p = spot(l.doors[i]); h += badge(clampX(p[0]), p[1], 'new ' + l.doors[i].role, u); });
+    (m.role_changed || []).forEach(i => { const p = spot(l.doors[i]); h += badge(clampX(p[0]), p[1], 'now ' + l.doors[i].role, u); });
+    (m.moved_doors || []).forEach(x => { const d = l.doors[x.door]; const p = spot(d); h += badge(clampX(p[0]), p[1], (d.span[1] - d.span[0]).toFixed(1) + ' m ' + (d.role === 'both' ? 'door' : d.role), u); });
     (m.new_barriers || []).forEach(i => { const q = l.barriers[i].points; h += badge((q[0][0] + q[q.length - 1][0]) / 2, (q[0][1] + q[q.length - 1][1]) / 2 - 0.25, 'new cordon', u); });
     (m.new_closed || []).forEach(i => { const r = l.closed[i]; h += badge((r[0] + r[2]) / 2, (r[1] + r[3]) / 2, 'closed', u); });
     return h;
@@ -257,7 +261,7 @@
       h += '<rect x="' + u(a[0]) + '" y="' + u(a[1]) + '" width="' + u(a[2] - a[0]) + '" height="' + u(a[3] - a[1]) + '" rx="6" class="sg-p-area"/>' +
         '<rect x="' + u(t[0]) + '" y="' + u(t[1]) + '" width="' + u(t[2] - t[0]) + '" height="' + u(t[3] - t[1]) + '" rx="5" class="sg-p-table"><title>' + esc(b.name) + ' (suggested place)</title></rect>';
     });
-    if (window.LocusLayoutDraw) h += '<g class="sg-p-marks">' + LocusLayoutDraw.marks(asVenue(l), W, D, u, { prefix: 'sgp', labels: true }) + '</g>';
+    if (window.LocusLayoutDraw) h += '<g class="sg-p-marks">' + LocusLayoutDraw.marks(asVenue(l), W, D, u, { prefix: 'sgp', labels: false }) + '</g>';
     h += moveMarks(s, W, D, u, 'sg-head-live');
     g.innerHTML = h;
     preview = n;
