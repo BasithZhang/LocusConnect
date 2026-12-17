@@ -407,7 +407,7 @@ Every score at 75 people:
 | Lab grid | cell_m 1, threshold 5, min_people 5 | 0.80 ± 0.05 / 0.78 ± 0.07 | 1.00 ± 0.00 / 1.00 ± 0.00 | 0.67 ± 0.07 / 0.65 ± 0.09 | 0.19 ± 0.06 / 0.20 ± 0.05 | 0.18 ± 0.16 / 0.60 ± 0.16 | 8.5 ± 6.5, 19.0 ± 10.6 / 3.0 ± 1.5, 24.0 ± 10.5 | 0.88 ± 0.01 / 0.88 ± 0.01 | 7.50 ± 0.73 / 7.52 ± 1.24 | 1.02 ± 0.03 | 0.2 ± 0.0, 0.4 ± 0.0 / 0.2 ± 0.0, 0.4 ± 0.0 | not comparable at threshold 2 (its rule is a fixed 5 people/m²); against a 5 people/m² reference on these simulated runs its time-F1 is 0.27 On, 0.27 Off |
 | Grid 1 m | cell_m 1, min_people 3 | 0.94 ± 0.01 / 0.94 ± 0.01 | 0.90 ± 0.02 / 0.90 ± 0.02 | 0.99 ± 0.01 / 0.99 ± 0.01 | 0.85 ± 0.02 / 0.84 ± 0.05 | 1.82 ± 0.24 / 1.88 ± 0.58 | 0.0 ± 0.0, 0.3 ± 0.4 / 0.0 ± 0.0, 0.4 ± 0.4 | 0.88 ± 0.01 / 0.88 ± 0.01 | 13.48 ± 0.38 / 12.88 ± 0.62 | 1.00 ± 0.00 | 0.2 ± 0.1, 0.4 ± 0.0 / 0.2 ± 0.1, 0.4 ± 0.0 | best on these simulated runs |
 
-Best on these simulated runs: Grid 1 m (highest mean time-F1 with UWB noise On at 75 people (0.94; 0.94 with noise Off), 0.23 ms per frame).
+Highest time-F1 at the largest crowd size (the overall pick is under Recommendation): Grid 1 m (highest mean time-F1 with UWB noise On at 75 people (0.94; 0.94 with noise Off), 0.23 ms per frame).
 
 Notes:
 

@@ -238,7 +238,7 @@
       recommend() + situations(methods) + compute() + tuning() +
       '<section class="panel dm-panel" aria-labelledby="dm-verdict-title"><div class="panel-header"><div><h2 id="dm-verdict-title">Verdicts</h2><p>At the largest crowd size, worded for these simulated runs only.</p></div></div>' +
         '<ul class="dm-verdicts" id="dm-verdicts">' + verdicts.map(([, v]) => '<li>' + esc(v) + '</li>').join('') +
-        '<li class="dm-best"><strong>Best on these simulated runs:</strong> ' + esc(best.method ? label(best.method) : 'none') + (best.reason ? ' (' + esc(best.reason) + ')' : '') + '</li></ul></section>' +
+        '<li class="dm-best"><strong>Highest time-F1 at the largest crowd size</strong> (the overall pick is under Recommendation): ' + esc(best.method ? label(best.method) : 'none') + (best.reason ? ' (' + esc(best.reason) + ')' : '') + '</li></ul></section>' +
       ((data.notes || []).length ? '<section class="panel dm-panel" aria-labelledby="dm-notes-title"><div class="panel-header"><div><h2 id="dm-notes-title">Notes</h2><p>What to keep in mind when reading the numbers.</p></div></div>' +
         '<ul class="dm-verdicts" id="dm-notes">' + data.notes.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul></section>' : '') +
       '<section class="panel dm-panel" aria-labelledby="dm-def-title"><div class="panel-header"><div><h2 id="dm-def-title">Methods and scores</h2></div></div>' +

@@ -589,7 +589,7 @@ def readme_block(report: dict) -> str:
                      f"| {pair('density_mae')} | {pair('flicker_per_min')} | {_ms(r['robustness'])} | {cost} "
                      f"| {_qualifier(m, report)} |")
     b = report.get("best") or best(report)
-    lines += ["", f"Best on these simulated runs: {LABELS.get(b['method'], 'none')} ({b['reason']})."]
+    lines += ["", f"Highest time-F1 at the largest crowd size (the overall pick is under Recommendation): {LABELS.get(b['method'], 'none')} ({b['reason']})."]
     lines += ["", "Notes:", ""] + [f"- {n}" for n in (report.get("notes") or notes(report))]
     lines += ["", "In the Live demo, pick the density **Method** and the **Alert at** level (people/m²) beside the "
                   "Crowd heatmap (Density tab); a crowded spot alerts after 2 s and clears after 3 s below. **Reset** puts "
