@@ -2,8 +2,9 @@
 // photos (visit-gated by the fog node), and My visits. One component, two homes:
 //   mountPhone(container, {standalone: false})          inside #demo: uses window.LocusDemo (no second socket) and
 //                                                        is the person the hub follows;
-//   mountPhone(container, {standalone: true, tag: 'S07'}) phone.html: its own /ws/demo socket; watches its tag only
-//                                                        (it never changes the hub's follow), or shows a tag picker.
+//   mountPhone(container, {standalone: true, tag: 'S07'}) phone.html: its own /ws/attendee socket, which carries only
+//                                                        this tag's position (never anyone else's); it never changes
+//                                                        the hub's follow, and shows a picker when no tag is chosen.
 // The fog node decides presence and visits; the phone only remembers the arrive/leave events it has seen.
 (() => {
   'use strict';
@@ -45,7 +46,15 @@
       onConnection() { return () => {}; },
     };
   }
-  function ownSource() {
+  // An attendee frame (/ws/attendee) mapped to the snapshot shape the phone reads: only this person's own tag.
+  function toSnap(f) {
+    return {
+      tags: f.me ? [f.me] : [], events: f.events || [], booths: f.booths || [], feed: f.feed || [],
+      mode: f.mode, noise: f.noise, sources: f.sources || {}, room: f.room || null, event: f.event || null,
+      summary: f.summary || null,
+    };
+  }
+  function ownSource(getTag) {
     let socket = null, retryMs = 1000, retryTimer = null, closed = false;
     const frameFns = new Set(), connFns = new Set();
     const setConn = on => { for (const fn of connFns) fn(on); };
@@ -54,14 +63,17 @@
       clearTimeout(retryTimer);
       let ws;
       try {
-        ws = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/ws/demo');
+        const tag = getTag();
+        ws = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/ws/attendee' +
+          (tag ? '?tag=' + encodeURIComponent(tag) : ''));
       } catch (_) { schedule(); return; }
       socket = ws;
       ws.onopen = () => { retryMs = 1000; setConn(true); };
       ws.onmessage = ev => {
-        let snap;
-        try { snap = JSON.parse(ev.data); } catch (_) { return; }
-        if (!snap || !Array.isArray(snap.tags)) return;
+        let frame;
+        try { frame = JSON.parse(ev.data); } catch (_) { return; }
+        if (!frame || frame.role !== 'attendee') return;
+        const snap = toSnap(frame);
         for (const fn of frameFns) { try { fn(snap); } catch (err) { console.error(err); } }
       };
       ws.onclose = () => {
@@ -97,6 +109,15 @@
       venue,
       subscribe(fn) { frameFns.add(fn); return () => frameFns.delete(fn); },
       onConnection(fn) { connFns.add(fn); return () => connFns.delete(fn); },
+      retag() {                                     // the chosen tag changed: a new socket for it
+        if (closed) return;
+        clearTimeout(retryTimer);
+        retryMs = 1000;
+        const ws = socket;
+        socket = null;
+        if (ws) { try { ws.close(); } catch (_) { /* closed */ } }
+        connect();
+      },
       close() {
         closed = true;
         clearTimeout(retryTimer);
@@ -167,7 +188,6 @@
     const opts = options || {};
     const standalone = !!opts.standalone;
     const id = 'ph' + (++seq);
-    const source = standalone ? ownSource() : hubSource(opts.source || window.LocusDemo);
     const st = {
       venue: null,
       snap: null,
@@ -188,7 +208,12 @@
       moveTag: null,                                // the tag Move me sends as
       moveGrace: 0,                                 // until when a follow we just asked for may still be on its way
       dragging: false,
+      eventId: undefined,                           // the event this session belongs to; a new event resets it
+      summaryReady: false,
+      summaryUrl: null,
+      summary: null,                                // the personal summary JSON, once loaded
     };
+    const source = standalone ? ownSource(() => st.tag) : hubSource(opts.source || window.LocusDemo);
 
     container.classList.add('ph-host');
     container.innerHTML =
@@ -198,9 +223,11 @@
           '<div class="ph-head-row"><div class="ph-brand"><strong class="ph-venue">Tech Expo</strong><small class="ph-who"></small></div>' +
           '<span class="ph-mode"></span></div>' +
           '<div class="ph-chips"><span class="ph-chip ph-simchip" hidden>Simulated person</span>' +
+            '<span class="ph-chip ph-noise" title="Set by the organizer for the whole room. On: positions include simulated UWB error. Off: exact positions.">UWB noise On</span>' +
             '<span class="ph-chip ph-conn" hidden></span>' +
             (standalone ? '<button type="button" class="ph-link ph-change">Change person</button>' : '') + '</div>' +
         '</header>' +
+        '<p class="ph-ended" role="status" hidden></p>' +
         '<div class="ph-body">' +
           '<section class="ph-view ph-v-map" aria-label="Map">' +
             '<div class="ph-mapbox"><svg class="ph-map" viewBox="-25 -45 950 770" role="img" aria-label="Venue map: tap a booth to open it"></svg></div>' +
@@ -212,11 +239,14 @@
           '<section class="ph-view ph-v-booth" aria-label="Booth" hidden></section>' +
           '<section class="ph-view ph-v-visits" aria-label="My visits" hidden></section>' +
           '<section class="ph-view ph-v-picker" aria-label="Choose a person" hidden></section>' +
+          '<section class="ph-view ph-v-room" aria-label="Room" hidden></section>' +
+          '<section class="ph-view ph-v-summary" aria-label="Your summary" hidden></section>' +
         '</div>' +
         '<p class="ph-toast" role="status" aria-live="polite" hidden></p>' +
         '<nav class="ph-tabs" aria-label="Phone">' +
           '<button type="button" data-tab="map" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Zm0 0v14m6-12v14"/></svg>Map</button>' +
           '<button type="button" data-tab="visits"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>My visits <em class="ph-badge" hidden></em></button>' +
+          '<button type="button" data-tab="room" title="How busy and how fresh the room is, crowds to avoid and the way out."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V9l8-5 8 5v11Z"/><path d="M10 20v-6h4v6"/></svg>Room</button>' +
         '</nav>' +
       '</div>';
     const root = container.querySelector('#' + id);
@@ -226,7 +256,9 @@
       map: q('.ph-map'), fix: q('.ph-fix'), near: q('.ph-near'), body: q('.ph-body'),
       vMap: q('.ph-v-map'), vBooth: q('.ph-v-booth'), vVisits: q('.ph-v-visits'), vPicker: q('.ph-v-picker'),
       toast: q('.ph-toast'), badge: q('.ph-badge'), moveCb: q('.ph-move-cb'), moveNote: q('.ph-move-note'),
+      vRoom: q('.ph-v-room'), vSummary: q('.ph-v-summary'), noise: q('.ph-noise'), ended: q('.ph-ended'),
     };
+    if (standalone && window.LocusHelp && window.LocusHelp.hint) window.LocusHelp.hint(el.body, 'phone');
 
     // ------------------------------------------------ helpers
     const booth = bid => st.venue && st.venue.booths.find(b => b.id === bid);
@@ -237,6 +269,15 @@
       const dx = Math.max(r[0] - p[0], 0, p[0] - r[2]);
       const dy = Math.max(r[1] - p[1], 0, p[1] - r[3]);
       return Math.hypot(dx, dy);
+    }
+    const isMine = f => f.mine === true || (f.tag != null && f.tag === st.tag);
+    const dur = s => !fin(s) ? '—' : s >= 3600 ? Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' min'
+      : s >= 60 ? Math.floor(s / 60) + ' min ' + Math.round(s % 60) + ' s' : Math.round(s) + ' s';
+    function doorWhere() {
+      const v = st.venue;
+      if (!v || !Array.isArray(v.door)) return 'entrance';
+      const mx = (v.door[0] + v.door[1]) / 2, W = v.room.width;
+      return mx < W / 3 ? 'top left' : mx > 2 * W / 3 ? 'top right' : 'top';
     }
     let toastTimer = null;
     function toast(text) {
@@ -251,7 +292,14 @@
       st.drafts = {}; st.showForm = false;
       if (st.view === 'booth' || st.view === 'visits') setView('map');
       st.open = null; st.auto = false;
-      boothBuiltFor = null; visitsKey = ''; nearKey = ''; mapKey = '';
+      st.summaryReady = false; st.summaryUrl = null; st.summary = null;
+      if (st.view === 'summary') setView('map');
+      boothBuiltFor = null; visitsKey = ''; nearKey = ''; mapKey = ''; summaryKey = ''; roomKey = '';
+    }
+    function setTag(tag) {
+      st.tag = tag;
+      resetSession();
+      if (standalone && source.retag) source.retag();
     }
 
     // ------------------------------------------------ views
@@ -261,11 +309,17 @@
       el.vBooth.hidden = view !== 'booth';
       el.vVisits.hidden = view !== 'visits';
       el.vPicker.hidden = view !== 'picker';
+      el.vRoom.hidden = view !== 'room';
+      el.vSummary.hidden = view !== 'summary';
+      const current = view === 'map' || view === 'booth' ? 'map' : view;
       root.querySelectorAll('.ph-tabs [data-tab]').forEach(b => {
-        const on = (b.dataset.tab === 'visits') === (view === 'visits') && view !== 'picker';
-        if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+        if (b.dataset.tab === current) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
       });
       q('.ph-tabs').hidden = view === 'picker';
+      if (standalone) {
+        clearInterval(peopleTimer); peopleTimer = null;
+        if (view === 'picker') { pollPeople(); peopleTimer = setInterval(pollPeople, 2000); }
+      }
       el.body.scrollTop = 0;
     }
     function openBooth(bid, auto) {
@@ -293,6 +347,9 @@
     function onFrame(snap) {
       if (st.mode !== null && snap.mode !== st.mode) { resetSession(); toast('Switched to ' + (MODE_LABEL[snap.mode] || snap.mode) + '.'); }
       st.mode = snap.mode;
+      const evId = snap.event ? snap.event.id || null : null;
+      if (st.eventId !== undefined && evId !== st.eventId && snap.event) resetSession();   // a new event: a new session
+      if (snap.event) st.eventId = evId;
       if (window.LocusTestTag) window.LocusTestTag.setNoise(snap.noise !== false);   // Move me: sigma 0 while Noise is off
       if (st.move && snap.mode !== 'realtime') stopMove();
       if (!standalone) {
@@ -304,6 +361,16 @@
         }
       }
       st.snap = snap;
+      const sum = snap.summary;
+      const ready = !!(st.tag && sum && sum.ready && sum.url);
+      if (ready && !st.summaryReady) {
+        st.summaryReady = true; st.summaryUrl = sum.url; st.summary = null; summaryKey = '';
+        if (st.view !== 'picker' || standalone) { setView('summary'); toast('You left. Here is your summary.'); }
+        loadSummary(sum.url);
+      } else if (!ready && st.summaryReady) {
+        st.summaryReady = false; st.summaryUrl = null; st.summary = null;
+        if (st.view === 'summary') setView('map');
+      }
       if (st.tag) {
         for (const e of snap.events || []) {
           if (!e || e.tag !== st.tag || !booth(e.booth_id)) continue;
@@ -339,6 +406,8 @@
       else if (st.view === 'booth') renderBooth();
       else if (st.view === 'visits') renderVisits();
       else if (st.view === 'picker') renderPicker();
+      else if (st.view === 'room') renderRoom();
+      else if (st.view === 'summary') renderSummary();
       const n = st.visits.length;
       el.badge.hidden = !n;
       el.badge.textContent = n ? String(n) : '';
@@ -358,10 +427,27 @@
         el.conn.hidden = st.connected;
         el.conn.textContent = 'Offline · reconnecting…';
       }
+      const noise = 'UWB noise ' + (s && s.noise === false ? 'Off' : 'On');
+      if (el.noise.textContent !== noise) el.noise.textContent = noise;
+      const ev = s && s.event;
+      const ended = !!(ev && ev.ended !== null && ev.ended !== undefined);
+      el.ended.hidden = !ended;
+      const eh = !ended ? '' : 'The event has ended.' + (st.summaryUrl
+        ? ' <a class="ph-ended-link" href="' + esc(st.summaryUrl) + '" target="_blank" rel="noopener" title="Open your summary as a page you can keep.">Your summary</a>' : '');
+      if (el.ended.dataset.key !== eh) { el.ended.dataset.key = eh; el.ended.innerHTML = eh; }
     }
 
     // map: static parts once per venue, then the dot and booth states per frame
-    let mapBuilt = false, mapKey = '', nearKey = '';
+    let mapBuilt = false, mapKey = '', nearKey = '', hotKey = '';
+    function renderHots() {
+      const hots = (st.snap && st.snap.room && st.snap.room.hotspots) || [];
+      const k = JSON.stringify(hots.map(h => [h.booth_id, h.outline]));
+      if (k === hotKey) return;
+      hotKey = k;
+      el.map.querySelector('.pm-hots').innerHTML = hots.map(h => '<polygon class="pm-hot" points="' +
+        (h.outline || []).map(p => u(p[0]) + ',' + u(p[1])).join(' ') + '"><title>Crowded near ' +
+        esc(h.booth_id ? boothName(h.booth_id) : 'here') + '</title></polygon>').join('');
+    }
     function buildMap() {
       const v = st.venue;
       const W = v.room.width, D = v.room.depth;
@@ -374,7 +460,8 @@
       }
       if (Array.isArray(v.door) && v.door.length === 2) {
         g += '<line x1="' + u(v.door[0]) + '" y1="0" x2="' + u(v.door[1]) + '" y2="0" class="pm-door"/>' +
-          '<text x="' + u((v.door[0] + v.door[1]) / 2) + '" y="-14" text-anchor="middle" class="pm-door-label">Entrance</text>';
+          '<text x="' + u((v.door[0] + v.door[1]) / 2) + '" y="-14" text-anchor="middle" class="pm-door-label">Entrance · exit</text>' +
+          '<g class="pm-exit" transform="translate(' + u((v.door[0] + v.door[1]) / 2) + ' 0)"><title>Exit</title><circle r="13"/><path d="M0 9V-6M-6 0l6-6 6 6"/></g>';
       }
       for (const b of v.booths) {
         const [a0, a1, a2, a3] = b.area, [t0, t1, t2, t3] = b.table;
@@ -389,10 +476,12 @@
           '<g class="pm-check" transform="translate(' + (u(t2) - 4) + ' ' + (u(t1) + 4) + ')"><circle r="17"/><path d="M-8 0l5 5 10-10"/></g>' +
           '</g>';
       }
+      g += '<g class="pm-hots"></g>';
       g += '<g class="pm-me" hidden><circle r="46" class="pm-pulse"/><circle r="20" class="pm-dot"/></g>';
       el.map.innerHTML = g;
       el.venue.textContent = v.name || 'Tech Expo';
       mapBuilt = true;
+      hotKey = '';
     }
     function renderMap() {
       if (!mapBuilt) buildMap();
@@ -405,6 +494,7 @@
         dot.setAttribute('transform', 'translate(' + u(dp[0]) + ' ' + u(dp[1]) + ')');
         dot.classList.toggle('is-sim', !!t && t.kind === 'simulated');
       } else dot.setAttribute('hidden', '');
+      renderHots();
       renderMove();
       el.fix.textContent = !st.tag ? (standalone ? '' : 'Nobody is followed. Pick a person on the monitor.')
         : !t ? 'Waiting for ' + st.tag + ' to send a position…'
@@ -500,7 +590,7 @@
       const s = st.snap || {};
       const bs = (s.booths || []).find(x => x.id === b.id) || {};
       const items = (s.feed || []).filter(f => f && f.booth_id === b.id);
-      const k = [here, st.visited.has(b.id), bs.stars_avg, bs.stars_n, items.map(f => f.id).join(',')].join('|');
+      const k = [here, st.visited.has(b.id), bs.stars_avg, bs.stars_n, items.map(f => f.id + (isMine(f) ? 'm' : '')).join(',')].join('|');
       if (k === liveKey) return;
       liveKey = k;
       el.vBooth.querySelector('.ph-here').hidden = !here;
@@ -512,14 +602,14 @@
         : '<small class="ph-muted">No ratings yet</small>';
       const photos = items.filter(f => f.type === 'photo' && typeof f.url === 'string' && PHOTO_URL.test(f.url));
       el.vBooth.querySelector('.ph-photos').innerHTML = photos.length
-        ? photos.slice(0, 12).map(f => '<a href="' + esc(f.url) + '" target="_blank" rel="noopener"><img src="' + esc(f.url) + '" alt="Photo at ' + esc(b.name) + (f.tag === st.tag ? ' (yours)' : '') + '" loading="lazy"></a>').join('')
+        ? photos.slice(0, 12).map(f => '<a href="' + esc(f.url) + '" target="_blank" rel="noopener"><img src="' + esc(f.url) + '" alt="Photo at ' + esc(b.name) + (isMine(f) ? ' (yours)' : '') + '" loading="lazy"></a>').join('')
         : '<p class="ph-muted">No photos yet.</p>';
       const reviews = items.filter(f => f.type === 'review');
       el.vBooth.querySelector('.ph-reviews').innerHTML = reviews.length
         ? reviews.slice(0, 15).map(f => {
           const n = Math.max(0, Math.min(5, Math.round(Number(f.stars) || 0)));
           return '<li><div class="ph-rev-top"><span class="ph-stars-ro" aria-label="' + n + ' of 5 stars">' + STAR.repeat(n) + '<span>' + STAR.repeat(5 - n) + '</span></span>' +
-            '<small>' + (f.tag === st.tag ? 'You' : esc(f.tag)) + ' · ' + esc(clock(f.t)) + '</small></div>' +
+            '<small>' + (isMine(f) ? 'You' : 'A visitor') + ' · ' + esc(clock(f.t)) + '</small></div>' +
             (f.text ? '<p>' + esc(f.text) + '</p>' : '') + '</li>';
         }).join('')
         : '<li class="ph-muted">No reviews yet. Be the first.</li>';
@@ -544,19 +634,96 @@
           : '<div class="ph-empty"><strong>No visits yet</strong><span>Stand in front of a booth for a few seconds: its card opens by itself and the visit shows here.</span></div>');
     }
 
-    let pickerKey = '';
+    // Stand-alone, the socket carries no one else's tag, so the picker asks the fog node who is here (tag names only).
+    let pickerKey = '', people = null, peopleTimer = null;
+    async function pollPeople() {
+      try {
+        const r = await fetch('/api/attendee/people');
+        if (r.ok) { people = await r.json(); if (st.view === 'picker') render(); }
+      } catch (_) { /* keep the last list */ }
+    }
+    const knownTags = () => standalone ? ((people && people.present) || []).concat(st.tag ? [st.tag] : [])
+      : (st.snap ? st.snap.tags.map(t => t.tag) : []);
+    const pickRow = (tag, left) => '<li><button type="button" class="ph-row" data-pick="' + esc(tag) + '"' + (left ? ' data-left' : '') +
+      ' title="' + (left ? 'Show this person\'s summary.' : 'Watch this person on this phone.') + '"><span class="ph-row-main"><strong>' + esc(tag) + '</strong><small>' +
+      (left ? 'Left · summary ready' : 'In the room') + '</small></span><span class="ph-dist">›</span></button></li>';
     function renderPicker() {
-      const tags = st.snap ? st.snap.tags.slice().sort((a, b) => String(a.tag).localeCompare(String(b.tag))) : [];
+      const present = standalone ? ((people && people.present) || [])
+        : (st.snap ? st.snap.tags.map(t => t.tag).sort((a, b) => String(a).localeCompare(String(b))) : []);
+      const left = standalone ? ((people && people.left) || []) : [];
+      const loaded = standalone ? people !== null : !!st.snap;
       const canNew = canMove();
-      const k = tags.map(t => t.tag + t.kind + (t.booth || '')).join(',') + (st.snap ? 1 : 0) + (canNew ? 'm' : '');
+      const k = present.join(',') + '|' + left.join(',') + (loaded ? 1 : 0) + (canNew ? 'm' : '');
       if (k === pickerKey) return;
       pickerKey = k;
       el.vPicker.innerHTML = '<h3 class="ph-title">Who are you?</h3><p class="ph-muted">Pick the tag you are wearing. This phone only watches it; the organizer\'s monitor is not changed.</p>' +
-        (!st.snap ? '<p class="ph-muted">Connecting…</p>'
-          : tags.length ? '<ul class="ph-picks">' + tags.map(t => '<li><button type="button" class="ph-row" data-pick="' + esc(t.tag) + '"><span class="ph-row-main"><strong>' + esc(t.tag) + '</strong><small>' +
-            (t.kind === 'simulated' ? 'Simulated person' : 'Actual tag') + (t.booth ? ' · at ' + esc(boothName(t.booth)) : '') + '</small></span><span class="ph-dist">›</span></button></li>').join('') + '</ul>'
+        (!loaded ? '<p class="ph-muted">Connecting…</p>'
+          : present.length || left.length
+            ? (present.length ? '<h4 class="ph-h">In the room</h4><ul class="ph-picks">' + present.map(t => pickRow(t, false)).join('') + '</ul>' : '') +
+              (left.length ? '<h4 class="ph-h">Left · summary ready</h4><ul class="ph-picks">' + left.map(t => pickRow(t, true)).join('') + '</ul>' : '')
             : '<div class="ph-empty"><strong>No tags yet</strong><span>Nothing is sending positions. Start the simulator or a tag, and they appear here.</span></div>') +
         (canNew ? '<p class="ph-muted">No tag with you? Use a test tag.</p><button type="button" class="ph-row ph-move-new" data-move-new><span class="ph-row-main"><strong>Move me</strong><small>Drag your own dot on the map</small></span><span class="ph-dist">›</span></button>' : '');
+    }
+
+    // ------------------------------------------------ Room: busyness, estimated air, crowds to avoid, the way out
+    let roomKey = '';
+    function renderRoom() {
+      const r = st.snap && st.snap.room;
+      if (!r) {
+        if (roomKey !== '-') { roomKey = '-'; el.vRoom.innerHTML = '<h3 class="ph-title">Room</h3><p class="ph-muted">Waiting for the room…</p>'; }
+        return;
+      }
+      const a = r.air || {}, ex = r.exit || {}, p = myPos(), hots = r.hotspots || [];
+      let dist = ex.distance_m;
+      if (!fin(dist) && p && fin(ex.x) && fin(ex.y)) dist = Math.round(Math.hypot(p[0] - ex.x, p[1] - ex.y) * 10) / 10;
+      const k = JSON.stringify([r.people, r.busyness, r.density_per_m2, a.air, a.co2_ppm, a.temp_c, (a.assumptions || []).length,
+        hots.map(h => h.booth_id), dist, st.venue ? 1 : 0]);
+      if (k === roomKey) return;
+      roomKey = k;
+      const air = String(a.air || 'OK');
+      const n = r.people | 0;
+      el.vRoom.innerHTML = '<h3 class="ph-title">Room</h3>' +
+        '<p class="ph-busy" title="About ' + (fin(r.density_per_m2) ? r.density_per_m2.toFixed(2) : '0') + ' people per m² of free floor.">' +
+          esc(r.busyness || '—') + ' · ' + n + (n === 1 ? ' person' : ' people') + '</p>' +
+        '<div class="ph-airbox"><p class="ph-air is-' + esc(air.toLowerCase()) + '">Air: ' + esc(air) + '</p>' +
+          '<p class="ph-airvals"><span class="ph-co2">≈ ' + (fin(a.co2_ppm) ? Math.round(a.co2_ppm) : '—') + ' ppm CO₂</span>' +
+          '<span class="ph-temp">≈ ' + (fin(a.temp_c) ? a.temp_c.toFixed(1) : '—') + ' °C</span>' +
+          '<span class="ph-est" title="' + esc((a.assumptions || []).join(' ')) + '">estimated</span></p></div>' +
+        '<h4 class="ph-h">Crowds to avoid</h4><ul class="ph-avoid">' + (hots.length
+          ? hots.map(h => '<li>Crowded near ' + esc(h.booth_id ? boothName(h.booth_id) : 'the middle of the room') + '</li>').join('')
+          : '<li class="ph-muted">No crowded spots right now.</li>') + '</ul>' +
+        '<h4 class="ph-h">Way out</h4><p class="ph-exit">Exit: the door at the ' + esc(doorWhere()) +
+          (fin(dist) ? ', ' + dist.toFixed(1) + ' m from you' : '') + '</p>';
+    }
+
+    // ------------------------------------------------ Summary: after this person left by the door
+    let summaryKey = '';
+    async function loadSummary(url) {
+      const jsonUrl = url.replace(/\.html(\?|$)/, '.json$1');
+      for (let i = 0; i < 3 && st.summaryUrl === url && !st.summary; i++) {
+        try {
+          const r = await fetch(jsonUrl);
+          if (r.ok) { const data = await r.json(); if (st.summaryUrl === url) { st.summary = data; summaryKey = ''; render(); } return; }
+        } catch (_) { /* retried */ }
+        await new Promise(res => setTimeout(res, 1000));
+      }
+    }
+    function renderSummary() {
+      const k = (st.summaryUrl || '') + '|' + (st.summary ? 1 : 0);
+      if (k === summaryKey) return;
+      summaryKey = k;
+      const s = st.summary;
+      const booths = s && Array.isArray(s.booths) ? s.booths : [];
+      el.vSummary.innerHTML = '<h3 class="ph-title">Your summary</h3>' +
+        (!st.summaryUrl ? '<p class="ph-muted">No summary yet. It appears when you leave by the door.</p>'
+          : !s ? '<p class="ph-muted">Loading your summary…</p>'
+          : '<p class="ph-muted">' + esc((s.meta && s.meta.venue) || '') + (s.meta && fin(s.meta.left_at) ? ' · you left at ' + esc(clock(s.meta.left_at)) : '') + '</p>' +
+            '<dl class="ph-facts ph-sum-facts"><div><dt>Time in the room</dt><dd>' + esc(dur(s.total_s)) + '</dd></div>' +
+            '<div><dt>Distance walked</dt><dd>' + (fin(s.distance_m) ? esc(s.distance_m.toFixed(1)) + ' m' : '—') + '</dd></div></dl>' +
+            '<h4 class="ph-h">Booths</h4><ul class="ph-sum-booths">' + (booths.length
+              ? booths.map(b => '<li><strong>' + esc(b.name) + '</strong><span>' + esc(dur(b.seconds)) + '</span></li>').join('')
+              : '<li class="ph-muted">You did not stop at a booth.</li>') + '</ul>') +
+        (st.summaryUrl ? '<a class="ph-btn ph-summary-link" href="' + esc(st.summaryUrl) + '" target="_blank" rel="noopener" title="Open your summary as a page you can download and keep.">Open and download</a>' : '');
     }
 
     // ------------------------------------------------ Move me (Real-time only): a test tag you drag on this map
@@ -587,12 +754,12 @@
       T.setRoom(st.venue.room.width, st.venue.room.depth);
       let tag = st.tag;
       if (!tag || newTag) {                         // no tag yet: make the next free TEST#
-        tag = T.nextName(st.snap.tags.map(t => t.tag));
+        tag = T.nextName(knownTags());
         const [x, y] = startSpot();
         T.set(tag, x, y, 'phone');
         st.moveTag = tag; st.move = true; st.moveGrace = Date.now() + 2500;
         if (standalone) {
-          st.tag = tag; resetSession();
+          setTag(tag);
           try { const url = new URL(location.href); url.searchParams.set('tag', tag); history.replaceState(null, '', url); } catch (_) { /* the tag still works for this page */ }
           setView('map');
         } else {
@@ -727,6 +894,7 @@
       const tab = t.closest('.ph-tabs [data-tab]');
       if (tab) {
         if (tab.dataset.tab === 'visits') { setView('visits'); visitsKey = ''; }
+        else if (tab.dataset.tab === 'room') { setView('room'); roomKey = ''; }
         else { st.open = null; boothBuiltFor = null; setView('map'); nearKey = ''; mapKey = ''; }
         render();
         return;
@@ -741,8 +909,7 @@
       if (star && st.open) { st.drafts[st.open].stars = Number(star.dataset.star); syncForm(); return; }
       const pick = t.closest('[data-pick]');
       if (pick) {
-        st.tag = pick.getAttribute('data-pick');
-        resetSession();
+        setTag(pick.getAttribute('data-pick'));
         try {
           const url = new URL(location.href);
           url.searchParams.set('tag', st.tag);
@@ -791,6 +958,7 @@
         unsubscribe(); offConn();
         if (source.close) source.close();
         clearTimeout(toastTimer);
+        clearInterval(peopleTimer);
         container.innerHTML = '';
         container.classList.remove('ph-host');
       },

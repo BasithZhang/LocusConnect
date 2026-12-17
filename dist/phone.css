@@ -142,3 +142,26 @@ html.ph-page,html.ph-page body{height:100%;margin:0;background:var(--navy)}
 .ph-move-label{display:inline-flex;align-items:center;gap:6px;font-weight:600}
 .ph-move-note{color:#526780}
 .ph-map.is-moving{touch-action:none;cursor:grab}
+
+/* role apps: three tabs, read-only noise chip, ended banner, Room view, summary view, hotspots and the exit on the map */
+.ph-tabs{grid-template-columns:repeat(3,1fr)}
+.ph-noise{border-style:solid;cursor:help}
+.ph-ended{flex-shrink:0;margin:0;padding:8px 14px;background:#FFF7F4;border-bottom:1px solid #F2C9BE;color:var(--text);font-size:12.5px}
+.ph-ended a{font-weight:650}
+.ph-busy{font-size:18px;font-weight:650;color:var(--text);margin:4px 2px 10px;cursor:help}
+.ph-airbox{background:#fff;border:1px solid var(--ph-line);border-radius:12px;padding:10px 12px}
+.ph-air{display:inline-block;font-weight:700;border-radius:999px;padding:2px 10px;margin:0 0 6px}
+.ph-air.is-ok{background:#E6F6EA;color:#0A6B1B}.ph-air.is-stuffy{background:#FFF3D6;color:#7A5200}.ph-air.is-poor{background:#FDE5E5;color:#A02122}
+.ph-airvals{display:flex;flex-wrap:wrap;gap:4px 12px;margin:0;color:var(--text)}
+.ph-est{font-size:11px;color:var(--muted);border-bottom:1px dotted currentColor;cursor:help}
+.ph-avoid{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.ph-avoid li{background:#fff;border:1px solid #F0C4C4;border-left:4px solid #DC3C3D;border-radius:10px;padding:7px 10px;color:var(--text)}
+.ph-avoid li.ph-muted{border-color:var(--ph-line);border-left-color:#16A34A}
+.ph-exit{background:#fff;border:1px solid var(--ph-line);border-radius:10px;padding:8px 10px;color:var(--text);margin:0}
+.ph-sum-booths{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:6px}
+.ph-sum-booths li{display:flex;justify-content:space-between;gap:10px;background:#fff;border:1px solid var(--ph-line);border-radius:10px;padding:7px 10px}
+.ph-sum-booths li span{color:var(--muted);font-variant-numeric:tabular-nums}
+.ph-summary-link{display:inline-flex;text-decoration:none}
+.pm-hot{fill:rgba(220,60,61,.12);stroke:#DC3C3D;stroke-width:5;stroke-dasharray:14 8}
+.pm-exit circle{fill:#16A34A;stroke:#fff;stroke-width:3}
+.pm-exit path{fill:none;stroke:#fff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}

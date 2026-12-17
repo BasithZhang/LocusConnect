@@ -82,6 +82,9 @@
     '.ph-row': 'Show this booth on the phone, with its details.',
     '.ph-tabs button': 'Switch the phone screen.',
     '.ph-move-cb': 'Drag your own dot on the phone map to move yourself (Real-time only).',
+    '.ph-move-new': 'Make a new test tag and drag your own dot on the map (Real-time only).',
+    '.ph-ended-link': 'Open your summary as a page you can keep.',
+    '.ph-noise': 'Set by the organizer for the whole room. On: positions include simulated UWB error. Off: exact positions.',
     // Research lab
     '#show-truth': 'Draw each person\'s true position as a ring beside the UWB reading.',
     '#room-select': 'Choose the lab layout: an open room or a corridor with an intersection.',

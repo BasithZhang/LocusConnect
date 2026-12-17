@@ -724,6 +724,62 @@ def run(base_url, output):
                     ex.close()
             group('exhibitor wrong code', exhibitor_wrong_code)
 
+            # 15. Attendee app: the phone's own stream carries no one else's position and no /ws/demo socket opens
+            def attendee_no_other_positions():
+                set_mode(page, 'realtime', actual=True, simulated=False)
+                pair = [Sender(base, 'TESTA1', (2.5, 5.0)), Sender(base, 'TESTB1', (6.4321, 4.5678))]
+                senders.extend(pair)
+                for sd in pair:
+                    sd.start()
+                ph = browser.new_page(viewport={'width': 390, 'height': 844})
+                frames, sockets = [], []
+                try:
+                    ph.on('pageerror', lambda e: report['page_errors'].append('phone.html: %s' % e))
+                    ph.on('websocket', lambda ws: (sockets.append(ws.url), ws.on('framereceived', lambda p: frames.append(
+                        p if isinstance(p, str) else p.decode('utf-8', 'replace')))))
+                    ph.goto(base + '/phone.html?tag=TESTA1', wait_until='domcontentloaded', timeout=30000)
+                    ph.wait_for_timeout(3000)
+                    assert frames, 'no attendee frames arrived'
+                    for f in frames:
+                        assert 'TESTB1' not in f and '6.432' not in f and '4.568' not in f, 'another tag reached the phone'
+                    assert not any('/ws/demo' in u for u in sockets), 'the phone opened /ws/demo: %s' % sockets
+                    ph.locator('.ph-tabs [data-tab="room"]').click()
+                    ph.wait_for_selector('.ph-v-room .ph-busy', timeout=5000)
+                    shot(ph, 'attendee-room.png')
+                finally:
+                    ph.close()
+                    for sd in pair:
+                        sd.stop.set()
+            group('attendee no other positions', attendee_no_other_positions)
+
+            # 16. Attendee app: a person who walks out by the door gets the personal summary on the phone
+            def personal_summary():
+                set_mode(page, 'realtime', actual=True, simulated=False)
+                ph = browser.new_page(viewport={'width': 390, 'height': 844})
+                sd = Sender(base, 'TESTL1', EDGEMIND_XY)
+                senders.append(sd)
+                try:
+                    ph.on('pageerror', lambda e: report['page_errors'].append('phone.html: %s' % e))
+                    ph.goto(base + '/phone.html?tag=TESTL1', wait_until='domcontentloaded', timeout=30000)
+                    sd.start()
+                    ph.wait_for_timeout(6000)
+                    sd.xy = (1.0, 0.5)
+                    ph.wait_for_timeout(1000)
+                    sd.stop.set()
+                    ph.wait_for_selector('.ph-v-summary', state='visible', timeout=12000)
+                    ph.wait_for_selector('.ph-v-summary a.ph-summary-link', timeout=5000)
+                    href = ph.get_attribute('.ph-v-summary a.ph-summary-link', 'href')
+                    with urllib.request.urlopen(base + href, timeout=10) as r:
+                        assert r.status == 200
+                        assert 'EdgeMind AI' in r.read().decode('utf-8'), 'the summary does not list EdgeMind AI'
+                    wait_for(ph, lambda: 'EdgeMind AI' in ph.locator('.ph-v-summary').inner_text(), 'the summary on the phone', 5)
+                    shot(ph, 'attendee-summary.png')
+                finally:
+                    sd.stop.set()
+                    ph.close()
+                    control(base, 'reset')
+            group('personal summary after leaving', personal_summary)
+
             browser.close()
         # a page or console error anywhere in the run is a failure
         if report['page_errors'] or report['console_errors']:
@@ -742,7 +798,7 @@ def run(base_url, output):
             print('Could not restore the server state:', error, file=sys.stderr)
         report['place_requests_last'] = place_requests[-3:]
         report['finished_at'] = datetime.now(timezone.utc).isoformat()
-        report['all_passed'] = not report['failed'] and not report['fatal'] and len(report['groups']) == 15
+        report['all_passed'] = not report['failed'] and not report['fatal'] and len(report['groups']) == 17
         (output / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
         print('Report:', output / 'report.json')
     return 0 if report['all_passed'] else 1
