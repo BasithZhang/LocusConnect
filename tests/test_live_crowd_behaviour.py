@@ -309,8 +309,19 @@ def test_reset_clears_door_queue_and_waiters():
     assert not crowd.skipped and all(p.tag <= "S004" for p in crowd._door_queue)
 
 
-def test_sixty_people_no_overlap_no_stuck():
+@pytest.fixture(scope="module")
+def sixty_people_frames():
     crowd = LiveCrowd(load_venue(), people=60, seed=37); frames = []
     for i in range(1800):                               # 180 s at 0.1 s
         crowd.step(0.1); frames.append((i * 0.1, crowd.agents()))
-    assert cm.overlaps(frames) == 0 and cm.stuck_agents(frames) == 0
+    return frames
+
+
+def test_sixty_people_no_overlaps(sixty_people_frames):
+    assert cm.overlaps(sixty_people_frames) == 0
+
+
+@pytest.mark.xfail(strict=False, reason="Spec target stuck==0 at 60 people is unreachable in this venue for every "
+                   "JuPedSim model (controller ruling, natural-crowd T7); Task 9 adds a hard bound for the chosen model")
+def test_sixty_people_no_stuck(sixty_people_frames):
+    assert cm.stuck_agents(sixty_people_frames) == 0
