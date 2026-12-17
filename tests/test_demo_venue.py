@@ -21,7 +21,7 @@ def on_same_wall(a: Rect, b: Rect) -> bool:
 
 def test_classroom_shape():
     v = load_venue()
-    assert (v.width, v.depth) == (9.0, 7.0) and v.door == (0.5, 1.5)
+    assert (v.width, v.depth) == (9.0, 7.0) and v.door == (7.5, 8.5)   # right of the desk when facing it (booths-privacy-crowd-level-door §4)
     assert len(v.booths) == 7 and len(v.anchors) == 4
     assert {b.name for b in v.booths} == {"EdgeMind AI", "RoboForge", "Immersa XR", "ChipCraft Labs",
                                           "NestSense IoT", "GreenCompute", "Startup Alley"}
@@ -82,9 +82,9 @@ def test_capacity_default_and_override(tmp_path, monkeypatch):
     from backend.demo_venue import booth_capacity, strip_area
     v = load_venue()
     b = {x.id: x for x in v.booths}
-    assert booth_capacity(b["edgemind"]) == 3            # 1.0 x 2.2 = 2.2 m2 / 0.8 -> 2.75 -> 3
+    assert booth_capacity(b["edgemind"]) == 6            # 1.0 x 2.2 = 2.2 m2 / 0.4 -> 5.5 -> 6 (close standing, lively §1)
     assert abs(strip_area(b["startup"]) - 8.8) < 1e-9    # 3.6 x 2.8 - 1.6 x 0.8
-    assert booth_capacity(b["startup"]) == 11
+    assert booth_capacity(b["startup"]) == 22          # 8.8 / 0.4
     for cap in (2, 2.0):
         _copy_venue(tmp_path, monkeypatch, cap)
         e = {x.id: x for x in load_venue().booths}["edgemind"]
@@ -127,5 +127,5 @@ def test_door_helpers():
     from backend.demo_venue import door_distance, door_width
     v = load_venue()
     assert door_width(v) == 1.0
-    assert door_distance(v, 1.0, 0.6) == pytest.approx(0.6)
-    assert door_distance(v, 2.5, 0.0) == pytest.approx(1.0)
+    assert door_distance(v, 8.0, 0.6) == pytest.approx(0.6)
+    assert door_distance(v, 6.5, 0.0) == pytest.approx(1.0)
