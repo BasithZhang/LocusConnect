@@ -60,6 +60,9 @@ class CsvError(ValueError):
 
 # ------------------------------------------------------------------ venue and route
 
+DOOR_IN_M = 0.5   # the walk starts and ends this far inside the door, at its middle
+
+
 @dataclass(frozen=True)
 class Stop:
     id: str
@@ -103,8 +106,8 @@ def load_layout(venue_dir: Path = DEFAULT_VENUE) -> Layout:
         area = tuple(float(v) for v in b["area"])
         obstacles.append(table)
         stops.append(Stop(bid, stop_point(area, table)))
-    return Layout(float(room["width"]), float(room["depth"]), (float(room["door"][0]), float(room["door"][1])),
-                  obstacles, stops)
+    d0, d1 = float(room["door"][0]), float(room["door"][1])  # door = x range on the wall y = 0
+    return Layout(float(room["width"]), float(room["depth"]), ((d0 + d1) / 2, DOOR_IN_M), obstacles, stops)
 
 
 def _grow(r: Rect, m: float) -> Rect:
