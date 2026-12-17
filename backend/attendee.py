@@ -139,8 +139,9 @@ class _ModeState:
 
 
 class DemoHub:
-    def __init__(self, venue: DemoVenue, root: Path):
+    def __init__(self, venue: DemoVenue, root: Path, layout: str = "classroom_9x7"):
         self.venue = venue
+        self.layout = layout                    # the named layout (venues/<layout>/) the venue was loaded from
         self.timetable = timetable_of(venue)   # the Startup Alley talks (booths.json "schedule"), or None
         self.root = Path(root)
         self.mode: Mode = "simulation"
@@ -167,6 +168,27 @@ class DemoHub:
         self._summary_secret: bytes | None = None                # personal-summary link keys; see _secret()
         self._items: dict[str, list[dict]] = {}   # booth -> visible reviews and photos this event (per frame)
         self.ach: float = ACH_DEFAULT          # ventilation (air changes per hour): a room property, kept across Reset
+
+    def set_venue(self, venue: DemoVenue, layout: str, now: float | None = None) -> None:
+        """Switch to another layout (Edit layout): each mode's running event is ended (its reports are kept), both
+        modes start afresh on the new room, and the live simulator is told to reset. Exhibitor codes are kept for
+        booths that stay, new booths get new codes (removed booths' codes stop working)."""
+        self.end_live_events(now, by="layout")
+        for mode in MODES:
+            self._states[mode].store.clear()
+            self.archive.prune(mode, keep=5)
+        self.venue = venue
+        self.layout = layout
+        self.timetable = timetable_of(venue)
+        self._room = Room.from_venue(venue)
+        self._methods = {}
+        fresh = new_codes(b.id for b in venue.booths)
+        self.codes = {b.id: self.codes.get(b.id) or fresh[b.id] for b in venue.booths}
+        self._states = {m: self._new_state(m) for m in MODES}
+        self._grid_sent = None
+        self.follow = None
+        self._items = {}
+        self.commands.append({"cmd": "reset"})
 
     def _new_state(self, mode: str) -> _ModeState:
         return _ModeState(ModeStore(self.root / mode), PresenceTracker(self.venue),

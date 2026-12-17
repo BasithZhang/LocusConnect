@@ -4,6 +4,7 @@ import asyncio
 import csv
 import json
 import logging
+import os
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Literal
@@ -19,6 +20,8 @@ from .attendee_api import FRAME_S as DEMO_FRAME_S, register as register_attendee
 from .role_api import organizer_banner
 from . import data_status as data_status_module
 from .demo_venue import load_venue
+from .layout_api import register_layouts
+from .layout_planner import DEFAULT_LAYOUT, LayoutStore
 from .evaluation import EvaluationConflict, EvaluationRunner, uuid_string
 from .sim_process import SimProcess, default_url as default_sim_url
 from .simulator import FRAME_INTERVAL, Session, validate_threshold
@@ -725,7 +728,22 @@ def create_app(evaluation_dir=None, attendee_dir=None):
                 with suppress(asyncio.CancelledError, WebSocketDisconnect, RuntimeError, asyncio.TimeoutError):
                     await task
 
-    register_attendee(application, DemoHub(load_venue(), attendee_dir or attendee_root()), sim)
+    # Edit layout (backend/layout_planner.py): LOCUSCONNECT_LAYOUT starts on a saved layout, else the classroom.
+    layouts = LayoutStore()
+    start_layout = os.environ.get("LOCUSCONNECT_LAYOUT") or DEFAULT_LAYOUT
+    try:
+        start_venue = load_venue(folder=layouts.folder(start_layout)) if layouts.exists(start_layout) else None
+    except (ValueError, OSError, KeyError):
+        start_venue = None
+    if start_venue is None:
+        if start_layout != DEFAULT_LAYOUT:
+            logger.warning("Layout %s not found; starting on %s", start_layout, DEFAULT_LAYOUT)
+        start_layout, start_venue = DEFAULT_LAYOUT, load_venue()
+    else:
+        sim.venue_dir = layouts.folder(start_layout) if start_layout != DEFAULT_LAYOUT else None
+    hub = DemoHub(start_venue, attendee_dir or attendee_root(), layout=start_layout)
+    stream = register_attendee(application, hub, sim)
+    register_layouts(application, hub, stream, layouts)
 
     @application.middleware("http")
     async def no_stale_dashboard(request, call_next):

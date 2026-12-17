@@ -56,6 +56,7 @@ class SimProcess:
         self.proc: subprocess.Popen | None = None
         self.people = 0
         self.error = ""          # why the last start failed (the command could not be run)
+        self.venue_dir: Path | None = None   # the layout the crowd walks in (Edit layout); None: the classroom
         self._run = 0            # last run number: tag ids differ for every child, even across fog node restarts
 
     # ------------------------------------------------------------ command
@@ -93,6 +94,8 @@ class SimProcess:
         if template is None:
             cmd = [sys.executable, str(LIVE_SIM), "--url", self.url, "--people", str(people), "--tag-prefix", prefix,
                    "--exit-on-stdin-eof"]
+            if self.venue_dir is not None:
+                cmd += ["--venue-dir", str(self.venue_dir)]
             return cmd if noise else cmd + ["--no-noise"]
         return [part.replace("{url}", self.url).replace("{people}", str(people)).replace("{prefix}", prefix)
                 for part in template]
