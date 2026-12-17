@@ -26,6 +26,7 @@ from backend.environment import ACH_DEFAULT, RoomAir
 from backend.event_stats import EventStats
 from backend.heatmap import TrailMap, crowd_grid
 from backend.report_archive import ReportArchive, person_key
+from backend.roles import new_codes, room_view
 from backend.reports import booth_report, event_report, find_private, person_report, photo_uris
 from backend.presence import PresenceEvent, PresenceTracker, Visit
 
@@ -153,6 +154,8 @@ class DemoHub:
         self._states = {m: self._new_state(m) for m in MODES}
         self._seen: dict[tuple[str, str], float] = {}  # (source, kind) -> last arrival
         self.archive = ReportArchive(self.root)
+        self.codes: dict[str, str] = new_codes(b.id for b in venue.booths)   # exhibitor codes, per server start
+        self._items: dict[str, list[dict]] = {}   # booth -> visible reviews and photos this event (per frame)
         self.ach: float = ACH_DEFAULT          # ventilation (air changes per hour): a room property, kept across Reset
 
     def _new_state(self, mode: str) -> _ModeState:
@@ -578,6 +581,14 @@ class DemoHub:
         ev = self._ensure_event(now)
         stats = ev.live(now)
         env = stats.pop("env")
+        env["assumptions"] = ev.air.assumptions()
+        density = self._density()
+        n_fixes = sum(1 for t in tags if t["x"] is not None)
+        items: dict[str, list[dict]] = {}
+        for r in st.store.reviews() + st.store.photos():
+            if r["t"] >= ev.started:
+                items.setdefault(r["booth_id"], []).append(self._with_url(r))
+        self._items = items
         return {
             "mode": self.mode,
             "sources": dict(self.sources),
@@ -590,10 +601,16 @@ class DemoHub:
             "events": events,
             "feed": self._feed(),
             "heat": self._heat(now),
-            "density": self._density(),
+            "density": density,
             "sources_status": self.source_status(now),
             "sim": dict(self.sim),
             "event": self.event_info(),
             "stats": stats,
             "env": env,
+            "room": room_view(self.venue, self._room, n_fixes, density, env),
+            "booth_names": {b.id: b.name for b in self.venue.booths},
         }
+
+    def booth_items(self, booth_id: str) -> list[dict]:
+        """The visible reviews and photos at that booth since the event started (as of the last snapshot)."""
+        return self._items.get(booth_id, [])

@@ -1,0 +1,150 @@
+"""Role-filtered views of the organizer snapshot. Pure Python.
+
+The organizer gets the whole snapshot. The attendee and exhibitor frames are built field by field from a whitelist,
+never by copying a snapshot sub-dict whole, so a new snapshot field can never leak to them:
+  * attendee: their own position, room totals, hotspot outlines and the estimated air; no other person's position
+    or tag id;
+  * exhibitor: counts and averages for one booth plus its reviews and photos; no position and no tag id.
+Exhibitor access is a random 6-character code per booth, made when the server starts.
+"""
+from __future__ import annotations
+
+import hmac
+import math
+import random
+import secrets
+from typing import Iterable
+
+from backend.density_geom import Room, free_area
+
+CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+CODE_LEN = 6
+QUIET_PER_M2 = 0.3
+BUSY_PER_M2 = 0.6
+MAX_REVIEWS = 50
+MAX_PHOTOS = 24
+
+
+def new_codes(booth_ids: Iterable[str], rng: random.Random | None = None) -> dict[str, str]:
+    r = rng if rng is not None else secrets.SystemRandom()
+    out: dict[str, str] = {}
+    used: set[str] = set()
+    for bid in booth_ids:
+        while True:
+            code = "".join(r.choice(CODE_ALPHABET) for _ in range(CODE_LEN))
+            if code not in used:
+                break
+        used.add(code)
+        out[bid] = code
+    return out
+
+
+def check_code(codes: dict[str, str], booth_id, code) -> bool:
+    if not isinstance(booth_id, str) or not isinstance(code, str) or len(code) != CODE_LEN:
+        return False
+    want = codes.get(booth_id)
+    if want is None:
+        return False
+    return hmac.compare_digest(want.encode("ascii"), code.encode("ascii", "replace"))
+
+
+def busyness(per_m2: float) -> str:
+    if per_m2 < QUIET_PER_M2:
+        return "Quiet"
+    if per_m2 < BUSY_PER_M2:
+        return "Busy"
+    return "Very busy"
+
+
+_FREE: dict[Room, float] = {}
+
+
+def _free(room: Room) -> float:
+    a = _FREE.get(room)
+    if a is None:
+        a = _FREE[room] = free_area([(0.0, 0.0), (room.width, 0.0), (room.width, room.depth), (0.0, room.depth)], room)
+    return a
+
+
+def room_view(venue, room: Room, fixes_n: int, density: dict, env: dict) -> dict:
+    per = fixes_n / _free(room) if _free(room) > 0 else 0.0
+    d0, d1 = venue.door
+    return {
+        "people": fixes_n,
+        "busyness": busyness(per),
+        "density_per_m2": round(per, 2),
+        "hotspots": [{"outline": [[float(x), float(y)] for x, y in a["outline"]], "density": a["density"],
+                      "booth_id": a["booth_id"]} for a in density.get("alerts", [])],
+        "exit": {"x": round((d0 + d1) / 2, 3), "y": 0.0},
+        "air": {"air": env.get("air"), "co2_ppm": env.get("co2_ppm"), "temp_c": env.get("temp_c"), "estimated": True,
+                "assumptions": list(env.get("assumptions", []))},
+    }
+
+
+def _event(snap: dict) -> dict:
+    ev = snap.get("event") or {}
+    return {"id": ev.get("id"), "started": ev.get("started"), "ended": ev.get("ended")}
+
+
+def attendee_frame(snap: dict, tag: str | None, summary_url: str | None) -> dict:
+    me = None
+    if tag is not None:
+        for t in snap.get("tags", []):
+            if t["tag"] == tag:
+                me = {"tag": t["tag"], "kind": t["kind"], "x": t["x"], "y": t["y"], "age": t["age"],
+                      "booth": t["booth"]}
+                break
+    room = snap.get("room") or {}
+    ex = room.get("exit") or {}
+    dist = None
+    if me is not None and me["x"] is not None and ex:
+        dist = round(math.hypot(me["x"] - ex["x"], me["y"] - ex["y"]), 1)
+    air = room.get("air") or {}
+    return {
+        "role": "attendee",
+        "mode": snap.get("mode"),
+        "noise": snap.get("noise"),
+        "sources": {"actual": snap.get("sources", {}).get("actual"),
+                    "simulated": snap.get("sources", {}).get("simulated")},
+        "me": me,
+        "events": [{"kind": e["kind"], "tag": e["tag"], "booth_id": e["booth_id"], "t": e["t"]}
+                   for e in snap.get("events", []) if tag is not None and e.get("tag") == tag],
+        "booths": [{"id": b["id"], "people": b["people"], "visits": b["visits"], "stars_avg": b["stars_avg"],
+                    "stars_n": b["stars_n"]} for b in snap.get("booths", [])],
+        "feed": [{"type": f.get("type"), "id": f.get("id"), "booth_id": f.get("booth_id"), "stars": f.get("stars"),
+                  "text": f.get("text"), "t": f.get("t"), "url": f.get("url"),
+                  "mine": tag is not None and f.get("tag") == tag} for f in snap.get("feed", [])],
+        "room": {"people": room.get("people"), "busyness": room.get("busyness"),
+                 "density_per_m2": room.get("density_per_m2"),
+                 "hotspots": [{"outline": [[p[0], p[1]] for p in h["outline"]], "density": h["density"],
+                               "booth_id": h["booth_id"]} for h in room.get("hotspots", [])],
+                 "exit": {"x": ex.get("x"), "y": ex.get("y"), "distance_m": dist},
+                 "air": {"air": air.get("air"), "co2_ppm": air.get("co2_ppm"), "temp_c": air.get("temp_c"),
+                         "estimated": True, "assumptions": list(air.get("assumptions", []))}},
+        "event": _event(snap),
+        "summary": {"ready": summary_url is not None, "url": summary_url},
+    }
+
+
+def exhibitor_frame(snap: dict, booth_id: str, items: list[dict], report_url: str | None) -> dict:
+    row = next((b for b in (snap.get("stats") or {}).get("booths", []) if b["id"] == booth_id), {})
+    names = snap.get("booth_names") or {}
+    mine = [i for i in items if i.get("booth_id") == booth_id]
+    reviews = sorted((i for i in mine if i.get("type") == "review"), key=lambda i: i["t"], reverse=True)
+    photos = sorted((i for i in mine if i.get("type") == "photo"), key=lambda i: i["t"], reverse=True)
+    stars = [r["stars"] for r in reviews]
+    ev = _event(snap)
+    return {
+        "role": "exhibitor",
+        "mode": snap.get("mode"),
+        "noise": snap.get("noise"),
+        "booth": {"id": booth_id, "name": names.get(booth_id, booth_id)},
+        "event": {"id": ev["id"], "started": ev["started"], "ended": ev["ended"], "report": report_url},
+        "now": {"visitors": row.get("now", 0), "queue": row.get("queue", 0)},
+        "so_far": {"visits": row.get("visits", 0), "stoppers": row.get("stoppers", 0),
+                   "passers": row.get("passers", 0), "conversion": row.get("conversion"),
+                   "avg_dwell_s": row.get("avg_dwell_s"), "peak_t": row.get("peak_t")},
+        "rating": {"avg": round(sum(stars) / len(stars), 2) if stars else None, "n": len(stars)},
+        "reviews": [{"id": r["id"], "stars": r["stars"], "text": r["text"], "t": r["t"]} for r in reviews[:MAX_REVIEWS]],
+        "photos": [{"id": p["id"], "url": f"/api/demo/photo/{p['id']}", "t": p["t"]} for p in photos[:MAX_PHOTOS]],
+    }

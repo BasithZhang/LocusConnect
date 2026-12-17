@@ -23,11 +23,13 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from backend.roles import attendee_frame, check_code, exhibitor_frame
 from backend.attendee import MAX_PHOTO_BYTES, MAX_TEXT, DemoHub, IngestMessage, NotVisited, PhotoTooLarge
 
 FRAME_S = 0.25          # 4 Hz snapshots
 SEND_TIMEOUT_S = 2.0
 QUEUE_LEN = 4           # frames or commands waiting for a slow client; the oldest is dropped
+CLOSE_KEY = "__close__"  # a queue item {CLOSE_KEY: code} makes a role socket's pump close the socket with that code
 MAX_PHOTO_B64 = (MAX_PHOTO_BYTES + 2) // 3 * 4 + 64   # base64 of 2 MB, plus room for a data-URL prefix
 
 _NEEDS: dict[str, set[str]] = {
@@ -142,6 +144,9 @@ class DemoStream:
         self.clock = time.time          # tests replace this with a fake clock
         self.viewers: set[asyncio.Queue] = set()   # /ws/demo clients
         self.senders: set[Outbox] = set()   # /ws/positions/ingest sockets (live simulator, kits)
+        self.attendees: dict[asyncio.Queue, str | None] = {}   # /ws/attendee clients -> their tag (or None)
+        self.exhibitors: dict[asyncio.Queue, str] = {}          # /ws/exhibitor clients -> their booth
+        self.exhibitor_codes: dict[asyncio.Queue, str] = {}     # the code each exhibitor socket was opened with
 
     def frame(self) -> dict:
         now = self.clock()
@@ -153,8 +158,26 @@ class DemoStream:
         snap = self.hub.snapshot(now)
         for q in self.viewers:
             _put(q, snap)
+        self.fan_out(snap)
         self.flush()
         return snap
+
+    def fan_out(self, snap: dict) -> None:
+        """Role frames: each attendee gets its own filtered frame, each exhibitor its booth's frame. An exhibitor socket
+        whose code is no longer valid (the codes changed) is told to close with 4403."""
+        hub = self.hub
+        for q, tag in list(self.attendees.items()):
+            _put(q, attendee_frame(snap, tag, hub.summary_url(tag)))
+        ev = snap.get("event") or {}
+        for q, booth in list(self.exhibitors.items()):
+            code = self.exhibitor_codes.get(q)
+            if not check_code(hub.codes, booth, code):
+                _put(q, {CLOSE_KEY: 4403})
+                continue
+            report = None
+            if ev.get("ended") is not None and ev.get("id"):
+                report = f"/reports/booth/{snap['mode']}/{ev['id']}/{booth}.html?code={code}"
+            _put(q, exhibitor_frame(snap, booth, hub.booth_items(booth), report))
 
     def flush(self) -> None:
         cmds = list(self.hub.commands)
@@ -386,4 +409,6 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
             raise HTTPException(status_code=404, detail="Photo not found.")
         return FileResponse(path, media_type="image/jpeg")
 
+    from backend.role_api import register_roles
+    register_roles(application, hub, stream)
     return stream

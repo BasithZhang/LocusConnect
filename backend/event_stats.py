@@ -497,7 +497,7 @@ class EventStats:
         return {"id": bid, "now": 0 if frozen else self._now.get(bid, 0), "queue": 0 if frozen else self._queue.get(bid, 0),
                 "visits": bs.visits, "stoppers": bs.stoppers, "passers": bs.passers,
                 "conversion": None if conv is None else round(conv, 3),
-                "avg_dwell_s": None if avg is None else round(avg, 1)}
+                "avg_dwell_s": None if avg is None else round(avg, 1), "peak_t": bs.peak_t}
 
     def booth_live(self, booth_id: str, now: float) -> dict:
         row = self._booth_row(booth_id)
