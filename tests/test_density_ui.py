@@ -99,7 +99,8 @@ def test_choosing_a_method_sends_control(server, page):
         page.press("#demo-threshold", "Enter")
     assert json.loads(sent.value.post_data) == {"action": "density", "method": "kde", "threshold": 3}
     term = page.locator("#demo-method-desc abbr.term")
-    term.wait_for(state="attached", timeout=5000)
+    # the description follows the server frame, which can lag the click by one frame
+    page.wait_for_function("() => (document.querySelector('#demo-method-desc abbr.term') || {}).textContent === 'KDE'", timeout=5000)
     assert term.text_content() == "KDE" and term.get_attribute("title").startswith("Kernel density estimate")
 
 
