@@ -54,14 +54,16 @@ def test_same_seed_same_run_and_different_seed_differs():
     assert trace(7) == trace(7) and trace(7) != trace(8)
 
 
-def test_sixty_people_within_budget():
-    crowd = LiveCrowd(load_venue(), people=60, seed=9)
+def test_crowded_level_within_budget():
+    """75 people (Crowded at the default Max people; was 60): one 0.05 s step (the 20 Hz send) in at most 20 ms on
+    average (was 15 ms at 60; measured about 14 ms here, serially). Load-sensitive under -n 4."""
+    crowd = LiveCrowd(load_venue(), people=75, seed=9)
     crowd.step(90.0)                                        # wave in
     times = []
     for _ in range(200):
         t0 = time.perf_counter(); crowd.step(SIM_DT); times.append((time.perf_counter() - t0) * 1000)
-    assert len(crowd.positions()) >= 50
-    assert statistics.fmean(times) <= 15.0, statistics.fmean(times)
+    assert len(crowd.positions()) >= 60
+    assert statistics.fmean(times) <= 20.0, statistics.fmean(times)
 
 
 def _two_wide_people(seed=3):

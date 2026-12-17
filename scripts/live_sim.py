@@ -17,7 +17,7 @@ it (backend/sim_clock.py), so a slow computer that cannot keep up is measured, n
 Messages hold at most 500 positions. The socket's {"accepted": n} / {"error": ...} replies are read and ignored;
 messages with a "cmd" key are obeyed: place {tag, x, y}, people {n}, noise {on}, uwb_rate {hz}, speed {n}, reset.
 A computer too slow for SEND_DT steps (behind by more than a step at x1) steps 2 x SEND_DT at a time, so the crowd keeps
-real time and only the update rate drops (the hub shows it). About 30 % of finished booth visits
+real time and only the update rate drops (the hub shows it); fast-forward always steps 2 x SEND_DT. About 30 % of finished booth visits
 (stood >= 20 s) post a canned review to POST /api/demo/review; the hub decides (409 = it saw no visit; ignored).
 
 --exit-on-stdin-eof: exit as soon as stdin closes. The fog node (backend/sim_process.py) starts the simulator with a
@@ -263,6 +263,12 @@ class Pacer:
         return max(0.0, wait)
 
 
+def step_dt(speed: int, pacer: Pacer) -> float:
+    """SEND_DT at x1 while the computer keeps up; 2 x SEND_DT (10 Hz) under fast-forward, where twice the steps would
+    only slow the achieved speed, or at x1 on a computer that fell behind (the crowd keeps real time)."""
+    return 2 * SEND_DT if speed > 1 or pacer.behind() else SEND_DT
+
+
 def run_headless(sim: LiveSim, wall_s: float, clock=time.monotonic, sleep=time.sleep) -> dict:
     """Run paced like the live run for `wall_s` wall seconds without network; returns the simulated seconds and the
     achieved speed-up."""
@@ -270,13 +276,14 @@ def run_headless(sim: LiveSim, wall_s: float, clock=time.monotonic, sleep=time.s
     start = clock()
     first = last = None
     while clock() - start < wall_s:
-        msgs = sim.advance(time.time())
+        dt = step_dt(sim.speed, pacer)
+        msgs = sim.advance(time.time()) if dt == SEND_DT else sim.advance(time.time(), dt)
         for m in msgs:
             json.dumps(m)                     # the live run serialises every message too
         last = msgs[0]["clock"]
         first = last if first is None else first
         sim.take_reviews()
-        sleep(pacer.wait_s(sim.speed))
+        sleep(pacer.wait_s(sim.speed, dt))
     wall = clock() - start
     sim_s = 0.0 if first is None else last - first + SEND_DT
     return {"speed": sim.speed, "wall_s": round(wall, 3), "sim_s": round(sim_s, 3),
@@ -317,7 +324,7 @@ async def run_live(sim: LiveSim, url: str) -> None:
     try:
         while True:
             speed = getattr(sim, "speed", 1)
-            dt = 2 * SEND_DT if speed == 1 and pacer.behind() else SEND_DT   # too slow for 20 Hz: 10 Hz, real time
+            dt = step_dt(speed, pacer)
             try:
                 messages = sim.advance(time.time()) if dt == SEND_DT else sim.advance(time.time(), dt)
             except Exception as error:  # noqa: BLE001 - log and keep the crowd going
