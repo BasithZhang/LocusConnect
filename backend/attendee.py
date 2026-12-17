@@ -11,9 +11,9 @@ import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from backend.attendee_store import ModeStore
 from backend.demo_venue import ROOT, DemoVenue, nearest_booth  # noqa: F401  (re-exported)
@@ -72,6 +72,8 @@ class IngestMessage(BaseModel):
     source: str = Field(min_length=1, max_length=64)
     kind: Literal["actual", "simulated", "truth"]
     positions: list[Pos] = Field(max_length=500)
+    left: list[Annotated[str, StringConstraints(min_length=1, max_length=32)]] = Field(default_factory=list,
+                                                                                       max_length=500)
 
 
 # ---------------------------------------------------------------- state
@@ -109,6 +111,7 @@ class _ModeState:
     alerts: AlertTracker = field(default_factory=AlertTracker)   # crowding alerts of this mode
     density: Result | None = None                                # the latest density result
     density_events: list[AlertEvent] = field(default_factory=list)
+    left_reports: list[tuple[str, float]] = field(default_factory=list)   # (tag, arrival): the simulator says they left
 
 
 class DemoHub:
@@ -237,6 +240,7 @@ class DemoHub:
         if not self._used(msg.kind):
             return
         st = self._st
+        st.left_reports += [(tag, arrival) for tag in msg.left]
         align = self.venue.alignment.get(msg.source)
         target = st.truth if msg.kind == "truth" else st.latest
         for p in msg.positions:

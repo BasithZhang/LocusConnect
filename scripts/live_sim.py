@@ -6,6 +6,8 @@ Steps a JuPedSim crowd (backend/live_crowd.py) in real time. Every 0.2 s it send
   * {"source": "live-sim", "kind": "simulated", "positions": [...]}: noisy UWB-like readings (backend/uwb_model.py,
     5 Hz per tag, body-blocked links, dropouts) that have *arrived* by then, each with t = its measurement time;
   * {"source": "live-sim", "kind": "truth", "positions": [...]}: the exact positions.
+  * "left": [...] on the first simulated message of a send: people who left by the door, sent only once their last
+    in-flight UWB reading has been sent, so a late reading never brings them back.
 Messages hold at most 500 positions. The socket's {"accepted": n} / {"error": ...} replies are read and ignored;
 messages with a "cmd" key are obeyed: place {tag, x, y}, people {n}, noise {on}, reset. About 30 % of finished booth visits
 (stood >= 20 s) post a canned review to POST /api/demo/review; the hub decides (409 = it saw no visit; ignored).
@@ -101,6 +103,7 @@ class LiveSim:
         self.uwb = UwbModel(venue.anchors, seed=None if seed is None else seed + 1)
         self.rng = random.Random(None if seed is None else seed + 2)
         self.in_flight: list[Reading] = []
+        self._pending_left: list[str] = []   # left the room; reported once their last in-flight reading has arrived
         self.reviews: list[dict] = []
         self._grid: float | None = None  # time of the last send on the 0.2 s grid
 
@@ -126,9 +129,16 @@ class LiveSim:
         arrived = sorted((r for r in self.in_flight if r.t_arrive <= now), key=lambda r: r.t_measured)
         self.in_flight = [r for r in self.in_flight if r.t_arrive > now]
         self._collect_reviews()
+        self._pending_left += self.crowd.pop_left()
+        waiting = {r.tag for r in self.in_flight}
+        released = [t for t in self._pending_left if t not in waiting]
+        self._pending_left = [t for t in self._pending_left if t in waiting]
         sim = [{"tag": r.tag, "x": r.x, "y": r.y, "t": round(r.t_measured, 3)} for r in arrived]
         truth = [{"tag": t, "x": x, "y": y, "t": round(now, 3)} for t, x, y in exact]
-        return _chunks(SOURCE, "simulated", sim) + _chunks(SOURCE, "truth", truth)
+        sim_msgs = _chunks(SOURCE, "simulated", sim)
+        if released:
+            sim_msgs[0]["left"] = released
+        return sim_msgs + _chunks(SOURCE, "truth", truth)
 
     def _collect_reviews(self) -> None:
         for tag, booth, stood in self.crowd.pop_finished():
@@ -159,6 +169,7 @@ class LiveSim:
                 self.uwb.forget()
                 self.in_flight.clear()
                 self.reviews.clear()
+                self._pending_left.clear()
         except (KeyError, TypeError, ValueError):
             pass
 
