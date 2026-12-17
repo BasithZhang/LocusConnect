@@ -196,7 +196,7 @@ class LiveCrowd:
         for p in self.people.values():
             if p.aid is None:
                 continue
-            x, y = self.sim.agent(p.aid).position
+            x, y = self._pos(p.aid)
             sx, sy = self._sway(p)
             out.append((p.tag, round(x + sx, 3), round(y + sy, 3)))
         return out
@@ -219,7 +219,7 @@ class LiveCrowd:
         for p in self.people.values():
             if p.aid is None:
                 continue
-            x, y = self.sim.agent(p.aid).position
+            x, y = self._pos(p.aid)
             out.append(AgentInfo(tag=p.tag, x=round(x, 3), y=round(y, 3), radius=p.radius, phase=p.phase,
                                  group=p.group, booth=p.booth, goal_dist=math.dist((x, y), p.goal),
                                  walk_speed=p.walk, cmd_speed=p.cmd, intent=p.intent))
@@ -307,9 +307,20 @@ class LiveCrowd:
         self._counter = 0
         self._next_arrival = at
         self._wave_end = at + cr.WAVE_S
+        self._pos_cache: dict[int, tuple[float, float]] = {}
+
+    def _pos(self, aid: int) -> tuple[float, float]:
+        """An agent's position, read from JuPedSim once per step (a lookup table: positions only change when the
+        simulation iterates, and the crowd rules ask for the same agents many times a step)."""
+        c = self._pos_cache
+        v = c.get(aid)
+        if v is None:
+            v = c[aid] = tuple(self.sim.agent(aid).position)
+        return v
 
     def _tick(self) -> None:
         self.sim.iterate()
+        self._pos_cache = {}
         self.time += self.dt
         for tag, spot in list(self._pending.items()):
             p = self.people.get(tag)
@@ -320,7 +331,7 @@ class LiveCrowd:
             self._next_sample = self.time + 1.0
             for p in self.people.values():
                 if p.aid is not None:
-                    pos = self.sim.agent(p.aid).position
+                    pos = self._pos(p.aid)
                     p.slow = p.sample is not None and math.dist(pos, p.sample) < SLOW_M
                     p.sample = tuple(pos)
                     p.drift = cr.drift_pace(self.rng, p.drift)
@@ -346,7 +357,7 @@ class LiveCrowd:
         if p.phase == "follow" and len(p.path) < 2:  # walking beside the leader: _follow aims
             return
         agent = self.sim.agent(p.aid)
-        agent.target = self._aim(p, agent.position)
+        agent.target = self._aim(p, self._pos(p.aid))
 
     def _aim(self, p: _Person, pos) -> tuple[float, float]:
         wp = tuple(p.path[0])
@@ -370,7 +381,7 @@ class LiveCrowd:
 
     def _target_speed(self, p: _Person) -> float:
         """Situation speed before ramping: standing phases are 0, browsing near a planned booth is slower."""
-        pos = self.sim.agent(p.aid).position
+        pos = self._pos(p.aid)
         if p.phase == "follow":
             return self._follow_speed(p, pos)
         if p.phase == "drift":
@@ -395,12 +406,12 @@ class LiveCrowd:
         agent = self.sim.agent(p.aid)
         want = self._target_speed(p)
         if p.members and want > 0.0:
-            if self._member_lags(p, agent.position):
+            if self._member_lags(p, self._pos(p.aid)):
                 want *= LAG_SLOWDOWN  # let the group catch up
         if p.phase in BRAKING or (p.phase == "wait" and p.anchor is None):
-            gap = max(0.0, math.dist(agent.position, p.goal) - REACHED)
+            gap = max(0.0, math.dist(self._pos(p.aid), p.goal) - REACHED)
             want = min(want, max(cr.BRAKE_FLOOR, math.sqrt(2 * cr.DECEL * gap)))
-        pos = agent.position
+        pos = self._pos(p.aid)
         if p.pace_from is None or self.time - p.pace_from[0] >= PACE_S - 1e-9:
             if p.pace_from is not None:
                 p.pace = math.dist(pos, p.pace_from[1:]) / (self.time - p.pace_from[0])
@@ -588,7 +599,7 @@ class LiveCrowd:
         return plan
 
     def _update(self, p: _Person) -> None:
-        pos = self.sim.agent(p.aid).position
+        pos = self._pos(p.aid)
         if p.phase in STANDING or p.phase == "stop":
             p.still_pos = None
         if p.group not in (None, p.tag) and p.group not in self.people:
@@ -771,7 +782,7 @@ class LiveCrowd:
     def _nudge(self, p: _Person, goal: tuple[float, float]) -> None:
         """Route to goal, first stepping aside to a free spot 0.8-1.5 m away: breaks a deadlock in a dense crowd."""
         self._route(p, goal)
-        pos = self.sim.agent(p.aid).position
+        pos = self._pos(p.aid)
         for _ in range(8):
             r, a = self.rng.uniform(*NUDGE_M), self.rng.uniform(0.0, 2 * math.pi)
             cand = (pos[0] + r * math.cos(a), pos[1] + r * math.sin(a))
@@ -915,7 +926,7 @@ class LiveCrowd:
         for p in self.people.values():
             if p.aid is None:
                 continue
-            pos = tuple(self.sim.agent(p.aid).position)
+            pos = tuple(self._pos(p.aid))
             if (self._free_to_pause(p, pos) and p.cmd > 0.2 and p.chats < (2 if p.intent == "social" else 1)
                     and not any(b.area.contains(*pos) for b in self._booths.values())):
                 walkers.append((p, pos))
@@ -1018,7 +1029,7 @@ class LiveCrowd:
         return [m for t in leader.members if (m := self.people.get(t)) is not None and m.aid is not None]
 
     def _member_lags(self, leader: _Person, pos) -> bool:
-        return any(math.dist(self.sim.agent(m.aid).position, pos) > cr.FOLLOW_M for m in self._members(leader))
+        return any(math.dist(self._pos(m.aid), pos) > cr.FOLLOW_M for m in self._members(leader))
 
     def _follow_speed(self, p: _Person, pos) -> float:
         leader = self.people.get(p.group)
@@ -1043,7 +1054,7 @@ class LiveCrowd:
             p.phase, p.booth, p.ref_d = "walk", leader.booth, math.inf
             self._route(p, self._standing_point(self._booths[p.booth], ignore=p.tag))
             return
-        lead = tuple(self.sim.agent(leader.aid).position)
+        lead = tuple(self._pos(leader.aid))
         hx, hy = lead[0] - leader.heading_from[0], lead[1] - leader.heading_from[1]
         if math.hypot(hx, hy) > HEADING_STEP_M:  # the way the leader has actually been walking
             leader.heading = (hx / math.hypot(hx, hy), hy / math.hypot(hx, hy))
@@ -1191,7 +1202,7 @@ class LiveCrowd:
         p.best, p.progress_t = math.inf, self.time
         if p.aid is None:
             return
-        start = self.sim.agent(p.aid).position
+        start = self._pos(p.aid)
         frm = start if self.routing.is_routable(start) else self._snap(*start)
         try:
             path = list(self.routing.compute_waypoints(frm, goal))[1:]
@@ -1210,7 +1221,7 @@ class LiveCrowd:
         for q in self.people.values():
             if q is p or q.aid is None or not (q.slow or q.phase in STANDING):
                 continue
-            qp = self.sim.agent(q.aid).position
+            qp = self._pos(q.aid)
             need = p.radius + q.radius + GAP_MARGIN
             dq = math.dist(wp, qp)
             if dq >= need:
@@ -1263,7 +1274,7 @@ class LiveCrowd:
         for q in self.people.values():
             if q is p or q.aid is None or q.phase not in STANDING or (q.phase == "wait" and q.anchor is None):
                 continue
-            qp = self.sim.agent(q.aid).position
+            qp = self._pos(q.aid)
             rx, ry = qp[0] - pos[0], qp[1] - pos[1]
             along, cross = rx * fx + ry * fy, fx * ry - fy * rx  # cross > 0: q is to p's left
             need = p.radius + q.radius + GAP_MARGIN
@@ -1289,7 +1300,7 @@ class LiveCrowd:
     def _crowd_path(self, start, goal) -> list[tuple[float, float]] | None:
         """Waypoints from start to goal round everyone standing or nearly standing; None when there is no such way."""
         if self._crowd_routing is None or self.time - self._crowd_routing[0] >= CROWD_ROUTING_S:
-            discs = [Point(self.sim.agent(q.aid).position).buffer(q.radius + cr.RADIUS_RANGE[1] - 0.03, quad_segs=3)
+            discs = [Point(self._pos(q.aid)).buffer(q.radius + cr.RADIUS_RANGE[1] - 0.03, quad_segs=3)
                      for q in self.people.values() if q.aid is not None and (q.slow or q.phase in STANDING)]
             area = _largest(self.safe.difference(shapely.union_all(discs))) if discs else self.safe
             inner = _largest(area.buffer(-SNAP_INSET)) if area.area > 0.5 else None
@@ -1334,7 +1345,7 @@ class LiveCrowd:
         for p in self.people.values():
             if p.tag == ignore:
                 continue
-            other = self.sim.agent(p.aid).position if p.aid is not None else self._pending.get(p.tag)
+            other = self._pos(p.aid) if p.aid is not None else self._pending.get(p.tag)
             if other is not None and math.dist(other, spot) < radius + p.radius + margin:
                 return False
         return True

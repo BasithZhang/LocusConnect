@@ -14,6 +14,7 @@ import asyncio
 import base64
 import binascii
 import hmac
+import json
 import os
 import socket
 import time
@@ -31,6 +32,8 @@ from backend.roles import attendee_frame, check_code, exhibitor_frame
 from backend.attendee import (MAX_PHOTO_BYTES, MAX_TEXT, PEOPLE_MAX, UWB_RATE_DEFAULT, DemoHub, EventEnded, IngestMessage, NotVisited,
                               PhotoTooLarge)
 
+FULL_EVERY = 10         # every 10th frame (2 Hz) is a full snapshot; the others carry only what moves
+FEED_EVERY = 10         # a full snapshot carries the feed when it changed, and every 10th one anyway (5 s)
 FRAME_S = 0.05          # 20 Hz snapshots (the browser moves each dot between them); hub logic runs on the hub's
 #                         clock: real time, or simulated time under fast-forward (backend/sim_clock.py)
 SEND_TIMEOUT_S = 2.0
@@ -184,6 +187,10 @@ class DemoStream:
         self.last: dict | None = None   # the latest snapshot (the exhibitor live API reads it)
         self.feeds: list = []           # feed(now) before every tick: a LEAPS replay (backend/uwb_api.py)
         self.recorder = None            # backend.recordings.Recorder: captures every frame while recording
+        self.dirty = True               # a full snapshot goes out on the next frame (a control changed something)
+        self._frames = 0
+        self._fulls = 0
+        self._feed_version = None
 
     def frame(self) -> dict:
         now = self.clock()
@@ -199,15 +206,37 @@ class DemoStream:
             self.hub.sim = self.sim.status()
             if self.hub.sim["status"] == "running":
                 self.hub.sim["people"] = self.hub.people   # people changes reach a running child as commands
-        snap = self.hub.snapshot(now)
-        if self.recorder is not None:
-            snap["recording"] = self.recorder.status()
-        self.last = snap
-        for q in self.viewers:
-            _put(q, snap)
+        full = self._frames % FULL_EVERY == 0 or self.dirty
+        self._frames += 1
+        if full:
+            self.dirty = False
+            snap = self.hub.snapshot(now)
+            if self.recorder is not None:
+                snap["recording"] = self.recorder.status()
+            self.last = snap
+            out = snap
+            ver = self.hub.feed_version()
+            self._fulls += 1
+            if ver == self._feed_version and self._fulls % FEED_EVERY != 0:
+                out = {k: v for k, v in snap.items() if k != "feed"}   # unchanged: the browser keeps its list
+            self._feed_version = ver
+        else:
+            out = self.hub.fast_snapshot(now)
+            snap = merge_frame(self.last, out)
+            self.last = snap
+        if self.viewers:
+            text = json.dumps(out, separators=(",", ":"), ensure_ascii=False)   # once, for every viewer
+            for q in self.viewers:
+                _put(q, text)
         self.fan_out(snap)
         self.flush()
         return snap
+
+    def join(self, q: asyncio.Queue) -> None:
+        """A new /ws/demo viewer: the last full picture first (with the feed), then the frames as they come."""
+        self.viewers.add(q)
+        if self.last is not None:
+            _put(q, {**self.last, "type": "full"})
 
     def fan_out(self, snap: dict) -> None:
         """Role frames: each attendee gets its own filtered frame, each exhibitor its booth's frame. An exhibitor socket
@@ -234,10 +263,21 @@ class DemoStream:
                 box.put(cmd)
 
 
+def merge_frame(last: dict | None, fast: dict) -> dict:
+    """The full picture after a fast frame: the last full snapshot with the fast frame's keys on top ("density" is
+    merged key by key, so the field and the method stay). What the browser does with the frames, too."""
+    if last is None:
+        return dict(fast)
+    out = {**last, **fast}
+    out["density"] = {**(last.get("density") or {}), **(fast.get("density") or {})}
+    return out
+
+
 async def _pump(websocket: WebSocket, queue: asyncio.Queue) -> None:
     while True:
         item = await queue.get()
-        await asyncio.wait_for(websocket.send_json(item), timeout=SEND_TIMEOUT_S)
+        send = websocket.send_text(item) if isinstance(item, str) else websocket.send_json(item)
+        await asyncio.wait_for(send, timeout=SEND_TIMEOUT_S)
 
 
 async def _pump_ingest(websocket: WebSocket, box: Outbox) -> None:
@@ -387,7 +427,7 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
             return
         await websocket.accept()
         q: asyncio.Queue = asyncio.Queue(maxsize=QUEUE_LEN)
-        stream.viewers.add(q)
+        stream.join(q)
         try:
             await _run_both(_until_disconnect(websocket), _pump(websocket, q))
         finally:
@@ -442,6 +482,8 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
             raise HTTPException(status_code=422, detail=str(error)) from error
         finally:
             stream.flush()
+            if c.action != "place":
+                stream.dirty = True     # the settings changed: the next frame is a full snapshot
             if sim is not None and c.action in ("mode", "sources", "reset"):
                 sim.sync(hub)
         if c.action in ("end_event", "ventilation"):

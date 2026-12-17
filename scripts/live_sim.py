@@ -94,6 +94,30 @@ def bodies_between(x: float, y: float, others: list[tuple[float, float]], anchor
     return n
 
 
+def bodies_between_all(pts: list[tuple[float, float]], which: list[int], anchors) -> list[int]:
+    """bodies_between for the people `which` (indices into pts), all at once with numpy: the same count, without a
+    Python loop over every pair (the simulator measures 75 people 10-20 times a second)."""
+    import numpy as np
+    if not which:
+        return []
+    P = np.asarray(pts, dtype=float)                       # (n, 2)
+    T = P[which]                                           # (m, 2) the tags measured now
+    b2 = BODY_M * BODY_M
+    total = np.zeros(len(which), dtype=int)
+    for ax, ay, *_ in anchors:
+        d = np.array([ax, ay], dtype=float) - T            # (m, 2) tag -> anchor
+        L2 = (d * d).sum(1)                                # (m,)
+        rel = P[None, :, :] - T[:, None, :]                # (m, n, 2) other - tag
+        with np.errstate(divide="ignore", invalid="ignore"):
+            u = np.where(L2[:, None] == 0, 0.0, (rel * d[:, None, :]).sum(2) / L2[:, None])
+        u = np.clip(u, 0.0, 1.0)
+        e = rel - u[:, :, None] * d[:, None, :]
+        near = (e * e).sum(2) < b2                         # (m, n)
+        near[np.arange(len(which)), which] = False         # not the tag's own body
+        total += near.sum(1)
+    return total.tolist()
+
+
 def _seg_dist(px, py, x0, y0, x1, y1) -> float:
     dx, dy = x1 - x0, y1 - y0
     L2 = dx * dx + dy * dy
@@ -160,11 +184,12 @@ class LiveSim:
         now = self.grid_time(self.sim_now(wall_now, dt), dt)
         exact = self.crowd.step(dt)
         pts = [(x, y) for _, x, y in exact]
-        for i, (tag, x, y) in enumerate(exact):
-            if not self.uwb.due(tag, now):
-                continue                     # between two UWB readings of this tag: skip the line-of-sight count
-            others = pts[:i] + pts[i + 1:]
-            r = self.uwb.measure(tag, x, y, now, bodies_between(x, y, others, self.venue.anchors), z=TAG_Z)
+        # between two UWB readings of a tag, skip its line-of-sight count
+        due = [i for i, (tag, _x, _y) in enumerate(exact) if self.uwb.due(tag, now)]
+        counts = bodies_between_all(pts, due, self.venue.anchors) if not self.uwb.exact else [0] * len(due)
+        for i, n in zip(due, counts):
+            tag, x, y = exact[i]
+            r = self.uwb.measure(tag, x, y, now, n, z=TAG_Z)
             if r is not None:
                 self.in_flight.append(r)
         arrived = sorted((r for r in self.in_flight if r.t_arrive <= now), key=lambda r: r.t_measured)

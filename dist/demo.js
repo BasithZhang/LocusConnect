@@ -117,6 +117,15 @@
   }
 
   // ------------------------------------------------------------ socket
+  // The fog node sends a full snapshot twice a second (on a settings change at once) and, between them, fast frames
+  // with only what moves. A key a frame leaves out keeps its last value ("feed" is sent only when it changed);
+  // "density" is merged key by key, so the field and the method stay while the alerts move.
+  function mergeFrame(last, msg) {
+    if (!last) return msg;
+    const out = Object.assign({}, last, msg);
+    if (msg.density) out.density = Object.assign({}, last.density || {}, msg.density);
+    return out;
+  }
   let socket = null, started = false, retryMs = 1000, retryTimer = null;
   function connect() {
     clearTimeout(retryTimer);
@@ -126,11 +135,12 @@
     } catch (_) { scheduleReconnect(); return; }
     socket = ws;
     ws.onopen = () => { retryMs = 1000; state.connected = true; renderConnection(); };
+    let full = null;   // the last full snapshot; fast frames (20 Hz: dots, truth, alerts, clocks) are merged into it
     ws.onmessage = ev => {
-      let snap;
-      try { snap = JSON.parse(ev.data); } catch (_) { return; }
-      if (!snap || !Array.isArray(snap.tags)) return;
-      onFrame(snap);
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch (_) { return; }
+      if (!msg || !Array.isArray(msg.tags)) return;
+      onFrame(full = mergeFrame(full, msg));
     };
     ws.onclose = () => {
       if (socket !== ws) return;

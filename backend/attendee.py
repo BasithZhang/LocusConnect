@@ -47,6 +47,7 @@ SECRET_FILE = "report-secret.key"
 FRESH_S = 1.0          # a position counts while at most this old
 CLOCK_TOLERANCE_S = 5.0  # sender time further than this from arrival -> use arrival
 TAG_SHOW_S = 10.0      # a tag with no fix is still listed (x/y None) this long
+DENSITY_EVERY_S = 0.2   # density and its alerts run at 5 Hz (the alert timers use the hub's clock)
 TAG_FORGET_S = 60.0    # then forgotten (unless presence still holds it at a booth)
 SOURCE_SHOW_S = 30.0   # source_status lists sources heard from within this window
 MAX_SOURCES = 32       # distinct (source, kind) pairs remembered for that list; the oldest is dropped
@@ -146,6 +147,7 @@ class _ModeState:
     dragging: dict[str, float] = field(default_factory=dict)  # tag -> time of its last `place(dragging=True)`
     alerts: AlertTracker = field(default_factory=AlertTracker)   # crowding alerts of this mode
     density: Result | None = None                                # the latest density result
+    density_t: float | None = None                               # ... and when it was computed
     density_events: list[AlertEvent] = field(default_factory=list)
     left_reports: list[tuple[str, float]] = field(default_factory=list)   # (tag, arrival): the simulator says they left
     event: EventStats | None = None          # this mode's current event (None until its first tick)
@@ -527,10 +529,13 @@ class DemoHub:
                 del st.latest[tag]
                 st.display.forget(tag)
         st.pending += events
-        res = self._method().analyze([(f.x, f.y) for f in fixes.values()], self.density_threshold)
-        st.density = res
-        new_alerts = st.alerts.update(now, res.hotspots)
-        st.density_events += new_alerts
+        new_alerts = []
+        if st.density is None or st.density_t is None or now - st.density_t >= DENSITY_EVERY_S - 1e-6 \
+                or now < st.density_t:
+            res = self._method().analyze([(f.x, f.y) for f in fixes.values()], self.density_threshold)
+            st.density, st.density_t = res, now
+            new_alerts = st.alerts.update(now, res.hotspots)
+            st.density_events += new_alerts
         self._event_tick(now, fixes, events, new_alerts)
         return events
 
@@ -851,7 +856,7 @@ class DemoHub:
                                                    "grid": [[round(x, 2) for x in row] for row in res.grid]},
                 "alerts": alerts, "events": events}
 
-    def snapshot(self, now: float) -> dict:
+    def _tags(self, now: float) -> list[dict]:
         st = self._st
         tags = []
         for tag, r in st.latest.items():
@@ -865,10 +870,48 @@ class DemoHub:
             if e is not None:   # the display estimate (ex, ey) and its velocity: the browser draws the dot there
                 item.update(ex=round(e[0], 3), ey=round(e[1], 3), evx=round(e[2], 3), evy=round(e[3], 3))
             tags.append(item)
-        truth = [{"tag": tag, "x": r.x, "y": r.y, **({"intent": r.intent} if r.intent else {})}
-                 for tag, r in st.truth.items() if self._fresh(r, now)]
+        return tags
+
+    def _truth(self, now: float) -> list[dict]:
+        return [{"tag": tag, "x": r.x, "y": r.y, **({"intent": r.intent} if r.intent else {})}
+                for tag, r in self._st.truth.items() if self._fresh(r, now)]
+
+    def _take_events(self) -> list[dict]:
+        st = self._st
         events = [{"kind": e.kind, "tag": e.tag, "booth_id": e.booth_id, "t": e.t} for e in st.pending]
         st.pending = []
+        return events
+
+    def feed_version(self) -> tuple:
+        """Changes whenever the feed (visible reviews and photos) can have changed."""
+        st = self.store
+        return (self.mode, id(st), len(st._reviews), len(st._photos), len(st._hidden))
+
+    def fast_snapshot(self, now: float) -> dict:
+        """What moves, for the 20 Hz frames between two full snapshots (DemoStream): the dots, the true positions,
+        the presence events since the last frame, the crowding alerts and the clocks. The browser merges it into the
+        last full snapshot (keys absent here keep their last value; "density" is merged key by key)."""
+        st = self._st
+        r3 = lambda a: round(a, 3)  # noqa: E731
+        alerts = [{"id": tr.id, "x": r3(tr.hotspot.x), "y": r3(tr.hotspot.y), "people": tr.hotspot.people,
+                   "density": round(tr.hotspot.density, 2),
+                   "outline": [[r3(x), r3(y)] for x, y in tr.hotspot.outline],
+                   "booth_id": nearest_booth(self.venue, tr.hotspot.x, tr.hotspot.y), "since": tr.episode.start}
+                  for tr in st.alerts.alerting()]
+        events = [{"kind": e.kind, "id": e.id, "t": e.t, "x": r3(e.x), "y": r3(e.y), "people": e.people,
+                   "density": round(e.density, 2), "booth_id": nearest_booth(self.venue, e.x, e.y)}
+                  for e in st.density_events]
+        st.density_events = []
+        return {"type": "fast", "mode": self.mode, "noise": self.noise, "follow": self.follow,
+                "tags": self._tags(now), "truth": self._truth(now), "events": self._take_events(),
+                "density": {"alerts": alerts, "events": events},
+                "clock": self.day_clock(now), "speed": self.speed_status(), "sim": dict(self.sim)}
+
+    def snapshot(self, now: float) -> dict:
+        st = self._st
+        tags = self._tags(now)
+        truth = self._truth(now)
+        events = self._take_events()
         ev = self._ensure_event(now)
         stats = ev.live(now)
         env = stats.pop("env")
@@ -881,6 +924,7 @@ class DemoHub:
                 items.setdefault(r["booth_id"], []).append(self._with_url(r))
         self._items = items
         return {
+            "type": "full",
             "mode": self.mode,
             "sources": dict(self.sources),
             "auto_reset": self.auto_reset,
