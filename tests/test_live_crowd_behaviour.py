@@ -26,7 +26,7 @@ def test_every_model_walks_the_room(model):
         for a in agents:
             assert 0 < a.x < v.width and 0 < a.y < v.depth
             assert not any(o.contains(a.x, a.y) for o in v.obstacles)
-            assert 0.18 <= a.radius <= 0.25
+            assert 0.17 <= a.radius <= 0.21
     run(crowd, 30, every=check)
 
 
@@ -142,9 +142,11 @@ def _seen_after_raise(seed):
     return len(seen)
 
 
-def test_raising_people_starts_a_new_wave():
-    counts = [_seen_after_raise(s) for s in range(20, 26)]  # 5 -> 40 people; the old 1-3 s gaps reach ~34
-    assert min(counts) >= 38, counts
+def test_raising_people_is_gradual_not_a_new_wave():
+    """Crowd level spec §3: a raised target is no longer a 60 s wave (5 -> 40 used to bring >= 38 in 60 s); it ramps
+    over cr.RAMP_S, so 60 s after the raise the room has only about 5 + 35 x 60/150 + one group."""
+    counts = [_seen_after_raise(s) for s in range(20, 23)]
+    assert max(counts) <= 5 + 35 * 60 / cr.RAMP_S + 8, counts
 
 
 def test_gaps_after_the_wave_are_at_least_0_3_s():
@@ -179,12 +181,27 @@ def _units_staying(agents):
     return out
 
 
-def test_dwell_is_lognormal():
-    crowd = LiveCrowd(load_venue(), people=30, seed=21); stays = []
+def test_dwell_is_lognormal_per_intention():
+    """Stays of solo people and group leaders follow their intention's lognormal (lively crowd §2): talkers about
+    90 s, browsers about 15 s, each within its clip; pitch listeners at Startup Alley stay for the talk (at most 45 + 300 s).
+    Members' own stays can be shorter (a member that drifted off rejoins late), so they are not counted."""
+    crowd = LiveCrowd(load_venue(), people=30, seed=21); by = {}
     for _ in range(2000):                                    # 400 s
-        crowd.step(0.2); stays += [s for _, _, s in crowd.pop_finished()]
-    assert len(stays) >= 40 and min(stays) >= 9.9 and max(stays) <= 300
-    assert 33 <= statistics.median(stays) <= 60
+        crowd.step(0.2)
+        for tag, booth, secs in crowd.pop_finished():
+            p = crowd.people.get(tag)
+            if p is not None and p.group in (None, tag):
+                key = "pitch_talk" if p.intent == "pitch" and booth == cr.PITCH_BOOTH else p.intent
+                by.setdefault(key, []).append(secs)
+    assert sum(map(len, by.values())) >= 40
+    for intent, stays in by.items():
+        if intent == "pitch_talk":
+            assert max(stays) <= cr.PITCH_MIN_LEFT_S + cr.PITCH_CYCLE_S + 1   # arriving with < 45 s left: the next talk
+            continue
+        _, lo, hi = cr.INTENTIONS[intent]["dwell"]
+        assert lo - 0.3 <= min(stays) and max(stays) <= hi + 0.3, (intent, stays)
+    assert 55 <= statistics.median(by["talker"]) <= 140, by["talker"]
+    assert 8 <= statistics.median(by["browser"]) <= 25, by["browser"]
 
 
 def test_full_booths_make_people_wait_then_skip():
@@ -227,16 +244,16 @@ def test_waypoint_jitter_stays_in_safe_area():
 
 
 def test_door_booth_still_gets_stops_and_queues():
-    """EdgeMind sits by the door; the doorway rule must not remove its stops or its queue."""
+    """NestSense sits by the door (door moved right of the desk); the doorway rule must not remove its stops or its queue."""
     stops, waited = 0, False
     for seed in (31, 32, 33):
-        v = load_venue(); v = replace(v, booths=[replace(b, capacity=1) if b.id == "edgemind" else b for b in v.booths])
+        v = load_venue(); v = replace(v, booths=[replace(b, capacity=1) if b.id == "nestsense" else b for b in v.booths])
         crowd = LiveCrowd(v, people=40, seed=seed)
         def check(t, agents):
             nonlocal waited
-            waited = waited or any(a.phase == "wait" and a.booth == "edgemind" for a in agents)
+            waited = waited or any(a.phase == "wait" and a.booth == "nestsense" for a in agents)
         run(crowd, 240, every=check)
-        stops += sum(1 for _, b, _ in crowd.stops if b == "edgemind")
+        stops += sum(1 for _, b, _ in crowd.stops if b == "nestsense")
     assert stops >= 1 and waited, (stops, waited)
 
 
@@ -279,7 +296,8 @@ def test_stuck_member_is_dropped_after_ten_seconds(monkeypatch):
     victim = members[-1]; real = LiveCrowd._target_speed
     monkeypatch.setattr(LiveCrowd, "_target_speed", lambda self, p: 0.0 if p.tag == victim else real(self, p))
     t = 0.0
-    while t < 90 and crowd.people[victim].group is not None:    # the clock runs while it is > FOLLOW_M from its slot
+    while t < 300 and crowd.people[victim].group is not None:   # the clock runs while it is > FOLLOW_M from its slot
+        # (300 s, was 90: talkers stand ~90 s at a booth and the frozen member is only left behind when its group moves on)
         crowd.step(0.2); t += 0.2
     assert crowd.people[victim].group is None and victim not in crowd.groups().get(leader, [])
     assert t >= cr.MEMBER_STUCK_S                                # not before it has been stuck that long
@@ -287,7 +305,11 @@ def test_stuck_member_is_dropped_after_ten_seconds(monkeypatch):
 
 def test_place_detaches_group_member_and_promotes_leader():
     crowd = LiveCrowd(load_venue(), people=20, seed=34); run(crowd, 25)
-    leader, members = next((l, m) for l, m in crowd.groups().items() if len(m) >= 2)
+    def spawned(m):
+        return len(m) >= 2 and all(crowd.people[t].aid is not None for t in m)
+    while not any(spawned(m) for m in crowd.groups().values()):   # the first group of three or more, all in the room
+        run(crowd, 1)
+    leader, members = next((l, m) for l, m in crowd.groups().items() if spawned(m))
     for _ in range(13):                                # a drag burst
         crowd.place(leader, 4.5, 2.0); crowd.step(0.05)
     g = crowd.groups()
@@ -357,8 +379,9 @@ def test_sixty_people_no_stuck(sixty_people_frames):
 
 
 def test_sixty_people_stuck_bound(sixty_people_frames):
-    """Regression bound on DEFAULT_MODEL (cfsm) at 60 people, seed 37, 180 s. Measured stuck on seeds 37-42:
-    12, 25, 15, 16, 11, 15 (worst 25). Bound = worst + 2 (controller ruling T9)."""
+    """Regression bound on DEFAULT_MODEL (cfsm) at 60 people, seed 37, 180 s. Re-measured for the lively crowd (close
+    bodies, intentions, door right of the desk) on seeds 37-42: 12, 12, 5, 11, 21, 8 (worst 21; before: 12, 25, 15,
+    16, 11, 15, bound 27). Bound = worst + 2 (controller ruling T9)."""
     from backend.live_crowd import DEFAULT_MODEL
     assert DEFAULT_MODEL == "cfsm"
-    assert cm.stuck_agents(sixty_people_frames) <= 27
+    assert cm.stuck_agents(sixty_people_frames) <= 23

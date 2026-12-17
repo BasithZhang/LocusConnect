@@ -99,7 +99,7 @@ def _capacity(bid: str, raw) -> int | None:
     return raw
 
 
-CAPACITY_M2 = 0.8  # default: one person per 0.8 m2 of presence strip
+CAPACITY_M2 = 0.4  # default: one person per 0.4 m2 of presence strip (standing close, ~40 cm apart)
 
 
 def strip_area(b: Booth) -> float:

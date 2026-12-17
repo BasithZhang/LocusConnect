@@ -764,7 +764,7 @@
         : !can ? 'Turn Actual on in the monitor to use this.' : '';
     }
     const startSpot = () => {
-      const d = st.venue && Array.isArray(st.venue.door) ? st.venue.door : [0.5, 1.5];
+      const d = st.venue && Array.isArray(st.venue.door) ? st.venue.door : [7.5, 8.5];
       return [(d[0] + d[1]) / 2, 0.5];   // the door is an x range on y=0
     };
     async function startMove(newTag) {

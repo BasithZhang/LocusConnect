@@ -10,7 +10,7 @@ def test_walk_speed_distribution():
     assert abs(statistics.fmean(v) - 1.25) < 0.02 and 0.18 < statistics.pstdev(v) < 0.21
 
 def test_uniform_draws_in_range():
-    assert all(0.18 <= r <= 0.25 for r in _many(cr.radius))
+    assert all(0.17 <= r <= 0.21 for r in _many(cr.radius))   # body radius, lively crowd §1 (was 0.18-0.25)
     assert all(5 <= p <= 30 for p in _many(cr.patience))
     assert all(5 <= s <= 20 for s in _many(cr.stop_duration))
     assert all(5 <= s <= 15 for s in _many(cr.shuffle_gap))

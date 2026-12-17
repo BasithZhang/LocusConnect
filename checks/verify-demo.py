@@ -355,12 +355,18 @@ def run(base_url, output):
             def drag():
                 set_mode(page, 'simulation', actual=False, simulated=True)
                 wait_for(page, lambda: page.locator('#demo-map .dm-tag.is-sim').count() >= 1, 'a simulated tag', 30)
-                tag = page.locator('#demo-map .dm-tag.is-sim').first.get_attribute('data-tag')
-                control(base, 'follow', tag=tag)
-                wait_for(page, lambda: page.locator('#demo-map .dm-tag.is-followed').count() == 1, 'followed tag', 10)
-                page.locator('#demo-map').scroll_into_view_if_needed()
+                box = None
+                for _ in range(3):   # a simulated person may walk out of the door just as it is picked: pick another
+                    tag = page.locator('#demo-map .dm-tag.is-sim').last.get_attribute('data-tag')
+                    control(base, 'follow', tag=tag)
+                    wait_for(page, lambda: page.locator('#demo-map .dm-tag.is-followed').count() == 1, 'followed tag', 10)
+                    page.locator('#demo-map').scroll_into_view_if_needed()
+                    box = page.locator('#demo-map .dm-tag.is-followed .dm-dot').bounding_box()
+                    if box is not None:
+                        break
+                    page.wait_for_timeout(500)
+                assert box is not None, 'the followed simulated dot is not on the map'
                 del place_requests[:]
-                box = page.locator('#demo-map .dm-tag.is-followed .dm-dot').bounding_box()
                 x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
                 page.mouse.move(x, y)
                 page.mouse.down()
@@ -423,23 +429,24 @@ def run(base_url, output):
                 x0 = None
                 wait_for(page, lambda: tag_x('TEST1') is not None, 'a TEST1 position in the snapshot', 5)
                 x0 = tag_x('TEST1')
-                page.keyboard.down('ArrowRight')
+                # the test tag starts just inside the door, which is near the right wall: move left, into the room
+                page.keyboard.down('ArrowLeft')
                 page.wait_for_timeout(1000)
-                page.keyboard.up('ArrowRight')
+                page.keyboard.up('ArrowLeft')
                 page.wait_for_timeout(700)
                 x1 = tag_x('TEST1')
-                assert x1 is not None and 0.6 < x1 - x0 < 1.9, 'ArrowRight for ~1 s moved x by %r (expected ~1.2)' % (None if x1 is None else x1 - x0,)
+                assert x1 is not None and 0.6 < x0 - x1 < 1.9, 'ArrowLeft for ~1 s moved x by %r (expected ~-1.2)' % (None if x1 is None else x1 - x0,)
                 box = page.locator('#demo-map .dm-tag[data-tag="TEST1"] .dm-dot').bounding_box()
                 bx, by = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
                 page.mouse.move(bx, by)
                 page.mouse.down()
                 for i in range(1, 9):
-                    page.mouse.move(bx + 12 * i, by + 6 * i)
+                    page.mouse.move(bx - 12 * i, by + 6 * i)
                     page.wait_for_timeout(50)
                 page.mouse.up()
                 page.wait_for_timeout(700)
                 x2 = tag_x('TEST1')
-                assert x2 is not None and x2 > x1 + 0.3, 'dragging TEST1 right moved x from %r to %r' % (x1, x2)
+                assert x2 is not None and x2 < x1 - 0.3, 'dragging TEST1 left moved x from %r to %r' % (x1, x2)
                 assert not any(p.get('tag') == 'TEST1' for p in place_requests), 'a test tag drag must not use place'
                 shot(page, 'test-tag.png')
                 page.click('[data-tt-rm="TEST1"]')
@@ -763,7 +770,7 @@ def run(base_url, output):
                     ph.goto(base + '/phone.html?tag=TESTL1', wait_until='domcontentloaded', timeout=30000)
                     sd.start()
                     ph.wait_for_timeout(6000)
-                    sd.xy = (1.0, 0.5)
+                    sd.xy = (8.0, 0.5)   # just inside the door (right of the desk)
                     ph.wait_for_timeout(1000)
                     sd.stop.set()
                     ph.wait_for_selector('.ph-v-summary', state='visible', timeout=12000)

@@ -290,7 +290,7 @@ def test_demo_venue(client):
     v = r.json()
     assert v["name"] == "Classroom Tech Expo"
     assert (v["room"]["width"], v["room"]["depth"]) == (9.0, 7.0)
-    assert v["door"] == [0.5, 1.5] and len(v["anchors"]) == 4 and v["obstacles"]
+    assert v["door"] == [7.5, 8.5] and len(v["anchors"]) == 4 and v["obstacles"]
     b = next(b for b in v["booths"] if b["id"] == BOOTH)
     assert b["name"] and b["description"] and b["table"] == [0.0, 2.0, 0.8, 3.6] and b["area"] == [0.8, 1.7, 1.8, 3.9]
     assert v["presence"] == {"enter_s": 4.0, "leave_s": 3.0, "leave_margin_m": 0.5}

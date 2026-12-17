@@ -19,10 +19,17 @@ class ModelSpec:
     varied: dict[str, float]                 # per-agent parameter -> its jupedsim 1.4.3 default
 
 
+# Close-body crowd (lively crowd §1): the default model's neighbour repulsion is weaker and shorter-ranged than
+# jupedsim's defaults (8.0, 0.1 m) and people keep a shorter time gap than its default 1.0 s, so they walk and pass
+# with 0.3-0.5 m between bodies instead of keeping a metre away. Overlaps stay impossible (the model never lets
+# bodies overlap).
+CFSM_NEIGHBOR = {"strength_neighbor_repulsion": 5.0, "range_neighbor_repulsion": 0.06}
+CFSM_TIME_GAP = 0.6
+
 MODELS: dict[str, ModelSpec] = {
     "cfsm": ModelSpec(
-        "cfsm", lambda rng: jps.CollisionFreeSpeedModel(), jps.CollisionFreeSpeedModelAgentParameters,
-        {"time_gap": 1.0}),
+        "cfsm", lambda rng: jps.CollisionFreeSpeedModel(**CFSM_NEIGHBOR), jps.CollisionFreeSpeedModelAgentParameters,
+        {"time_gap": CFSM_TIME_GAP}),
     "avm": ModelSpec(
         "avm", lambda rng: jps.AnticipationVelocityModel(rng_seed=rng.getrandbits(63)),
         jps.AnticipationVelocityModelAgentParameters,

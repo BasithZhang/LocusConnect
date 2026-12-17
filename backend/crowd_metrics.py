@@ -19,12 +19,13 @@ class AgentInfo:
     x: float
     y: float
     radius: float
-    phase: str  # walk | follow | stay | wait | stop | gather | leave
+    phase: str  # walk | follow | stay | wait | stop | look | chat | drift | gather | leave
     group: str | None  # leader's tag (also set on the leader); None when solo
     booth: str | None
     goal_dist: float
     walk_speed: float
     cmd_speed: float
+    intent: str | None = None  # the person's intention (crowd_rules.INTENTIONS); None for the old crowd
 
 
 Frame = tuple[float, list[AgentInfo]]

@@ -114,4 +114,4 @@ def test_exhibitor_frame_has_no_positions_or_tags(snap, tmp_path):
 def test_busyness_bands(n, band):
     v = load_venue()
     view = room_view(v, Room.from_venue(v), n, {"alerts": []}, {"air": "OK", "co2_ppm": 420, "temp_c": 24.0})
-    assert view["busyness"] == band and view["exit"] == {"x": 1.0, "y": 0.0} and view["air"]["estimated"] is True
+    assert view["busyness"] == band and view["exit"] == {"x": 8.0, "y": 0.0} and view["air"]["estimated"] is True

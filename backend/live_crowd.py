@@ -1,7 +1,10 @@
 """Live JuPedSim crowd for the attendee demo's simulator (scripts/live_sim.py).
 
-People come in at the door, visit 2-5 booths (popularity x a random interest), stand (lognormal dwell, median 45 s) inside each booth's
-presence strip, sometimes browse in between, and leave by the door; arrivals keep the count near `people`.
+People come in at the door with an intention (crowd_rules.INTENTIONS: pitch listener, exhibitor talker, browser,
+goal-directed, social) that sets which booths they visit (popularity x a random interest), how long they stand there
+(lognormal) and how they walk. On top: hurry/dawdle pace drift, look-around pauses, aisle chats, turning back to a booth
+just passed, and group members drifting off and regrouping. They stand close (bodies ~0.4 m apart) and leave by the
+door; arrivals keep the count near `people`, and a changed target is reached gradually (set_people).
 
 JuPedSim (model chosen by `model=`, see crowd_models.py) does the walking on the room minus tables/desk. Each agent sits in one
 direct-steering journey; this class routes on the walkable area (kept 0.3 m off walls and tables) and sets the
@@ -25,8 +28,7 @@ from backend.demo_venue import Booth, DemoVenue, booth_capacity
 
 SIM_DT = 0.05            # JuPedSim step
 CLEARANCE = 0.3          # standing / routing points keep this far from walls and tables (agent radius 0.2)
-MIN_GAP = 0.5            # standing goals in a booth strip keep this far apart
-GAP_MARGIN = 0.05        # spawn / place / re-add keep r_a + r_b + this between agent centres
+GAP_MARGIN = 0.02        # spawn / place / re-add / standing spots keep r_a + r_b + this between agent centres
 REACHED = 0.3            # goal reached within this distance
 WAYPOINT_REACHED = 0.4
 STUCK_S = 6.0            # no progress this long -> pick another point
@@ -34,14 +36,14 @@ BOOTHS_PER_PERSON = (2, 5)
 ENTRY_DEPTHS = (CLEARANCE + 0.05, 0.8, 1.2, 1.6)  # arrival spots, metres inside the door wall
 ENTRY_MARGIN_Y = 0.1      # the doorway zone reaches this far past the deepest arrival spot ...
 ENTRY_MARGIN_X = 0.3      # ... and this far beside the door
-BROWSE_PROB = 0.25       # chance of a short wander between two booths
 PEOPLE_MIN, PEOPLE_MAX = 1, 60
 DEFAULT_MODEL = "cfsm"
 SHUFFLE_DONE = 0.05      # a shuffle is finished within this of its target
 SPEED_EPS = 1e-4         # write desired_speed only when it changed by more than this
-STANDING = ("stay", "wait", "stop", "gather")
+STANDING = ("stay", "wait", "stop", "look", "chat", "gather")
+PAUSED = ("stop", "look", "chat")  # a pause on the way: the person keeps its booth slot
 BRAKING = ("walk", "leave")
-SLOT_RADIUS = (0.4, 0.75)  # a follower's slot: this far from its leader, in the half behind it
+SLOT_RADIUS = (0.45, 0.7)  # a follower's slot: this far from its leader, in the half behind it
 FAR_M = 2.5              # a follower farther than this from its leader routes round obstacles
 FOLLOW_TICK_S = 0.25     # followers retarget this often
 LAG_SLOWDOWN = 0.7       # a leader walks at this fraction of its pace while a member lags
@@ -119,6 +121,13 @@ class _Person:
     aim_t: float = 0.0               # when slot_heading / aim were last eased
     pace_from: tuple[float, float, float] | None = None  # (t, x, y) the net pace is measured from
     pace: float = math.inf           # net pace over the last PACE_S (inf: not measured yet)
+    intent: str = "browser"          # crowd_rules.INTENTIONS key (a group shares its leader's)
+    drift: float = 1.0               # hurry / dawdle factor on the walking speed (drifts within PACE_DRIFT)
+    until: float = 0.0               # a look-around pause or an aisle chat ends then
+    chats: int = 0                   # aisle chats so far
+    back: tuple[str, float] | None = None  # (booth, when): turn back to a booth just passed
+    visited: set[str] = field(default_factory=set)
+    drift_until: float = 0.0         # member drifting off from its group: regroups then
 
 
 class LiveCrowd:
@@ -177,8 +186,16 @@ class LiveCrowd:
             x, y = self.sim.agent(p.aid).position
             out.append(AgentInfo(tag=p.tag, x=round(x, 3), y=round(y, 3), radius=p.radius, phase=p.phase,
                                  group=p.group, booth=p.booth, goal_dist=math.dist((x, y), p.goal),
-                                 walk_speed=p.walk, cmd_speed=p.cmd))
+                                 walk_speed=p.walk, cmd_speed=p.cmd, intent=p.intent))
         return out
+
+    def intents(self) -> dict[str, str]:
+        """Each person's intention, by tag."""
+        return {p.tag: p.intent for p in self.people.values()}
+
+    def level(self) -> int:
+        """People in the room who are not on their way out (what the crowd level counts)."""
+        return sum(1 for p in self.people.values() if p.phase not in ("leave", "gather"))
 
     def place(self, tag: str, x: float, y: float) -> None:
         """Move that person to (x, y) (snapped to the nearest walkable point); they carry on from there."""
@@ -193,10 +210,20 @@ class LiveCrowd:
         self._pending[tag] = spot  # re-added at the nearest free spot as soon as there is one
 
     def set_people(self, n: int) -> None:
+        """A new crowd level. Never sudden: a higher target is reached over about RAMP_S (the opening wave is only for
+        the start or a reset); a lower one sends people home one group at a time."""
         n = _clamp_people(n)
-        if n > self.target:  # a higher target is a new arrival wave
-            self._wave_end = self.time + cr.WAVE_S
+        if n > self.target:
+            self._wave_end = min(self._wave_end, self.time)
+            self._ramp = (self.time, min(self.level(), self.target), n)
+        elif n < self.target:
+            self._ramp = None
         self.target = n
+
+    def ramping(self) -> tuple[int, int] | None:
+        """(people now, target) while the room is filling up or emptying towards a new level; None when settled."""
+        now = self.level()
+        return (now, self.target) if abs(now - self.target) > 1 else None
 
     def reset(self) -> None:
         """Everyone out, tag counter restarts, arrivals begin again."""
@@ -224,6 +251,12 @@ class LiveCrowd:
         self._left: list[str] = []   # tags removed at the door, for pop_left()
         self.stops: list[tuple[str, str, float]] = []    # (tag, booth_id, seconds): unplanned stops started
         self.skipped: list[tuple[str, str, float]] = []  # (tag, booth_id, seconds waited): patience ran out
+        self.chats: list[tuple[str, str, float, float]] = []  # (tag, tag, start, seconds): aisle chats started
+        self.looks: list[tuple[str, float, float]] = []       # (tag, start, seconds): look-around pauses
+        self.turn_backs: list[tuple[str, str, float]] = []    # (tag, booth_id, when): went back to a booth passed
+        self.drifts: list[tuple[str, float, float]] = []      # (member tag, start, seconds): drifted off its group
+        self._ramp: tuple[float, int, int] | None = None      # (start, people then, target) while filling up
+        self._next_leave = at
         self._door_queue: list[_Person] = []  # group members waiting to spawn at the door
         self._crowd_routing: tuple | None = None  # (time, routing engine, its area, area inset) round standing people
         self._next_sample = at
@@ -247,6 +280,8 @@ class LiveCrowd:
                     pos = self.sim.agent(p.aid).position
                     p.slow = p.sample is not None and math.dist(pos, p.sample) < SLOW_M
                     p.sample = tuple(pos)
+                    p.drift = cr.drift_pace(self.rng, p.drift)
+            self._lively()
         for p in list(self.people.values()):
             if p.aid is not None and p.tag in self.people:
                 self._update(p)
@@ -292,15 +327,22 @@ class LiveCrowd:
         pos = self.sim.agent(p.aid).position
         if p.phase == "follow":
             return self._follow_speed(p, pos)
+        if p.phase == "drift":
+            gap = math.dist(pos, p.goal)
+            return 0.0 if gap < REACHED else min(cr.BROWSE_FACTOR * self._pace(p), max(cr.BRAKE_FLOOR, math.sqrt(2 * cr.DECEL * gap)))
         if p.phase == "wait" and p.anchor is None:  # still walking to the queue spot
-            return cr.situation_speed(p.walk, "walk", False)
+            return cr.situation_speed(self._pace(p), "walk", False)
         if p.phase in STANDING and p.shuffle_to is not None:
             gap = math.dist(pos, p.shuffle_to)
             if gap > SHUFFLE_DONE:  # a short step: slow down into it so it does not overshoot the strip edge
                 return min(cr.BROWSE_FACTOR * p.walk, max(cr.BRAKE_FLOOR, 2.0 * gap))
         if p.phase in STANDING:
             return 0.0
-        return cr.situation_speed(p.walk, p.phase, self._near_planned_booth(p, pos))
+        return cr.situation_speed(self._pace(p), p.phase, self._near_planned_booth(p, pos))
+
+    def _pace(self, p: _Person) -> float:
+        """Walking speed now: personal speed x the intention's pace x the hurry/dawdle drift, in the spec clip."""
+        return min(cr.WALK_MAX, max(cr.WALK_MIN, p.walk * cr.INTENTIONS[p.intent]["pace"] * p.drift))
 
     def _control_speed(self, p: _Person) -> None:
         """Ramp the agent's desired speed towards the situation speed, braking for the final goal."""
@@ -354,27 +396,43 @@ class LiveCrowd:
         self.sim.agent(aid).target = spot
         return aid
 
+    def _cap(self) -> int:
+        """How many people the room may hold now: the target, or while filling up a count that climbs to it over RAMP_S."""
+        if self._ramp is None:
+            return self.target
+        t0, c0, goal = self._ramp
+        k = (self.time - t0) / cr.RAMP_S
+        if k >= 1.0 or goal != self.target:
+            self._ramp = None
+            return self.target
+        return min(self.target, c0 + math.ceil((goal - c0) * k))
+
     def _balance(self) -> None:
         active = [p for p in self.people.values() if p.phase not in ("leave", "gather")]  # leavers have already left the count
-        if len(active) > self.target:  # early leavers: whole units (a group or a solo person)
+        if len(active) > self.target:  # early leavers: one whole unit (a group or a solo person) every LEAVE_GAP_S
+            if self.time < self._next_leave:
+                return
             units = [p for p in active if p.group in (None, p.tag)]
             self.rng.shuffle(units)
-            n = len(active)
-            for u in units:
-                if n <= self.target:
-                    break
-                n -= 1 + sum(1 for t in u.members if t in self.people and self.people[t].phase != "leave")
+            units.sort(key=lambda u: u.phase == "stay")  # people between booths go first; those talking finish later
+            if units:
+                u = units[0]
                 if u.phase == "stay":
                     self._end_stay(u)
                 u.plan = []
                 self._leave(u)
-        elif len(self.people) < self.target and self.time >= self._next_arrival and not self._door_queue:
+                self._next_leave = self.time + cr.LEAVE_GAP_S
+            return
+        cap = self._cap()
+        if len(self.people) < cap and self.time >= self._next_arrival and not self._door_queue:
             # arrivals fill the room up to the target, counting people still on their way out: a room
             # of `target` people plus everyone leaving overfills the aisles and the door jams
-            made = self._arrive(self.target - len(self.people))
+            made = self._arrive(cap - len(self.people))
             if made:
                 if self.time < self._wave_end:
                     gap = cr.wave_gap(self.rng, self.time, self._wave_end, self.target - len(self.people))
+                elif self._ramp is not None:
+                    gap = cr.ramp_gap(self.rng, self.target - len(self.people), self._ramp[0] + cr.RAMP_S - self.time)
                 else:
                     gap = cr.arrival_gap(self.rng)
                 self._next_arrival = self.time + gap
@@ -413,7 +471,9 @@ class LiveCrowd:
         if self._size > room and self.time >= self._wave_end:
             return 0  # after the wave a group that fits the target waits outside until there is room for all of it
         size, self._size = min(self._size, room), None
-        p = self._new_person(self._choose_booths())
+        intent = cr.intention(self.rng)
+        p = self._new_person(self._choose_booths(intent))
+        p.intent = intent
         try:
             p.aid = self._add_agent(spot, p)
         except RuntimeError:
@@ -425,6 +485,7 @@ class LiveCrowd:
             p.group = p.tag
             for _ in range(size - 1):  # members share the leader's plan; they spawn one per tick
                 m = self._new_person([])
+                m.intent = intent
                 r, a = self.rng.uniform(*SLOT_RADIUS), self.rng.uniform(math.pi / 2, 3 * math.pi / 2)
                 m.group, m.phase, m.slot = p.tag, "follow", (r * math.cos(a), r * math.sin(a))
                 p.members.append(m.tag)
@@ -446,10 +507,16 @@ class LiveCrowd:
         self._door_queue.pop(0)
         m.goal, m.path, m.ref_d, m.ref_t = spot, [spot], math.inf, self.time
 
-    def _choose_booths(self) -> list[str]:
-        k = min(self.rng.randint(*BOOTHS_PER_PERSON), len(self._booths))
+    def _choose_booths(self, intent: str = "browser") -> list[str]:
+        """The booths an arrival plans to visit, by its intention (popularity x a random interest picks which)."""
         weights = {b.id: max(b.popularity, 0.0) * self.rng.random() for b in self._booths.values()}
         plan = []
+        if intent == "pitch" and cr.PITCH_BOOTH in self._booths:
+            plan.append(cr.PITCH_BOOTH)  # the talk first, then maybe one more booth
+            k = 1 + (1 if self.rng.random() < cr.PITCH_EXTRA_PROB else 0)
+        else:
+            k = self.rng.randint(*cr.INTENTIONS[intent]["booths"])
+        k = min(max(k, 1), len(self._booths))
         for _ in range(k):
             ids = [i for i in weights if i not in plan and weights[i] > 0]
             if not ids:
@@ -473,10 +540,13 @@ class LiveCrowd:
             if p.stay_until == math.inf and p.group in (None, p.tag):
                 self._all_in(p)  # also a leader whose last member was dropped: its stay starts counting
             if self.time >= p.stay_until:
+                booth = p.booth
                 self._end_stay(p)
                 for m in self._members(p):
-                    if m.phase == "stay":  # the whole group leaves the booth in the same tick
-                        self._end_stay(m)
+                    if m.phase == "stay" or m.phase == "drift" or (m.phase == "walk" and m.booth == booth):
+                        if m.phase == "stay":  # the whole group leaves the booth in the same tick
+                            self._end_stay(m)
+                        m.booth = None  # a member off on its own (drifting, or on its way back) joins in too
                         m.phase, m.path, m.route_t, m.follow_t, m.ref_d = "follow", [], -math.inf, 0.0, math.inf
                 self._next_leg(p)
             else:
@@ -487,13 +557,21 @@ class LiveCrowd:
                 p.phase = "walk"
                 self._route(p, p.goal)
             return
+        if p.phase in ("look", "chat"):
+            if self.time >= p.until:
+                p.phase, p.shuffle_to = "walk", None
+                self._route(p, p.goal)
+            return
+        if p.phase == "drift":
+            self._drift(p, pos)
+            return
         if p.phase == "wait":
             if self._wait(p, pos):
                 return
         elif p.phase == "walk":
             if p.group not in (None, p.tag) and self._member_stuck(p, pos, p.goal):
                 return
-            if self._roll_stops(p, pos):
+            if self._roll_stops(p, pos) or self._turn_back(p, pos) or self._look_around(p, pos):
                 return
         d = math.dist(pos, p.goal)
         if d < (LEAVE_REACHED if p.phase == "leave" else REACHED) and not self._short_of_strip(p, pos):
@@ -523,7 +601,7 @@ class LiveCrowd:
 
     def _occupancy(self, booth_id: str) -> int:
         """People using the booth: walking to it, standing at it, or paused on the way (a stop keeps the slot)."""
-        return sum(1 for q in self.people.values() if q.booth == booth_id and q.phase in ("walk", "stay", "stop"))
+        return sum(1 for q in self.people.values() if q.booth == booth_id and q.phase in ("walk", "stay") + PAUSED)
 
     def _full(self, booth: Booth, p: _Person) -> bool:
         """No room for p (and its group) at the booth; an empty booth always takes a group."""
@@ -556,6 +634,10 @@ class LiveCrowd:
             if b.id in p.rolled or b.id == p.booth or b.area.distance_outside(*pos) > cr.BROWSE_ZONE_M:
                 continue
             p.rolled.add(b.id)
+            if (p.back is None and b.id not in p.plan and b.id not in p.visited
+                    and self.rng.random() < cr.TURN_BACK_PROB):  # passed it, then thinks better of it
+                p.back = (b.id, self.time + self.rng.uniform(*cr.TURN_BACK_AFTER_S))
+                continue
             if self.rng.random() < cr.STOP_PROB:
                 secs = cr.stop_duration(self.rng)
                 p.phase, p.stop_until, p.shuffle_to = "stop", self.time + secs, None
@@ -638,10 +720,12 @@ class LiveCrowd:
     def _stay(self, p: _Person, pos) -> None:
         p.phase, p.gave_up = "stay", 0
         p.stay_start = self.time
+        if p.booth is not None:
+            p.visited.add(p.booth)
         if p.group in (None, p.tag):
-            p.stay_dwell = cr.dwell(self.rng)
+            p.stay_dwell = self._dwell(p)
             # a group's dwell starts once every member is in (see _all_in)
-            p.stay_until = math.inf if self._members(p) else self.time + p.stay_dwell
+            p.stay_until = math.inf if self._members(p) else self._stay_end(p)
         else:
             p.stay_until = math.inf  # members end their stay with the leader
         spot = self._inside_strip(p, pos)
@@ -670,7 +754,7 @@ class LiveCrowd:
             self._leave(p)
             return
         p.phase = "walk"
-        if browse and self.rng.random() < BROWSE_PROB:
+        if browse and self.rng.random() < cr.INTENTIONS[p.intent]["wander"]:
             p.booth = None
             self._route(p, self._random_point())
             return
@@ -705,6 +789,147 @@ class LiveCrowd:
             self._route(p, self._leave_point(p))
         else:
             p.goal = self._leave_point(p)
+
+    # ------------------------------------------------------------ intentions and lively behaviours
+
+    def _dwell(self, p: _Person) -> float:
+        """How long p's unit stands at its booth: the talk for a pitch listener at Startup Alley, else by intention."""
+        if p.intent == "pitch" and p.booth == cr.PITCH_BOOTH:
+            return max(cr.DWELL_MIN, cr.talk_end(self.time) - self.time)
+        return cr.intent_dwell(self.rng, p.intent)
+
+    def _stay_end(self, p: _Person) -> float:
+        if p.intent == "pitch" and p.booth == cr.PITCH_BOOTH:
+            return cr.talk_end(self.time)  # stays until the end of the talk (the next one if this one is nearly over)
+        return self.time + p.stay_dwell
+
+    def _free_to_pause(self, p: _Person, pos) -> bool:
+        """A solo person or leader walking, outside the doorway and the entry aisle (the way in stays clear)."""
+        return (p.phase == "walk" and p.group in (None, p.tag) and p.aid is not None
+                and not self._in_entry(pos) and not self._in_aisle(pos))
+
+    def _look_around(self, p: _Person, pos) -> bool:
+        """Now and then a walker pauses 2-6 s to look around (browsers often, goal-directed people rarely)."""
+        rate = cr.INTENTIONS[p.intent]["look"] / 60.0
+        if not self._free_to_pause(p, pos) or math.dist(pos, p.goal) < 1.0 or self.rng.random() >= rate * self.dt:
+            return False
+        secs = self.rng.uniform(*cr.LOOK_S)
+        p.phase, p.until, p.shuffle_to = "look", self.time + secs, None
+        self.sim.agent(p.aid).target = tuple(pos)
+        self.looks.append((p.tag, self.time, secs))
+        return True
+
+    def _turn_back(self, p: _Person, pos) -> bool:
+        """A walker who passed a booth a few seconds ago goes back to it (its current booth waits in the plan)."""
+        if p.back is None or self.time < p.back[1] or p.group not in (None, p.tag):
+            return False
+        bid, p.back = p.back[0], None
+        booth = self._booths[bid]
+        if bid == p.booth or self._full(booth, p) or self._in_entry(pos):
+            return False
+        if p.booth is not None:
+            p.plan.insert(0, p.booth)
+        p.booth = bid
+        self._route(p, self._standing_point(booth, ignore=p.tag))
+        self.turn_backs.append((p.tag, bid, self.time))
+        return True
+
+    def _lively(self) -> None:
+        """Once a second: two walkers who meet may stop to chat; a group member standing with its group may drift off."""
+        walkers = []
+        for p in self.people.values():
+            if p.aid is None:
+                continue
+            pos = tuple(self.sim.agent(p.aid).position)
+            if (self._free_to_pause(p, pos) and p.cmd > 0.2 and p.chats < (2 if p.intent == "social" else 1)
+                    and not any(b.area.contains(*pos) for b in self._booths.values())):
+                walkers.append((p, pos))
+            elif p.phase == "stay" and p.group not in (None, p.tag):
+                self._maybe_drift(p, pos)
+        for i, (a, pa) in enumerate(walkers):
+            if a.phase != "walk":
+                continue
+            for b, pb in walkers[i + 1:]:
+                if b.phase != "walk" or math.dist(pa, pb) > cr.CHAT_M:
+                    continue
+                w = (cr.INTENTIONS[a.intent]["chat"] + cr.INTENTIONS[b.intent]["chat"]) / 2
+                if self.rng.random() < cr.CHAT_RATE * w:
+                    self._chat(a, pa, b, pb)
+                    break
+
+    def _chat(self, a: _Person, pa, b: _Person, pb) -> None:
+        """a and b stop and chat for 20-90 s, each stepping towards the other to stand about 0.6 m apart."""
+        secs = self.rng.uniform(*cr.CHAT_S)
+        d = max(1e-6, math.dist(pa, pb))
+        ux, uy = (pb[0] - pa[0]) / d, (pb[1] - pa[1]) / d
+        mid = ((pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2)
+        half = max(0.3, (a.radius + b.radius) / 2 + 0.1)
+        for q, pos, sgn in ((a, pa, -1.0), (b, pb, 1.0)):
+            q.phase, q.until, q.chats = "chat", self.time + secs, q.chats + 1
+            spot = (mid[0] + sgn * ux * half, mid[1] + sgn * uy * half)
+            if (math.dist(spot, pos) < d / 2 + 0.05 and self.safe.contains(Point(spot)) and not self._in_entry(spot)
+                    and not self._in_aisle(spot) and self._is_free(spot, ignore=q.tag, margin=0.0)):
+                q.shuffle_to = spot
+                self.sim.agent(q.aid).target = spot
+            else:
+                q.shuffle_to = None
+                self.sim.agent(q.aid).target = tuple(pos)
+        self.chats.append((a.tag, b.tag, self.time, secs))
+
+    def _maybe_drift(self, m: _Person, pos) -> None:
+        """A member standing with its group wanders up to DRIFT_M off for 10-40 s (another booth, a look round)."""
+        leader = self.people.get(m.group)
+        if (leader is None or leader.aid is None or leader.phase != "stay" or leader.stay_until == math.inf
+                or leader.stay_until - self.time < 15.0 or self.rng.random() >= cr.DRIFT_RATE):
+            return
+        until = min(self.time + self.rng.uniform(*cr.DRIFT_S), leader.stay_until - 3.0)
+        if until - self.time < 5.0:
+            return
+        spot = None
+        for b in self._booths.values():
+            if b.id != leader.booth and b.area.distance_outside(*pos) <= cr.DRIFT_M - 0.5:
+                cand = self._standing_point(b, ignore=m.tag)
+                if math.dist(cand, pos) <= cr.DRIFT_M and self._is_free(cand, ignore=m.tag):
+                    spot = cand
+                    break
+        for _ in range(8 if spot is None else 0):
+            r, a = self.rng.uniform(1.5, cr.DRIFT_M), self.rng.uniform(0.0, 2 * math.pi)
+            cand = (pos[0] + r * math.cos(a), pos[1] + r * math.sin(a))
+            if (self.safe.contains(Point(cand)) and not self._in_entry(cand) and not self._in_aisle(cand)
+                    and self._is_free(cand, ignore=m.tag)):
+                spot = cand
+                break
+        if spot is None:
+            return
+        self._end_stay(m)
+        m.phase, m.drift_until = "drift", until
+        m.ref_d, m.ref_t = math.inf, self.time  # the member stuck clock starts now, not when it last walked
+        self._route(m, spot)
+        self.drifts.append((m.tag, self.time, until - self.time))
+
+    def _drift(self, p: _Person, pos) -> None:
+        """A drifting member: walk to its spot and stand; back to the group when the time is up or the group moves on."""
+        leader = self.people.get(p.group) if p.group else None
+        if leader is None or leader.aid is None:  # the group is gone: carry on alone
+            p.phase, p.group = "walk", None
+            self._next_leg(p)
+            return
+        if self._member_stuck(p, pos, p.goal):  # cannot get anywhere: drops out of the group like any member
+            return
+        if self.time >= p.drift_until or leader.phase != "stay":
+            if leader.phase == "stay" and leader.booth is not None:
+                p.phase, p.booth, p.ref_d = "walk", leader.booth, math.inf  # rejoin the group at its booth
+                self._route(p, self._standing_point(self._booths[p.booth], ignore=p.tag))
+            else:
+                p.phase, p.path, p.route_t, p.follow_t, p.ref_d = "follow", [], -math.inf, 0.0, math.inf
+            return
+        agent = self.sim.agent(p.aid)
+        if math.dist(pos, p.goal) < REACHED:
+            p.path = [p.goal]
+            agent.target = p.goal
+        elif len(p.path) > 1 and math.dist(pos, p.path[0]) < WAYPOINT_REACHED:
+            p.path.pop(0)
+            agent.target = p.path[0]
 
     # ------------------------------------------------------------ groups
 
@@ -795,7 +1020,7 @@ class LiveCrowd:
         plan = list(leader.plan) if leader is not None else []
         self._unlink(p)
         p.plan = plan
-        if p.phase == "follow":
+        if p.phase in ("follow", "drift"):
             p.phase = "walk"
         self._next_leg(p)
         return True
@@ -813,7 +1038,7 @@ class LiveCrowd:
         """The leader's stay starts counting once every spawned member is standing at the booth."""
         members = self._members(leader)
         if all(m.phase == "stay" and m.booth == leader.booth for m in members):
-            leader.stay_until = self.time + leader.stay_dwell
+            leader.stay_until = self._stay_end(leader)
             for q in [leader] + members:
                 q.stay_start = self.time
 
@@ -848,7 +1073,7 @@ class LiveCrowd:
                 self._door_queue.remove(p)
             self._unlink(p)
             p.plan = plan
-            if p.phase == "follow":
+            if p.phase in ("follow", "drift"):
                 p.phase, p.goal = "walk", spot
             return
         heirs = [self.people[t] for t in p.members if t in self.people]
@@ -1054,7 +1279,8 @@ class LiveCrowd:
     def _in_aisle(self, pt) -> bool:
         """The entry aisle: the walkway just inside the door, not counting a booth's own strip."""
         d0, d1 = self.venue.door
-        return (pt[1] < ENTRY_DEPTHS[-1] + 1.2 and d0 - 0.4 <= pt[0] <= d1 + 1.5
+        lo, hi = (d0 - 0.4, d1 + 1.5) if (d0 + d1) / 2 < self.venue.width / 2 else (d0 - 1.5, d1 + 0.4)  # towards the room
+        return (pt[1] < ENTRY_DEPTHS[-1] + 1.2 and lo <= pt[0] <= hi
                 and not any(b.area.contains(*pt) for b in self._booths.values()))
 
     def _in_entry(self, pt) -> bool:
@@ -1081,14 +1307,17 @@ class LiveCrowd:
         return None
 
     def _standing_point(self, booth: Booth, ignore: str | None) -> tuple[float, float]:
-        taken = [q.goal for q in self.people.values() if q.tag != ignore and q.booth == booth.id and q.phase != "wait"]
+        me = self.people[ignore].radius if ignore in self.people else cr.RADIUS_RANGE[1]
+        taken = [(q.goal, q.radius) for q in self.people.values()
+                 if q.tag != ignore and q.booth == booth.id and q.phase != "wait"]
         a = booth.area
         fallback = None
         for _ in range(40):
             cand = (self.rng.uniform(a.x0, a.x1), self.rng.uniform(a.y0, a.y1))
             if not _in_area(booth, *cand) or not self.safe.contains(Point(cand)):
                 continue
-            if all(math.dist(cand, t) >= MIN_GAP for t in taken) and self._is_free(cand, ignore=ignore, margin=0.0):
+            if (all(math.dist(cand, t) >= me + r + GAP_MARGIN for t, r in taken)
+                    and self._is_free(cand, ignore=ignore, margin=0.0)):  # body clearance only: people stand close
                 return cand  # (nobody's goal and nobody standing there now)
             fallback = fallback or cand
         return fallback or self._snap((a.x0 + a.x1) / 2, (a.y0 + a.y1) / 2)

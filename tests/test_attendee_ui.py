@@ -9,7 +9,7 @@ import pytest
 from report_seed import call, control, post, realtime
 
 EDGEMIND = (1.3, 2.8)
-NEAR_DOOR = (1.0, 0.5)
+NEAR_DOOR = (8.0, 0.5)
 RF6 = [(1.2, 5.3), (1.3, 5.3), (1.4, 5.3), (1.2, 5.45), (1.3, 5.45), (1.4, 5.45)]
 
 

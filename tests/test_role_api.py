@@ -161,7 +161,7 @@ def test_ventilation_control_validation(client):
 
 def test_attendee_people_lists_no_tags_in_realtime(client, app, clock):
     step(client, app, clock, {"A1": (3.0, 1.5), "B1": (6.0, 4.0)}, 1)
-    step(client, app, clock, {"B1": (1.0, 0.5)}, 1)
+    step(client, app, clock, {"B1": (8.0, 0.5)}, 1)
     step(client, app, clock, {}, 6)                   # B1 left by the door: it has a summary now
     assert app.state.attendee.summary_url("B1") is not None
     data = client.get("/api/attendee/people").json()
@@ -311,7 +311,7 @@ def test_network_control_refused_without_token(remote, app):
 def summary_frame(client, app, clock, tag):
     with client.websocket_connect(f"/ws/attendee?tag={tag}") as ws:
         step(client, app, clock, {tag: EDGE}, 6)
-        step(client, app, clock, {tag: (1.0, 0.5)}, 1)
+        step(client, app, clock, {tag: (8.0, 0.5)}, 1)
         step(client, app, clock, {}, 6)
         for _ in range(80):
             f = ws.receive_json()

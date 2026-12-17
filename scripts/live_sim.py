@@ -5,7 +5,8 @@
 Steps a JuPedSim crowd (backend/live_crowd.py) in real time. Every 0.2 s it sends, on one WebSocket:
   * {"source": "live-sim", "kind": "simulated", "positions": [...]}: noisy UWB-like readings (backend/uwb_model.py,
     5 Hz per tag, body-blocked links, dropouts) that have *arrived* by then, each with t = its measurement time;
-  * {"source": "live-sim", "kind": "truth", "positions": [...]}: the exact positions.
+  * {"source": "live-sim", "kind": "truth", "positions": [...]}: the exact positions, each with the person's
+    "intent" (pitch / talker / browser / goal / social), so the Live demo can show the crowd's variety.
   * "left": [...] on the first simulated message of a send: people who left by the door, sent only once their last
     in-flight UWB reading has been sent, so a late reading never brings them back.
 Messages hold at most 500 positions. The socket's {"accepted": n} / {"error": ...} replies are read and ignored;
@@ -134,7 +135,8 @@ class LiveSim:
         released = [t for t in self._pending_left if t not in waiting]
         self._pending_left = [t for t in self._pending_left if t in waiting]
         sim = [{"tag": r.tag, "x": r.x, "y": r.y, "t": round(r.t_measured, 3)} for r in arrived]
-        truth = [{"tag": t, "x": x, "y": y, "t": round(now, 3)} for t, x, y in exact]
+        intents = self.crowd.intents()
+        truth = [{"tag": t, "x": x, "y": y, "t": round(now, 3), "intent": intents.get(t)} for t, x, y in exact]
         sim_msgs = _chunks(SOURCE, "simulated", sim)
         if released:
             sim_msgs[0]["left"] = released
