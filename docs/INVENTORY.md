@@ -147,6 +147,19 @@ design documents are listed once below. Generated evidence folders are one row e
 | `dist/density-methods.js` | Research lab | Density methods page `#density`, loaded by `dist/index.html` | keep |
 | `tests/density_sets.py` | Package | Shared point sets for the `tests/test_density_*.py` files | keep |
 | `tests/test_density_geom.py`, `tests/test_density_methods.py`, `tests/test_density_budget.py`, `tests/test_density_alerts.py`, `tests/test_density_score.py`, `tests/test_density_hub.py`, `tests/test_density_api.py`, `tests/test_density_ui.py`, `tests/test_density_compare.py` | Package | The suite (`pytest`) for the density methods, alerts, scorer, hub, API, UI and compare script | keep |
+| `backend/environment.py` | Live demo | Estimated CO₂ and temperature from occupancy (`RoomAir`); `backend/event_stats.py`, `tests/test_environment.py` | keep |
+| `backend/event_stats.py` | Live demo | Live event stats (attendance, flows, booths, groups, safety, air, who left); `backend/attendee.py` (`DemoHub`), `tests/test_event_stats.py` | keep |
+| `backend/reports.py` | Live demo | Event, booth and personal report builders; `backend/attendee.py`, `tests/test_reports.py` | keep |
+| `backend/report_archive.py` | Live demo | Report JSON files per mode and event, last 5 kept; `backend/attendee.py`, `backend/role_api.py` | keep |
+| `backend/report_html.py` | Live demo | Self-contained report HTML; `backend/role_api.py` (`/reports/...`), `tests/test_report_html.py` | keep |
+| `backend/svg_charts.py` | Live demo | Inline SVG charts for `backend/report_html.py` | keep |
+| `backend/roles.py` | Live demo | Exhibitor codes and the attendee and exhibitor frames; `backend/attendee_api.py`, `backend/role_api.py`, `tests/test_roles.py` | keep |
+| `backend/role_api.py` | Live demo | `/ws/attendee`, `/ws/exhibitor`, `/exhibitor`, `/api/exhibitor/*`, `/api/demo/links`, `/api/demo/events`, `/api/attendee/people`, `/reports/*`; registered by `backend/attendee_api.py` | keep |
+| `dist/organizer.js` | Live demo | Organizer app additions on `#demo` (Safety, Air, Trends, Reports & links, End event); `dist/index.html`, `tests/test_organizer_ui.py` | keep |
+| `dist/role-pages.js` | Live demo | The dashboard's Exhibitor and Attendee pages (`#exhibitor`, `#attendee`); `dist/index.html`, `tests/test_role_pages_ui.py` | keep |
+| `dist/exhibitor.html`, `dist/exhibitor.js`, `dist/exhibitor.css` | Live demo | The Exhibitor app, served at `/exhibitor` by `backend/role_api.py`; `tests/test_exhibitor_ui.py`, `checks/verify-demo.py` | keep |
+| `tests/report_fixtures.py`, `tests/report_seed.py` | Package | Shared helpers: a recorded event for the report tests, and seeding a live test server over HTTP for the browser tests | keep |
+| `tests/test_environment.py`, `tests/test_event_stats.py`, `tests/test_event_stats_budget.py`, `tests/test_reports.py`, `tests/test_report_html.py`, `tests/test_event_lifecycle.py`, `tests/test_roles.py`, `tests/test_role_streams.py`, `tests/test_role_api.py`, `tests/test_report_pages_ui.py`, `tests/test_role_pages_ui.py`, `tests/test_organizer_ui.py`, `tests/test_exhibitor_ui.py`, `tests/test_attendee_ui.py` | Package | The suite (`pytest`) for the role apps and reports | keep |
 
 ### Summary of `unused` rows (what Task 2 deletes)
 
@@ -172,6 +185,10 @@ Removed in Task 2: every `unused` row above (the files are gone from the tree).
 | Page | Part | Positions? | Switch | How |
 | --- | --- | --- | --- | --- |
 | Monitor `#demo` (+ `/phone.html`) | Live demo | yes | enabled (done: `#demo-noise`) | `/api/demo/control` action `noise`; phone follows the demo's state, no own switch |
+| Exhibitor `#exhibitor` (dashboard page) and the Exhibitor app `/exhibitor` | Live demo | no (counts for one booth) | none: an info chip `.noise-info` shows UWB noise On or Off (`#ex-noise`) | read from the exhibitor frame's `noise` |
+| Attendee `#attendee` (dashboard page) | Live demo | yes (the phone preview) | enabled (`#attendee-noise`) | `/api/demo/control` action `noise`, as on `#demo` |
+| Stand-alone Attendee app `/phone.html` | Live demo | yes (only your own position) | none: a read-only chip `.ph-noise` | read from the attendee frame's `noise` |
+| Report pages `/reports/...` | Live demo | no (counts and averages) | none: the assumptions line says how long noise was On | the event's `noise_on_s` |
 | Live Monitor `#live` | Research lab | yes | enabled for JuPedSim replays; disabled for scripted runs ("exact paths, no UWB track") (done: `#live-noise`) | `/api/control` `fog_input` `uwb`/`truth` (`simulator.Session.set_fog_input`) |
 | Experiments & Results `#experiments` | Research lab | no (tables, sigma study) | none | none |
 | Density methods `#density` | Research lab | no (scores from `evaluation/density_methods.json`) | none: shows UWB noise On and Off side by side | none |

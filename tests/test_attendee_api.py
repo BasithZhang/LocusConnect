@@ -16,7 +16,7 @@ from backend.demo_venue import Alignment
 BOOTH = "edgemind"
 BOOTH_SPOT = (1.3, 2.8)  # inside EdgeMind AI's presence strip
 JPEG = b"\xff\xd8\xff\xe0" + b"0" * 100
-SNAPSHOT_KEYS = {"mode", "sources", "auto_reset", "follow", "tags", "truth", "booths",
+SNAPSHOT_KEYS = {"mode", "sources", "auto_reset", "follow", "tags", "truth", "booths", "event", "stats", "env",
                  "events", "feed", "heat", "sources_status", "sim"}
 
 

@@ -404,3 +404,14 @@ def test_sources_are_pruned_and_capped(hub):
     assert len(hub._seen) == 32
     assert ("s99", "actual") in hub._seen and ("s0", "actual") not in hub._seen
     assert len(hub.source_status(1110.0)) == 32
+
+
+def test_ingest_left_is_queued_for_used_kind_only(hub):
+    hub.ingest(IngestMessage(source="live-sim", kind="simulated", positions=[], left=["S001"]), 5.0)
+    assert hub._states["simulation"].left_reports == [("S001", 5.0)]
+    hub.set_mode("realtime")
+    hub.set_sources(True, False)
+    hub.ingest(IngestMessage(source="live-sim", kind="simulated", positions=[], left=["S002"]), 6.0)
+    assert hub._states["realtime"].left_reports == []
+    with pytest.raises(ValidationError):
+        IngestMessage(source="s", kind="simulated", positions=[], left=["x" * 33])

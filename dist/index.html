@@ -26,7 +26,9 @@
 <script src="testtag.js" defer></script>
 <script src="phone.js" defer></script>
 <script src="demo.js" defer></script>
+<script src="organizer.js" defer></script>
 <script src="density-methods.js" defer></script>
+<script src="role-pages.js" defer></script>
 <script src="ui-help.js" defer></script>
 </head>
 <body>
@@ -38,8 +40,9 @@
       <span>LocusConnect<small>CROWD MONITOR</small></span>
     </a>
     <nav aria-label="Pages of this part">
-      <a class="nav-link" href="#demo" data-page="demo" data-part="demo"><span class="nav-icon" aria-hidden="true">◉</span><span class="nav-label">Monitor</span></a>
-      <a class="nav-link" href="phone.html" target="_blank" rel="noopener" data-part="demo"><span class="nav-icon" aria-hidden="true">▯</span><span class="nav-label">Phone page</span></a>
+      <a class="nav-link" href="#demo" data-page="demo" data-part="demo"><span class="nav-icon" aria-hidden="true">◉</span><span class="nav-label">Organizer</span></a>
+      <a class="nav-link" href="#exhibitor" data-page="exhibitor" data-part="demo"><span class="nav-icon" aria-hidden="true">▤</span><span class="nav-label">Exhibitor</span></a>
+      <a class="nav-link" href="#attendee" data-page="attendee" data-part="demo"><span class="nav-icon" aria-hidden="true">▯</span><span class="nav-label">Attendee</span></a>
       <a class="nav-link" href="#venue" data-page="venue" data-part="venue" hidden><span class="nav-icon" aria-hidden="true">▣</span><span class="nav-label">Venue Simulation</span></a>
       <a class="nav-link" href="#insights" data-page="insights" data-part="venue" hidden><span class="nav-icon" aria-hidden="true">◫</span><span class="nav-label">Crowd Insights</span></a>
       <a class="nav-link" href="#operations" data-page="operations" data-part="venue" hidden><span class="nav-icon" aria-hidden="true">◈</span><span class="nav-label">Live Operations</span></a>
@@ -175,8 +178,36 @@
         <div id="cc-root"><p class="ins-empty">Loading…</p></div>
       </section>
       <section id="page-demo" class="page" hidden aria-labelledby="demo-title">
-        <div class="page-heading"><div><div class="eyebrow">UWB POSITION → BOOTH VISITS · REVIEWS · HEATMAP</div><h1 id="demo-title">Monitor</h1><p>The visitor's phone beside the organizer's monitor, in the Classroom Tech Expo (9 m × 7 m). Simulation uses a live simulated crowd; Real-time uses actual tags.</p></div></div>
+        <div class="page-heading"><div><div class="eyebrow">UWB POSITION → BOOTH VISITS · REVIEWS · HEATMAP</div><h1 id="demo-title">Organizer</h1><p>The visitor's phone beside the organizer's monitor, in the Classroom Tech Expo (9 m × 7 m). Simulation uses a live simulated crowd; Real-time uses actual tags.</p></div></div>
         <div id="demo-root"><p class="ins-empty">Loading…</p></div>
+      </section>
+      <section id="page-exhibitor" class="page" hidden aria-labelledby="exhibitor-title">
+        <div class="page-heading"><div><div class="eyebrow">EXHIBITOR APP · ONE BOOTH, NO POSITIONS</div><h1 id="exhibitor-title">Exhibitor</h1><p>What one exhibitor sees on their own phone or tablet: their booth's visitors, queue and reviews live, and their booth report after the event.</p></div></div>
+        <div class="role-bar">
+          <label for="ex-booth"><span class="demo-label">Booth</span><select id="ex-booth" title="Choose the booth whose exhibitor app is shown below."></select></label>
+          <button type="button" class="button demo-small" id="ex-open" title="Open this booth's exhibitor app in a new tab.">Open in new tab</button>
+          <button type="button" class="button demo-small" id="ex-copy" title="Copy this booth's private link.">Copy link</button>
+          <span class="noise-info" id="ex-noise" title="UWB noise is set on the Organizer page. The exhibitor app shows counts only, no positions.">UWB noise On</span>
+          <span class="role-feedback" id="ex-feedback" role="status"></span>
+        </div>
+        <div class="role-layout">
+          <div class="panel role-qr-panel"><div class="panel-header"><div><h2>Booth QR code</h2><p>Give this to the exhibitor; each booth has its own private code for this server run.</p></div></div><div id="ex-qr" class="role-qr"></div></div>
+          <div class="role-preview"><iframe id="ex-frame" title="Exhibitor app preview"></iframe></div>
+        </div>
+      </section>
+      <section id="page-attendee" class="page" hidden aria-labelledby="attendee-title">
+        <div class="page-heading"><div><div class="eyebrow">ATTENDEE APP · YOUR POSITION ONLY</div><h1 id="attendee-title">Attendee</h1><p>What a visitor sees on their phone: where they are, booths near them, how busy and how fresh the room is, and their own summary when they leave.</p></div></div>
+        <div class="role-bar" id="at-bar">
+          <label for="at-person"><span class="demo-label">Person</span><select id="at-person" title="Choose which person's phone is shown below; people who left show their summary."></select></label>
+          <button type="button" class="button demo-small" id="at-open" title="Open this person's phone page in a new tab.">Open in new tab</button>
+          <button type="button" class="button demo-small" id="at-copy" title="Copy the link to this person's phone page.">Copy link</button>
+          <span class="role-feedback" id="at-feedback" role="status"></span>
+        </div>
+        <p class="role-empty" id="at-empty" role="status" hidden>Nobody is sending positions. Start the simulated crowd on the Organizer page or add a test tag.</p>
+        <div class="role-layout">
+          <div class="panel role-qr-panel"><div class="panel-header"><div><h2>Phone QR code</h2><p>Open the attendee app on a phone on the same Wi-Fi, or <a href="phone.html" target="_blank" rel="noopener" title="Open the attendee phone page in a new tab.">open phone.html</a> here.</p></div></div><div id="at-qr" class="role-qr"></div></div>
+          <div class="role-phone"><iframe id="at-frame" title="Attendee phone preview" src="phone.html"></iframe></div>
+        </div>
       </section>
       <section id="page-portal" class="page" hidden aria-labelledby="portal-title">
         <div class="page-heading"><div><div class="eyebrow">EXHIBITOR PORTAL</div><h1 id="portal-title">Your booth report</h1><p>One booth's own numbers next to the venue average. Exhibitors see only their own booth.</p></div></div>

@@ -1,7 +1,8 @@
 /* How-to hints, tooltips and a plain-language glossary, shared by every page. Load last. */
 (() => {
   'use strict';
-  const PAGES = ['demo', 'venue', 'insights', 'operations', 'companion', 'portal', 'live', 'experiments', 'density', 'configuration'];
+  const PAGES = ['demo', 'exhibitor', 'attendee', 'venue', 'insights', 'operations', 'companion', 'portal', 'live', 'experiments',
+    'density', 'configuration', 'phone', 'exhibitor-app', 'report'];
 
   const GLOSSARY = {
     'σ': 'Sigma: the typical size of the position error, in metres.',
@@ -15,11 +16,22 @@
     'Recall': 'The share of real crowding that raised an alert.',
     'F1': 'One score from 0 to 1 combining how many real crowding cases were caught and how many alerts were right.',
     'UWB': 'Ultra-wideband: short-range radio tags and wall anchors that locate each person to about half a metre.',
-    'fog node': 'The local computer at the venue that counts people per cell and raises alerts; positions never leave it.'
+    'fog node': 'The local computer at the venue that counts people per cell and raises alerts; positions never leave it.',
+    'CO₂': 'Carbon dioxide that people breathe out; here it is estimated from the number of people, not measured, and shows how fresh the air is.',
+    'ppm': 'Parts per million: 1000 ppm means 0.1 % of the air.',
+    'dwell time': 'How long a visitor stays at a booth.',
+    'stoppers': 'People who stopped at the booth for a visit (4 s or more in front of it).',
+    'passers-by': 'People who came within 1.5 m of the booth but did not stop.',
+    'conversion rate': 'The share of people near a booth who stopped for a visit.',
+    'air changes per hour': 'How many times per hour the ventilation replaces the room\'s air; 3 is typical for a classroom.'
   };
 
   const HINTS = {
-    demo: 'Pick a mode, then walk into a booth. Choose a density Method and an Alert at level beside the heatmap; a crowded spot gets a red outline and a Live feed item.',
+    demo: 'Pick a mode, then walk into a booth. Choose a density Method and an Alert at level beside the heatmap; a crowded spot gets a red outline and a Live feed item. Press End event to build the event, booth and personal reports; Reset also ends the event and keeps them.',
+    exhibitor: 'Pick a booth to preview its exhibitor app, then give the exhibitor its QR code; each booth has its own private code.',
+    attendee: 'Pick a person to preview their phone. The UWB noise switch here changes the whole room, as on the Organizer page.',
+    phone: 'Pick who you are. The map shows only you; Room tells you how busy and how fresh the room is, and where crowds are.',
+    'exhibitor-app': 'These are your booth\'s numbers, live. When the organizer ends the event, your booth report appears under Reports.',
     venue: 'Choose a location and crowd behaviour, read the Plan tab, then open Live run and press Start to replay the crowd. Click a zone to see its numbers.',
     insights: 'Pick a venue run, then read booth footfall, visitor journeys and gate flow. Use the UWB noise switch to compare simulated readings with exact positions.',
     operations: 'This is the organizer\'s control room: each zone shows its risk now, with a 2 to 5 minute forecast. Click a zone for details.',
@@ -46,6 +58,22 @@
     '#demo-truth': 'Draw each person\'s exact position beside the UWB reading, to see the error.',
     '#demo-tab-booths': 'Show the booth list beside the map.',
     '#demo-tab-feed': 'Show the live feed of visits, reviews and photos.',
+    '#venue-threshold': 'People per m² at which a zone alerts (a whole number from 2 to 20).',
+    '#venue-threshold-apply': 'Apply this zone alert threshold.',
+    '#demo-tab-trends': 'Show attendance, flows and the estimated air over time.',
+    '#demo-tab-reports': 'Show reports of this and past events, and each booth\'s exhibitor link.',
+    '#demo-end-event': 'Freeze this mode\'s stats and build the event, booth and personal reports (asks first).',
+    '#demo-ach': 'Air changes per hour used by the CO\u2082 and temperature estimate (0.5 to 12).',
+    '#ex-booth': 'Choose the booth whose exhibitor app is shown below.',
+    '#ex-open': 'Open this booth\'s exhibitor app in a new tab.',
+    '#ex-copy': 'Copy this booth\'s private link.',
+    '#ex-mode': 'Simulation: a simulated crowd. Real-time: positions from real tags.',
+    '#ex-status': 'Live while the event runs; Event ended once the organizer ends it.',
+    '#ex-ended-link': 'Open your booth report in a new tab.',
+    '#ex-reports a': 'Open this booth report in a new tab.',
+    '#at-person': 'Choose which person\'s phone is shown below; people who left show their summary.',
+    '#at-open': 'Open this person\'s phone page in a new tab.',
+    '#at-copy': 'Copy the link to this person\'s phone page.',
     '.ph-change': 'Choose which person the phone follows.',
     '.ph-back': 'Go back to the map.',
     '.ph-rate': 'Rate and review this booth, or add a photo (only after visiting it).',
@@ -56,6 +84,9 @@
     '.ph-row': 'Show this booth on the phone, with its details.',
     '.ph-tabs button': 'Switch the phone screen.',
     '.ph-move-cb': 'Drag your own dot on the phone map to move yourself (Real-time only).',
+    '.ph-move-new': 'Make a new test tag and drag your own dot on the map (Real-time only).',
+    '.ph-ended-link': 'Open your summary as a page you can keep.',
+    '.ph-noise': 'Set by the organizer for the whole room. On: positions include simulated UWB error. Off: exact positions.',
     // Research lab
     '#show-truth': 'Draw each person\'s true position as a ring beside the UWB reading.',
     '#room-select': 'Choose the lab layout: an open room or a corridor with an intersection.',
@@ -137,7 +168,32 @@
 
   // ---- how-to hints -----------------------------------------------------------------------
   // The Live demo sizes its map to the window height, so its hint sits in the top bar instead of above the toolbar.
-  const onDemoPage = () => window.LocusParts.resolve(location.hash).page === 'demo';
+  const onDemoPage = () => !!window.LocusParts && window.LocusParts.resolve(location.hash).page === 'demo';
+  function makeHint(page) {
+    const aside = document.createElement('aside');
+    aside.className = 'howto';
+    aside.dataset.hint = page;
+    aside.setAttribute('aria-label', 'How to use this page');
+    const text = document.createElement('span');
+    text.className = 'howto-text';
+    text.innerHTML = '<strong>How to use</strong> ';
+    text.append(HINTS[page]);
+    text.title = HINTS[page];
+    const hide = document.createElement('button');
+    hide.type = 'button';
+    hide.className = 'howto-hide';
+    hide.title = 'Hide this hint';
+    hide.textContent = 'Hide';
+    hide.addEventListener('click', () => { dismiss(page); aside.remove(); });
+    aside.append(text, hide);
+    return aside;
+  }
+  // A hint at the top of `container` (standalone apps: the phone page, the exhibitor app), unless dismissed.
+  function hint(container, page) {
+    if (!container || !HINTS[page] || isDismissed(page)) return;
+    if (container.querySelector(':scope > .howto[data-hint="' + page + '"]')) return;
+    container.prepend(makeHint(page));
+  }
   function showHints() {
     PAGES.forEach(page => {
       const section = document.getElementById('page-' + page);
@@ -147,22 +203,7 @@
       const existing = document.querySelector('.howto[data-hint="' + page + '"]');
       if (isDismissed(page)) { if (existing) existing.remove(); return; }
       if (existing) { if (inBar) existing.hidden = !onDemoPage(); return; }
-      const aside = document.createElement('aside');
-      aside.className = 'howto';
-      aside.dataset.hint = page;
-      aside.setAttribute('aria-label', 'How to use this page');
-      const text = document.createElement('span');
-      text.className = 'howto-text';
-      text.innerHTML = '<strong>How to use</strong> ';
-      text.append(HINTS[page]);
-      text.title = HINTS[page];
-      const hide = document.createElement('button');
-      hide.type = 'button';
-      hide.className = 'howto-hide';
-      hide.title = 'Hide this hint';
-      hide.textContent = 'Hide';
-      hide.addEventListener('click', () => { dismiss(page); aside.remove(); });
-      aside.append(text, hide);
+      const aside = makeHint(page);
       const bar = document.querySelector('.topbar .topbar-badges');
       if (inBar && bar) { aside.hidden = !onDemoPage(); bar.before(aside); } else heading.after(aside);
     });
@@ -224,6 +265,7 @@
   // itself, on its <label>, or on its nearest [role=group].
   function untitledControls(asElements) {
     const roots = [document.querySelector('.topbar'), document.querySelector('.page:not([hidden])')].filter(Boolean);
+    if (!roots.length) roots.push(helpRoot() || document.body);
     const visible = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
     const out = [];
     roots.forEach(root => root.querySelectorAll('button, select, input:not([type=hidden]), textarea, a.button').forEach(el => {
@@ -239,10 +281,10 @@
   }
 
   // ---- wiring -----------------------------------------------------------------------------
+  const helpRoot = () => document.getElementById('main-content') || document.querySelector('[data-help-root]');
   function refresh() {
     showHints();
-    const main = document.getElementById('main-content');
-    annotate(main);
+    annotate(helpRoot());
     applyTooltips(document);
   }
   // Debounced 200 ms, but never starved: a page that re-renders faster than that still gets annotated each second.
@@ -260,7 +302,7 @@
     if (button) button.addEventListener('click', () => { forgetAll(); showHints(); });
     refresh();
     window.addEventListener('hashchange', refresh);
-    const main = document.getElementById('main-content');
+    const main = helpRoot();
     // Titles go on at once (live pages rebuild their controls several times a second); the glossary is debounced.
     const onChange = () => { applyTooltips(document); later(); };
     if (main) new MutationObserver(onChange).observe(main, { childList: true, subtree: true, characterData: true });
@@ -268,6 +310,6 @@
     if (bar) new MutationObserver(onChange).observe(bar, { childList: true, subtree: true });
   }
 
-  window.LocusHelp = { GLOSSARY, HINTS, TOOLTIPS, annotate, showHints, applyTooltips, untitledControls };
+  window.LocusHelp = { GLOSSARY, HINTS, TOOLTIPS, annotate, showHints, applyTooltips, untitledControls, hint };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

@@ -23,17 +23,21 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from backend.attendee import MAX_PHOTO_BYTES, MAX_TEXT, DemoHub, IngestMessage, NotVisited, PhotoTooLarge
+from backend.roles import attendee_frame, check_code, exhibitor_frame
+from backend.attendee import (MAX_PHOTO_BYTES, MAX_TEXT, DemoHub, EventEnded, IngestMessage, NotVisited,
+                              PhotoTooLarge)
 
 FRAME_S = 0.25          # 4 Hz snapshots
 SEND_TIMEOUT_S = 2.0
 QUEUE_LEN = 4           # frames or commands waiting for a slow client; the oldest is dropped
+CLOSE_KEY = "__close__"  # a queue item {CLOSE_KEY: code} makes a role socket's pump close the socket with that code
 MAX_PHOTO_B64 = (MAX_PHOTO_BYTES + 2) // 3 * 4 + 64   # base64 of 2 MB, plus room for a data-URL prefix
 
 _NEEDS: dict[str, set[str]] = {
     "mode": {"mode"}, "sources": {"actual", "simulated"}, "follow": {"tag"}, "reset": set(),
     "auto_reset": {"on"}, "people": {"n"}, "place": {"tag", "x", "y", "dragging"}, "clear_trails": set(),
     "hide": {"id"}, "sim_restart": set(), "noise": {"on"}, "density": {"method", "threshold"},
+    "end_event": set(), "ventilation": {"ach"},
 }
 
 
@@ -41,7 +45,7 @@ class DemoControl(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     action: Literal["mode", "sources", "follow", "reset", "auto_reset", "people", "place", "clear_trails", "hide",
-                    "sim_restart", "noise", "density"]
+                    "sim_restart", "noise", "density", "end_event", "ventilation"]
     mode: Literal["simulation", "realtime"] | None = None
     actual: bool | None = None
     simulated: bool | None = None
@@ -54,6 +58,7 @@ class DemoControl(BaseModel):
     id: str | None = Field(default=None, min_length=1, max_length=64)
     method: Literal["grid", "dbscan", "kde", "voronoi", "knn"] | None = None
     threshold: float | None = Field(default=None, ge=1, le=6, allow_inf_nan=False)
+    ach: float | int | None = Field(default=None, ge=0.5, le=12, allow_inf_nan=False)
 
     @model_validator(mode="after")
     def valid_payload(self):
@@ -142,6 +147,10 @@ class DemoStream:
         self.clock = time.time          # tests replace this with a fake clock
         self.viewers: set[asyncio.Queue] = set()   # /ws/demo clients
         self.senders: set[Outbox] = set()   # /ws/positions/ingest sockets (live simulator, kits)
+        self.attendees: dict[asyncio.Queue, str | None] = {}   # /ws/attendee clients -> their tag (or None)
+        self.exhibitors: dict[asyncio.Queue, str] = {}          # /ws/exhibitor clients -> their booth
+        self.exhibitor_codes: dict[asyncio.Queue, str] = {}     # the code each exhibitor socket was opened with
+        self.last: dict | None = None   # the latest snapshot (the exhibitor live API reads it)
 
     def frame(self) -> dict:
         now = self.clock()
@@ -151,10 +160,29 @@ class DemoStream:
             if self.hub.sim["status"] == "running":
                 self.hub.sim["people"] = self.hub.people   # people changes reach a running child as commands
         snap = self.hub.snapshot(now)
+        self.last = snap
         for q in self.viewers:
             _put(q, snap)
+        self.fan_out(snap)
         self.flush()
         return snap
+
+    def fan_out(self, snap: dict) -> None:
+        """Role frames: each attendee gets its own filtered frame, each exhibitor its booth's frame. An exhibitor socket
+        whose code is no longer valid (the codes changed) is told to close with 4403."""
+        hub = self.hub
+        for q, tag in list(self.attendees.items()):
+            _put(q, attendee_frame(snap, tag, hub.summary_url(tag)))
+        ev = snap.get("event") or {}
+        for q, booth in list(self.exhibitors.items()):
+            code = self.exhibitor_codes.get(q)
+            if not check_code(hub.codes, booth, code):
+                _put(q, {CLOSE_KEY: 4403})
+                continue
+            report = None
+            if ev.get("ended") is not None and ev.get("id"):
+                report = f"/reports/booth/{snap['mode']}/{ev['id']}/{booth}.html?code={code}"
+            _put(q, exhibitor_frame(snap, booth, hub.booth_items(booth), report))
 
     def flush(self) -> None:
         cmds = list(self.hub.commands)
@@ -284,7 +312,7 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
     def settings() -> dict:
         return {"mode": hub.mode, "sources": dict(hub.sources), "auto_reset": hub.auto_reset,
                 "follow": hub.follow, "people": hub.people, "noise": hub.noise,
-                "density": {"method": hub.density_method, "threshold": hub.density_threshold}}
+                "density": {"method": hub.density_method, "threshold": hub.density_threshold}, "ach": hub.ach}
 
     @application.get("/api/demo/venue")
     async def demo_venue():
@@ -337,17 +365,25 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
                 hub.set_noise(c.on)
             elif c.action == "density":
                 hub.set_density(c.method, float(c.threshold))
+            elif c.action == "end_event":
+                hub.end_event(stream.clock())
+            elif c.action == "ventilation":
+                hub.set_ventilation(c.ach)
             elif c.action == "sim_restart":
                 if sim is not None:
                     sim.restart(hub.people, hub.noise)
             else:
                 hub.hide(c.id)
+        except EventEnded as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
         except ValueError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         finally:
             stream.flush()
             if sim is not None and c.action in ("mode", "sources", "reset"):
                 sim.sync(hub)
+        if c.action in ("end_event", "ventilation"):
+            return settings() | {"event": hub.event_info()}
         return settings()
 
     @application.post("/api/demo/review")
@@ -386,4 +422,6 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
             raise HTTPException(status_code=404, detail="Photo not found.")
         return FileResponse(path, media_type="image/jpeg")
 
+    from backend.role_api import register_roles
+    register_roles(application, hub, stream)
     return stream

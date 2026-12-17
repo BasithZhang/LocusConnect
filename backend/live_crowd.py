@@ -190,6 +190,11 @@ class LiveCrowd:
                 self.sim.mark_agent_for_removal(p.aid)
         self._start_fresh(at=self.time)
 
+    def pop_left(self) -> list[str]:
+        """Tags removed at the door since the last call (people who left the room)."""
+        out, self._left = self._left, []
+        return out
+
     def pop_finished(self) -> list[tuple[str, str, float]]:
         """Booth stays that ended since the last call: (tag, booth_id, seconds stood)."""
         out, self._finished = self._finished, []
@@ -201,6 +206,7 @@ class LiveCrowd:
         self.people: dict[str, _Person] = {}
         self._pending: dict[str, tuple[float, float]] = {}
         self._finished: list[tuple[str, str, float]] = []
+        self._left: list[str] = []   # tags removed at the door, for pop_left()
         self.stops: list[tuple[str, str, float]] = []    # (tag, booth_id, seconds): unplanned stops started
         self.skipped: list[tuple[str, str, float]] = []  # (tag, booth_id, seconds waited): patience ran out
         self._door_queue: list[_Person] = []  # group members waiting to spawn at the door
@@ -753,6 +759,7 @@ class LiveCrowd:
     def _remove(self, p: _Person) -> None:
         self.sim.mark_agent_for_removal(p.aid)
         del self.people[p.tag]
+        self._left.append(p.tag)
         if p.group not in (None, p.tag):
             self._unlink(p)
 

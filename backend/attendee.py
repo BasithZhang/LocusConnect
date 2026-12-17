@@ -6,21 +6,29 @@ Plain object; the FastAPI routes and the 4 Hz loop live in attendee_api.py and a
 """
 from __future__ import annotations
 
+import logging
 import math
 import os
+import secrets
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from urllib.parse import quote
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from backend.attendee_store import ModeStore
-from backend.demo_venue import ROOT, DemoVenue
+from backend.demo_venue import ROOT, DemoVenue, nearest_booth  # noqa: F401  (re-exported)
 from backend.density import DEFAULT_THRESHOLD, DEMO_METHODS, LABELS, THRESHOLD_RANGE, Result, make_method
 from backend.density_alerts import AlertEvent, AlertTracker
 from backend.density_geom import Room
+from backend.environment import ACH_DEFAULT, RoomAir
+from backend.event_stats import EventStats
 from backend.heatmap import TrailMap, crowd_grid
+from backend.report_archive import ReportArchive, person_key
+from backend.roles import new_codes, room_view
+from backend.reports import booth_report, event_report, find_private, person_report, photo_uris
 from backend.presence import PresenceEvent, PresenceTracker, Visit
 
 Mode = Literal["simulation", "realtime"]
@@ -41,6 +49,13 @@ MAX_STARS = 5
 MAX_TEXT = 280
 MAX_PHOTO_BYTES = 2 * 1024 * 1024
 JPEG_MAGIC = b"\xff\xd8\xff"
+
+
+log = logging.getLogger(__name__)
+
+
+class EventEnded(Exception):
+    """End event refused: the event has already ended, or nobody was seen (HTTP 409)."""
 
 
 class NotVisited(Exception):
@@ -72,6 +87,8 @@ class IngestMessage(BaseModel):
     source: str = Field(min_length=1, max_length=64)
     kind: Literal["actual", "simulated", "truth"]
     positions: list[Pos] = Field(max_length=500)
+    left: list[Annotated[str, StringConstraints(min_length=1, max_length=32)]] = Field(default_factory=list,
+                                                                                       max_length=500)
 
 
 # ---------------------------------------------------------------- state
@@ -109,11 +126,10 @@ class _ModeState:
     alerts: AlertTracker = field(default_factory=AlertTracker)   # crowding alerts of this mode
     density: Result | None = None                                # the latest density result
     density_events: list[AlertEvent] = field(default_factory=list)
-
-
-def nearest_booth(venue: DemoVenue, x: float, y: float) -> str:
-    """The booth whose presence strip is nearest to (x, y); ties go to the first booth."""
-    return min(venue.booths, key=lambda b: b.area.distance_outside(x, y)).id
+    left_reports: list[tuple[str, float]] = field(default_factory=list)   # (tag, arrival): the simulator says they left
+    event: EventStats | None = None          # this mode's current event (None until its first tick)
+    event_id: str | None = None
+    summarised: set[str] = field(default_factory=set)   # tags whose personal summary is current
 
 
 class DemoHub:
@@ -138,6 +154,11 @@ class DemoHub:
         self._room = Room.from_venue(venue)
         self._states = {m: self._new_state(m) for m in MODES}
         self._seen: dict[tuple[str, str], float] = {}  # (source, kind) -> last arrival
+        self.archive = ReportArchive(self.root)
+        self.codes: dict[str, str] = new_codes(b.id for b in venue.booths)   # exhibitor codes, per server start
+        self.organizer_token: str = secrets.token_urlsafe(18)   # organizer routes from the network, per server start
+        self._items: dict[str, list[dict]] = {}   # booth -> visible reviews and photos this event (per frame)
+        self.ach: float = ACH_DEFAULT          # ventilation (air changes per hour): a room property, kept across Reset
 
     def _new_state(self, mode: str) -> _ModeState:
         return _ModeState(ModeStore(self.root / mode), PresenceTracker(self.venue),
@@ -175,8 +196,15 @@ class DemoHub:
         self.sources = {"actual": bool(actual), "simulated": bool(simulated)}
 
     def reset(self) -> None:
-        """Fresh start for the current mode only: files, photos, presence, fixes, trails, test tags."""
+        """Fresh start for the current mode only: files, photos, presence, fixes, trails, test tags. A running event
+        that has seen anyone is ended first (its reports are kept); the next tick starts a new event."""
         st = self._st
+        if st.event is not None and st.event.ended is None and st.event.so_far() > 0:
+            self.end_event(st.last_tick, by="reset")   # the stream's clock, not wall time
+        st.event, st.event_id = None, None
+        st.summarised.clear()
+        st.left_reports.clear()
+        self.archive.prune(self.mode, keep=5)
         st.store.clear()
         st.tracker.reset()
         st.latest.clear()
@@ -242,6 +270,7 @@ class DemoHub:
         if not self._used(msg.kind):
             return
         st = self._st
+        st.left_reports += [(tag, arrival) for tag in msg.left]
         align = self.venue.alignment.get(msg.source)
         target = st.truth if msg.kind == "truth" else st.latest
         for p in msg.positions:
@@ -324,8 +353,121 @@ class DemoHub:
         st.pending += events
         res = self._method().analyze([(f.x, f.y) for f in fixes.values()], self.density_threshold)
         st.density = res
-        st.density_events += st.alerts.update(now, res.hotspots)
+        new_alerts = st.alerts.update(now, res.hotspots)
+        st.density_events += new_alerts
+        self._event_tick(now, fixes, events, new_alerts)
         return events
+
+    # ---------------------------------------------------------- events and reports
+
+    def _ensure_event(self, now: float) -> EventStats:
+        st = self._st
+        if st.event is None:
+            st.event = EventStats(self.venue, now, self.ach)
+            st.event_id = self.archive.new_event_id(self.mode, now)
+            st.summarised.clear()
+        return st.event
+
+    def _event_tick(self, now: float, fixes: dict, events: list[PresenceEvent], new_alerts) -> None:
+        st = self._st
+        ev = self._ensure_event(now)
+        if ev.ended is not None:
+            st.left_reports.clear()
+            return
+        left = ev.observe(now, fixes, events, st.tracker.at_booth, self.noise)
+        ev.on_density(now, st.density, new_alerts, self.density_method, self.density_threshold)
+        for tag, t in st.left_reports:
+            if ev.mark_left(tag, t):
+                left.append(tag)
+        st.left_reports.clear()
+        for tag in [t for t in st.summarised if t in ev.people and ev.people[t].left_at is None]:
+            st.summarised.discard(tag)   # back in the room: the summary is rebuilt when they leave again
+        for tag in left:
+            self._summarise(tag, now)
+
+    def _check_private(self, report: dict, tags: set[str], what: str) -> bool:
+        found = find_private(report, tags)
+        if found:
+            if os.environ.get("PYTEST_CURRENT_TEST"):
+                raise AssertionError(f"{what} report holds private data at {found[:5]}")
+            log.error("%s report not written: private data at %s", what, found[:5])
+            return False
+        return True
+
+    def _summarise(self, tag: str, now: float) -> None:
+        st = self._st
+        ev = st.event
+        if ev is None or tag not in ev.people:
+            return
+        mine = [p for p in st.store.photos() if p["tag"] == tag and p["t"] >= ev.started]
+        rep = person_report(ev, tag, now, venue=self.venue, event_id=st.event_id, mode=self.mode,
+                            reviews=st.store.reviews(), photos=st.store.photos(),
+                            photo_uris=photo_uris(st.store, mine))
+        self.archive.write(self.mode, st.event_id, person_key(tag), rep)
+        st.summarised.add(tag)
+
+    def end_event(self, now: float | None = None, by: str = "end") -> str:
+        """Freeze the current mode's event and write its event, booth and personal reports. Returns the event id."""
+        st = self._st
+        now = time.time() if now is None else now
+        ev = st.event
+        if ev is None or ev.ended is not None:
+            raise EventEnded("The event has already ended.")
+        if ev.so_far() == 0:
+            raise EventEnded("Nobody has been seen in this event yet, so there is nothing to report.")
+        ev.freeze(now, by)
+        reviews, photos = st.store.reviews(), st.store.photos()
+        tags = set(ev.people)
+        report = event_report(ev, now, venue=self.venue, event_id=st.event_id, mode=self.mode,
+                              reviews=reviews, photos=photos)
+        if self._check_private(report, tags, "event"):
+            self.archive.write(self.mode, st.event_id, "event", report)
+        for b in self.venue.booths:
+            mine = [p for p in photos if p["booth_id"] == b.id and p["t"] >= ev.started]
+            br = booth_report(report, b.id, reviews=reviews, photos=photos, photo_uris=photo_uris(st.store, mine))
+            if self._check_private(br, tags, "booth"):
+                self.archive.write(self.mode, st.event_id, f"booth-{b.id}", br)
+        for tag in ev.people:
+            if tag not in st.summarised:
+                self._summarise(tag, now)
+        return st.event_id
+
+    def end_live_events(self, now: float | None = None, by: str = "shutdown") -> list[str]:
+        """End every mode's running event that has seen anyone (server shutdown), so its reports are not lost.
+        Returns the ids ended. The current mode is unchanged."""
+        done, keep = [], self.mode
+        try:
+            for mode in MODES:
+                ev = self._states[mode].event
+                if ev is None or ev.ended is not None or ev.so_far() == 0:
+                    continue
+                self.mode = mode          # end_event works on the current mode; set directly, so no auto-reset
+                done.append(self.end_event(now, by))
+        finally:
+            self.mode = keep
+        return done
+
+    def set_ventilation(self, ach) -> None:
+        RoomAir(1.0).set_ach(ach)          # validates (ValueError)
+        self.ach = float(ach)
+        for st in self._states.values():
+            if st.event is not None and st.event.ended is None:
+                st.event.set_ach(self.ach)
+
+    def summary_url(self, tag: str | None) -> str | None:
+        st = self._st
+        if tag is None or tag not in st.summarised or st.event_id is None:
+            return None
+        return f"/reports/me/{self.mode}/{st.event_id}/{quote(tag, safe='')}.html"
+
+    def event_info(self) -> dict:
+        st = self._st
+        ev = st.event
+        if ev is None:
+            return {"id": None, "mode": self.mode, "started": None, "ended": None, "ended_by": None, "report": None}
+        report = f"/reports/event/{self.mode}/{st.event_id}.html" if ev.ended is not None else None
+        return {"id": st.event_id, "mode": self.mode, "started": ev.started, "ended": ev.ended,
+                "ended_by": ev.ended_by, "report": report}
 
     def _note_source(self, msg: IngestMessage, arrival: float) -> None:
         seen = self._seen
@@ -453,6 +595,17 @@ class DemoHub:
         truth = [{"tag": tag, "x": r.x, "y": r.y} for tag, r in st.truth.items() if self._fresh(r, now)]
         events = [{"kind": e.kind, "tag": e.tag, "booth_id": e.booth_id, "t": e.t} for e in st.pending]
         st.pending = []
+        ev = self._ensure_event(now)
+        stats = ev.live(now)
+        env = stats.pop("env")
+        env["assumptions"] = ev.air.assumptions()
+        density = self._density()
+        n_fixes = sum(1 for t in tags if t["x"] is not None)
+        items: dict[str, list[dict]] = {}
+        for r in st.store.reviews() + st.store.photos():
+            if r["t"] >= ev.started:
+                items.setdefault(r["booth_id"], []).append(self._with_url(r))
+        self._items = items
         return {
             "mode": self.mode,
             "sources": dict(self.sources),
@@ -465,7 +618,16 @@ class DemoHub:
             "events": events,
             "feed": self._feed(),
             "heat": self._heat(now),
-            "density": self._density(),
+            "density": density,
             "sources_status": self.source_status(now),
             "sim": dict(self.sim),
+            "event": self.event_info(),
+            "stats": stats,
+            "env": env,
+            "room": room_view(self.venue, self._room, n_fixes, density, env),
+            "booth_names": {b.id: b.name for b in self.venue.booths},
         }
+
+    def booth_items(self, booth_id: str) -> list[dict]:
+        """The visible reviews and photos at that booth since the event started (as of the last snapshot)."""
+        return self._items.get(booth_id, [])

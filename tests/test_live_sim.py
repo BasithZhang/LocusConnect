@@ -279,3 +279,69 @@ def test_classic_crowd_still_runs():
     for _ in range(150):
         seen.update(t for t, _, _ in crowd.step(0.2))
     assert len(seen) >= 4
+
+
+# ---------------------------------------------------------------- departures (role apps, Task 6)
+
+def test_crowd_reports_who_left_by_the_door():
+    pytest.importorskip("jupedsim")
+    from backend.live_crowd import LiveCrowd
+    crowd = LiveCrowd(load_venue(), people=6, seed=3)
+    seen, left = set(), []
+    for i in range(int(120 / 0.2)):
+        if i == int(30 / 0.2):
+            crowd.set_people(0)
+        seen |= {t for t, _, _ in crowd.step(0.2)}
+        left += crowd.pop_left()
+    # everyone who is no longer in the room left by the door (a group member whose leader already left can stay on:
+    # existing crowd behaviour, untouched here); nobody is reported twice or while still inside
+    gone = seen - set(crowd.people)
+    assert gone and set(left) == gone and len(left) == len(set(left))
+    assert crowd.pop_left() == []
+    crowd.set_people(3)
+    for _ in range(50):
+        crowd.step(0.2)
+    crowd.reset()
+    assert crowd.pop_left() == []
+
+
+def _run_until_left(sim, limit_s=240):
+    import time as _t
+    base = _t.time()
+    msgs = []
+    sim.crowd.set_people(4)
+    for i in range(int(limit_s / 0.2)):
+        if i == int(40 / 0.2):
+            sim.crowd.set_people(0)
+        batch = sim.advance(base + (i + 1) * 0.2)
+        msgs.append(batch)
+        if any(m.get("left") for m in batch) and i > int(40 / 0.2) and not sim.crowd.people and not sim._pending_left:
+            break
+    return msgs
+
+
+def test_left_sent_after_last_in_flight_reading():
+    live_sim = _live_sim_module()
+    sim = live_sim.LiveSim(load_venue(), people=4, seed=11)
+    sends = _run_until_left(sim)
+    left_at: dict[str, int] = {}
+    for k, batch in enumerate(sends):
+        for m in batch:
+            IngestMessage.model_validate(m)
+            for tag in m.get("left", []):
+                assert m["kind"] == "simulated"
+                left_at.setdefault(tag, k)
+    assert left_at, "nobody was reported as left"
+    for tag, k in left_at.items():
+        last = max((j for j, batch in enumerate(sends) for m in batch
+                    if m["kind"] == "simulated" and any(p["tag"] == tag for p in m["positions"])), default=-1)
+        assert last <= k, (tag, last, k)
+    assert all("left" not in m or m["kind"] == "simulated" for b in sends for m in b)
+
+
+def test_reset_drops_pending_left():
+    live_sim = _live_sim_module()
+    sim = live_sim.LiveSim(load_venue(), people=4, seed=11)
+    sim._pending_left = ["S001"]
+    sim.command({"cmd": "reset"})
+    assert sim._pending_left == []

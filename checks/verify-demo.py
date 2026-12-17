@@ -37,6 +37,7 @@ import shutil
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 import urllib.parse
 import uuid
@@ -660,6 +661,125 @@ def run(base_url, output):
                 wait_for(page, lambda: page.locator('#demo-l-alerts .dm-alert').count() == 0, 'the alert outline clearing', 10)
             group('density alert', density_alert)
 
+            # 13. End event: two tags at EdgeMind, End event builds the reports; the event JSON holds no tag ids
+            def end_event_reports():
+                set_mode(page, 'realtime', actual=True, simulated=False)
+                pair = [Sender(base, 'TESTE%d' % (i + 1), EDGEMIND_XY) for i in range(2)]
+                senders.extend(pair)
+                for sd in pair:
+                    sd.start()
+                try:
+                    now_cell = page.locator('#demo-booth-rows tr', has_text='EdgeMind AI').locator('td').nth(1)
+                    wait_for(page, lambda: (now_cell.text_content() or '').strip() == '2', 'EdgeMind Now to read 2', 10)
+                    page.wait_for_timeout(5500)   # a visit counts after 5 s
+                    # the dialog handler from the reset group accepts the confirm; add one only if that group did not run
+                    if 'reset' not in report['groups']:
+                        page.on('dialog', lambda d: d.accept())
+                    page.click('#demo-end-event')
+                    page.wait_for_selector('#demo-ended', state='visible', timeout=10000)
+                    link = page.get_attribute('#demo-ended-link', 'href')
+                    assert link and link.endswith('.html'), 'no event report link: %r' % link
+                    req = urllib.request.Request(base + link[:-5] + '.json')
+                    with urllib.request.urlopen(req, timeout=10) as r:
+                        raw = r.read().decode('utf-8')
+                    data = json.loads(raw)
+                    assert data['attendance']['total_visitors'] >= 2, data['attendance']
+                    assert 'TESTE1' not in raw and 'TESTE2' not in raw, 'the event report names a tag'
+                    shot(page, 'end-event.png')
+                finally:
+                    for sd in pair:
+                        sd.stop.set()
+                    control(base, 'reset')
+            group('end event reports', end_event_reports)
+
+            # 14. Exhibitor app: a wrong code gets a 403 page and a refused socket; the right code shows the booth
+            def exhibitor_wrong_code():
+                try:
+                    urllib.request.urlopen(base + '/exhibitor?booth=edgemind&code=ZZZZZZ', timeout=10)
+                    raise AssertionError('a wrong exhibitor code was served the page')
+                except urllib.error.HTTPError as error:
+                    assert error.code == 403, error.code
+                    assert 'not valid' in error.read().decode('utf-8'), 'the 403 page does not say "not valid"'
+                from websockets.sync.client import connect
+                refused = False
+                try:
+                    with connect('ws' + base[4:] + '/ws/exhibitor?booth=edgemind&code=ZZZZZZ', open_timeout=5) as ws:
+                        ws.recv(timeout=3)
+                except Exception:
+                    refused = True
+                assert refused, 'the exhibitor socket accepted a wrong code'
+                links = api(base, '/api/demo/links')
+                path = next(e['path'] for e in links['exhibitors'] if e['booth_id'] == 'edgemind')
+                ex = browser.new_page(viewport={'width': 768, 'height': 1024})
+                errors = []
+                ex.on('pageerror', lambda e: errors.append(str(e)))
+                try:
+                    ex.goto(base + path, wait_until='domcontentloaded', timeout=30000)
+                    ex.wait_for_function("document.getElementById('ex-name') && "
+                                         "document.getElementById('ex-name').textContent === 'EdgeMind AI'", timeout=10000)
+                    ex.wait_for_timeout(500)
+                    assert not errors, 'page errors on the exhibitor app: %s' % errors
+                    shot(ex, 'exhibitor.png')
+                finally:
+                    ex.close()
+            group('exhibitor wrong code', exhibitor_wrong_code)
+
+            # 15. Attendee app: the phone's own stream carries no one else's position and no /ws/demo socket opens
+            def attendee_no_other_positions():
+                set_mode(page, 'realtime', actual=True, simulated=False)
+                pair = [Sender(base, 'TESTA1', (2.5, 5.0)), Sender(base, 'TESTB1', (6.4321, 4.5678))]
+                senders.extend(pair)
+                for sd in pair:
+                    sd.start()
+                ph = browser.new_page(viewport={'width': 390, 'height': 844})
+                frames, sockets = [], []
+                try:
+                    ph.on('pageerror', lambda e: report['page_errors'].append('phone.html: %s' % e))
+                    ph.on('websocket', lambda ws: (sockets.append(ws.url), ws.on('framereceived', lambda p: frames.append(
+                        p if isinstance(p, str) else p.decode('utf-8', 'replace')))))
+                    ph.goto(base + '/phone.html?tag=TESTA1', wait_until='domcontentloaded', timeout=30000)
+                    ph.wait_for_timeout(3000)
+                    assert frames, 'no attendee frames arrived'
+                    for f in frames:
+                        assert 'TESTB1' not in f and '6.432' not in f and '4.568' not in f, 'another tag reached the phone'
+                    assert not any('/ws/demo' in u for u in sockets), 'the phone opened /ws/demo: %s' % sockets
+                    ph.locator('.ph-tabs [data-tab="room"]').click()
+                    ph.wait_for_selector('.ph-v-room .ph-busy', timeout=5000)
+                    shot(ph, 'attendee-room.png')
+                finally:
+                    ph.close()
+                    for sd in pair:
+                        sd.stop.set()
+            group('attendee no other positions', attendee_no_other_positions)
+
+            # 16. Attendee app: a person who walks out by the door gets the personal summary on the phone
+            def personal_summary():
+                set_mode(page, 'realtime', actual=True, simulated=False)
+                ph = browser.new_page(viewport={'width': 390, 'height': 844})
+                sd = Sender(base, 'TESTL1', EDGEMIND_XY)
+                senders.append(sd)
+                try:
+                    ph.on('pageerror', lambda e: report['page_errors'].append('phone.html: %s' % e))
+                    ph.goto(base + '/phone.html?tag=TESTL1', wait_until='domcontentloaded', timeout=30000)
+                    sd.start()
+                    ph.wait_for_timeout(6000)
+                    sd.xy = (1.0, 0.5)
+                    ph.wait_for_timeout(1000)
+                    sd.stop.set()
+                    ph.wait_for_selector('.ph-v-summary', state='visible', timeout=12000)
+                    ph.wait_for_selector('.ph-v-summary a.ph-summary-link', timeout=5000)
+                    href = ph.get_attribute('.ph-v-summary a.ph-summary-link', 'href')
+                    with urllib.request.urlopen(base + href, timeout=10) as r:
+                        assert r.status == 200
+                        assert 'EdgeMind AI' in r.read().decode('utf-8'), 'the summary does not list EdgeMind AI'
+                    wait_for(ph, lambda: 'EdgeMind AI' in ph.locator('.ph-v-summary').inner_text(), 'the summary on the phone', 5)
+                    shot(ph, 'attendee-summary.png')
+                finally:
+                    sd.stop.set()
+                    ph.close()
+                    control(base, 'reset')
+            group('personal summary after leaving', personal_summary)
+
             browser.close()
         # a page or console error anywhere in the run is a failure
         if report['page_errors'] or report['console_errors']:
@@ -678,7 +798,7 @@ def run(base_url, output):
             print('Could not restore the server state:', error, file=sys.stderr)
         report['place_requests_last'] = place_requests[-3:]
         report['finished_at'] = datetime.now(timezone.utc).isoformat()
-        report['all_passed'] = not report['failed'] and not report['fatal'] and len(report['groups']) == 13
+        report['all_passed'] = not report['failed'] and not report['fatal'] and len(report['groups']) == 17
         (output / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
         print('Report:', output / 'report.json')
     return 0 if report['all_passed'] else 1

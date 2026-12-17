@@ -12,9 +12,15 @@ from backend.app import create_app
 
 
 @pytest.fixture(autouse=True)
-def no_live_simulator(monkeypatch):
-    """Never spawn the real live crowd simulator from an app lifespan; tests that need a child set their own cmd."""
+def no_live_simulator(monkeypatch, tmp_path_factory):
+    """Never spawn the real live crowd simulator from an app lifespan; tests that need a child set their own cmd.
+    Attendee reports go to a temp folder, never data/: an app's shutdown now ends a live event and writes it."""
     monkeypatch.setenv("LOCUSCONNECT_SIM_CMD", "off")
+    if not os.environ.get("LOCUSCONNECT_ATTENDEE_DIR"):
+        monkeypatch.setenv("LOCUSCONNECT_ATTENDEE_DIR", str(tmp_path_factory.getbasetemp() / "attendee-default"))
+
+
+LIVE_APPS: dict = {}   # base url -> the FastAPI app the module-scoped `server` fixture runs
 
 
 # Browser UI tests (test_parts_ui.py, test_noise_switch_ui.py): one real server per module, one Chromium per module.
@@ -27,8 +33,9 @@ def server(tmp_path_factory):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    srv = uvicorn.Server(uvicorn.Config(create_app(evaluation_dir=tmp / "evaluation"), host="127.0.0.1", port=port,
-                                        log_level="warning"))
+    app = create_app(evaluation_dir=tmp / "evaluation")
+    LIVE_APPS[f"http://127.0.0.1:{port}"] = app   # browser tests that must change server state reach the app here
+    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=srv.run, daemon=True)
     thread.start()
     deadline = time.time() + 30

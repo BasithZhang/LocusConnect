@@ -393,3 +393,68 @@ Other crowd sizes, a chart and every score: Research lab → Density methods.
 
 Regenerate: `.venv/Scripts/python.exe scripts/density_compare.py`
 <!-- density-methods:end -->
+
+## Role apps and reports
+
+<!-- role-apps:start -->
+The Live demo part has three apps, one per role. All three work in both modes (Simulation and Real-time); each mode has
+its own event.
+
+| App | How to open it | Live stats it shows |
+|---|---|---|
+| **Organizer** | `http://<server>/#demo` (the Live demo part's first page) on the server's own computer; from another device, the organizer link with `?token=` that the server prints in its console at start | the map, attendance (now, so far, peak), walking in and out per minute, every booth's visitors, queue, visits, stoppers / passers-by and average dwell time, Safety (density method, alert level, peak, time at or above 2 and 4 people/m², time to clear the room through the door), estimated Air (CO₂, temperature, ventilation), Trends and Reports & links |
+| **Exhibitor** | the booth's private link or QR code: Organizer → **Reports & links** tab, or the **Exhibitor** page (`#exhibitor`) of the dashboard; the link is `/exhibitor?booth=<id>&code=<6 characters>` | one booth only: visitors now, waiting nearby, visits so far, stopped / passed by with the conversion rate, average dwell time, rating, its reviews (new ones marked **New**) and photos, and its booth reports |
+| **Attendee** | the phone link or QR code on the **Attendee** page (`#attendee`) of the dashboard, or `/phone.html` (Simulation: pick who you are; Real-time: type the id printed on your tag, since no list of people is shown) and `/phone.html?tag=<tag>` | the map with only you on it, booths near you, My visits, reviews and photos, and the **Room** tab: how busy the room is, the estimated air, crowded spots to avoid and the distance to the exit |
+
+**Event lifecycle.** An event starts when the first person is seen in a mode. **End event** (Organizer toolbar, beside
+Reset) freezes that mode's stats and builds the reports. **Reset** also ends a running event and keeps its reports. The
+last 5 events per mode are kept (in the attendee folder, `LOCUSCONNECT_ATTENDEE_DIR`); left-over folders of an event that
+never got its event report are removed at Reset. Stopping the server (Ctrl+C) ends each running event that has seen
+anyone and builds its reports, marked as ended by "shutdown"; a crash or a killed process still loses that event. A person
+who walks out by the door (no reading for 5 s, last seen within 1 m of the door) gets a personal summary on their phone at
+once. A tag that is silent for 60 s anywhere else (handed back at the desk, a flat battery) is "signal lost": the visit
+ends at its last reading and the summary is built then, so it does not count as present until End event.
+
+**Reports and downloads.** Each report is a page with an **HTML** download (self-contained: inline charts, no scripts,
+prints well) and a **JSON** download:
+
+- Event report `/reports/event/<mode>/<event id>.html`: attendance, flows, booths ranked, walking speeds, groups, safety,
+  layout occupancy and blocking booths, and the estimated air. Organizer only (Reports & links tab).
+- Booth report `/reports/booth/<mode>/<event id>/<booth>.html?code=<code>`: one booth, with its rank as a third (top,
+  middle, bottom) instead of other booths' numbers. Needs the booth's code.
+- Personal summary `/reports/me/<mode>/<event id>/<tag>.html`: booths visited, time at each, total time, distance walked,
+  your reviews and photos.
+
+**Environment (estimated).** There are no sensors: CO₂ and temperature are **estimates from the number of people**, and
+every page labels them that way, with the assumptions one click away.
+
+- CO₂, a well-mixed room: dC/dt = (N·G·10⁶ − Q·(C − C_out)) / V, with G = 0.0052 L/s per person, C_out = 420 ppm,
+  V = width × depth × height (9 × 7 × 3 m = 189 m³ in the classroom) and Q = ACH · V / 3600. Ventilation (air changes per
+  hour, ACH) is 3 by default and set from 0.5 to 12 in the Organizer's Air block.
+- Temperature, first order: dT/dt = N·75 W / C_eff − (T − 24 °C) / 20 min, with C_eff = 4 × 1206 J/(m³·K) × V
+  (air plus furnishings).
+- Both are stepped with the exact exponential solution. Air is **OK** below 800 ppm, **Stuffy** up to 1400 ppm and
+  **Poor** above; an air alert starts above 1400 ppm and clears below 1300 ppm.
+
+**Privacy.** Every role gets its own stream. `/ws/attendee` carries only the chosen person's own position (no one else's
+position or tag). `/ws/exhibitor` and the exhibitor API carry counts for one booth only, with no positions and no tag ids,
+and the event and booth reports hold no tag ids and no paths (checked in tests). The exhibitor code is a new random
+6-character code per server start, checked on every request and socket; a socket whose code is no longer valid is closed.
+No accounts or passwords: this is a demo. The organizer routes (`/api/demo/links` with every booth's code, `/api/demo/events`
+and the event report) answer the server's own computer, or a request carrying the organizer token, a random token per
+server start printed in the console with the organizer link; anyone else gets 403. Other routes stay open to anyone who
+can reach the server: the organizer's live view and controls (`/ws/demo`, `/api/demo/control`), and a personal summary
+to anyone who knows the tag and the event id. In Real-time `/api/attendee/people` lists no tags. With
+`LOCUSCONNECT_HOST=0.0.0.0`, keep the server on a network you trust.
+
+**UWB noise per app.** Organizer and the dashboard's Attendee page: the **UWB noise** On/Off switch (the whole room).
+Exhibitor app: a read-only chip (its numbers are counts only). Stand-alone Attendee app: a read-only chip ("Set by the
+organizer for the whole room"). Reports: the assumptions line says whether noise was on, and for how long.
+
+**Tests and checks.** `tests/test_environment.py`, `tests/test_event_stats.py`, `tests/test_event_stats_budget.py`,
+`tests/test_reports.py`, `tests/test_report_html.py`, `tests/test_event_lifecycle.py`, `tests/test_roles.py`,
+`tests/test_role_streams.py`, `tests/test_role_api.py`, `tests/test_report_pages_ui.py`, `tests/test_role_pages_ui.py`,
+`tests/test_organizer_ui.py`, `tests/test_exhibitor_ui.py`, `tests/test_attendee_ui.py`. `checks/verify-demo.py` adds the
+groups `end event reports`, `exhibitor wrong code`, `attendee no other positions` and `personal summary after leaving`;
+`checks/verify-parts.py` also covers `/phone.html`, the Exhibitor app and the event report.
+<!-- role-apps:end -->
