@@ -669,6 +669,22 @@ class LayoutStore:
             return res
         if name not in self.names() and len(self.names()) >= MAX_LAYOUTS:
             raise ValueError(f"At most {MAX_LAYOUTS} layouts can be saved. Delete one in venues/ first.")
+        folder = (self.root / name).resolve()
+        if folder.parent != self.root.resolve():
+            raise ValueError("Bad layout name.")
+        self._write(folder, plan, room, booths, title)
+        return res
+
+    def write_to(self, folder: Path, payload: dict, title: str | None = None) -> dict:
+        """Write the layout into any folder (a scratch copy for a headless trial: not a named layout) when the plan
+        has no errors; returns the check."""
+        plan, room, booths = self.plan(payload)
+        res = check(plan)
+        if not res["errors"]:
+            self._write(Path(folder), plan, room, booths, title)
+        return res
+
+    def _write(self, folder: Path, plan: Plan, room: dict, booths: dict, title: str | None) -> None:
         room = deepcopy(room)
         room["doors"] = [dr.to_json() for dr in plan.doors]
         top = next((dr for dr in plan.doors if dr.wall == "top"), None)
@@ -697,10 +713,6 @@ class LayoutStore:
             out[b.id] = content
         doc = {k: v for k, v in booths.items() if k != "booths"}
         doc["booths"] = out
-        folder = (self.root / name).resolve()
-        if folder.parent != self.root.resolve():
-            raise ValueError("Bad layout name.")
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "room.json").write_text(json.dumps(room, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
         (folder / "booths.json").write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-        return res

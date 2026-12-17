@@ -290,6 +290,9 @@ def create_app(evaluation_dir=None, attendee_dir=None):
             yield
         finally:
             sim.stop()
+            suggest = getattr(application.state, "suggest", None)
+            if suggest is not None:
+                suggest.close()                 # a suggested-layouts child never outlives the fog node
             await evaluation.shutdown()
             for t in (task, venue_task, demo_task):
                 t.cancel()

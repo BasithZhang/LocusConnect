@@ -12,7 +12,15 @@ from fastapi import FastAPI, HTTPException, Request
 
 from backend.attendee import MODES, DemoHub, EventEnded
 from backend.attendee_api import ORGANIZER_ONLY, DemoStream, is_organizer
+from backend.layout_trial import metrics_of
 from backend.report_archive import EVENT_ID_RE
+
+
+def _metrics(analysis: dict) -> dict | None:
+    try:
+        return metrics_of(analysis)
+    except (KeyError, TypeError):           # an analysis from before the doors section
+        return None
 
 
 def register_analysis(application: FastAPI, hub: DemoHub, stream: DemoStream) -> None:
@@ -26,7 +34,8 @@ def register_analysis(application: FastAPI, hub: DemoHub, stream: DemoStream) ->
             raise HTTPException(status_code=404, detail="No analysis for that event.")
         return {"mode": mode, "event_id": eid, "meta": report.get("meta"), "analysis": report["analysis"],
                 "report": f"/reports/event/{mode}/{eid}.html", "booth_names": {b.id: b.name for b in hub.venue.booths},
-                "room": {"width": hub.venue.width, "depth": hub.venue.depth}}
+                "room": {"width": hub.venue.width, "depth": hub.venue.depth},
+                "metrics": _metrics(report["analysis"])}   # what a suggested layout is compared on
 
     @application.post("/api/demo/stop-analyse")
     async def stop_analyse(request: Request, token: str | None = None):

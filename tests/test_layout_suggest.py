@@ -202,3 +202,143 @@ def test_rank_keeps_up_to_three_that_beat_the_layout():
     assert [r["key"] for r in top] == ["c4", "c3", "c2"]
     assert all(r["score"] < 1.0 for r in top)
     assert ls.rank([res[0]], base) == []                  # equal to the baseline: not a suggestion
+
+
+# ------------------------------------------------------------------ the API, with a stand-in for the trial child
+
+FAKE_CHILD = r'''
+import json, sys
+job = json.load(open(sys.argv[1], encoding="utf-8"))
+n = len(job["runs"]) * len(job["seeds"])
+i = 0
+for r in job["runs"]:
+    k = 0 if r["key"] == "base" else int(r["key"][1:])
+    assert (__import__("pathlib").Path(r["folder"]) / "room.json").is_file()
+    for s in job["seeds"]:
+        print(json.dumps({"start": r["key"], "seed": s, "i": i, "n": n}), flush=True)
+        print(json.dumps({"progress": (i + 0.5) / n}), flush=True)
+        m = {"bottleneck_s": 100.0 - 10 * k, "bottlenecks": 2, "door_jam_s": 120.0 - 25 * k, "door_queue_avg": 6.0 - k,
+             "door_queue_max": 14, "stuck": 50 - 5 * k, "near_stuck": 80, "crowded_s": 50.0, "above2_s": 110.0,
+             "max_density": 4.0}
+        print(json.dumps({"done": r["key"], "seed": s, "held": {"target": job["people"], "mean": 60.0 + k, "min": 50,
+                          "max": 70}, "short_mean": 15.0 - k, "metrics": m, "wall_s": 0.1, "doors": []}), flush=True)
+        i += 1
+print(json.dumps({"end": True}), flush=True)
+'''
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    from backend.app import create_app
+    monkeypatch.setenv("LOCUSCONNECT_LAYOUTS_DIR", str(tmp_path / "layouts"))
+    application = create_app(evaluation_dir=tmp_path / "evaluation", attendee_dir=tmp_path / "attendee")
+    fake = tmp_path / "fake_child.py"
+    fake.write_text(FAKE_CHILD, encoding="utf-8")
+    application.state.suggest.cmd = [sys.executable, str(fake), "{job}"]
+    return application
+
+
+@pytest.fixture
+def clock(app):
+    now = [1_800_000_000.0]
+    app.state.demo_stream.clock = lambda: now[0]
+    return now
+
+
+def wait_done(c, token=""):
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        st = c.get("/api/layouts/suggestions/status" + token).json()
+        if st["state"] not in ("starting", "running"):
+            return st
+        time.sleep(0.1)
+    raise AssertionError("suggestions did not finish")
+
+
+def test_suggestions_run_rank_and_use(app, clock):
+    from test_analysis import crowd
+    with TestClient(app, client=LOCAL) as c:
+        assert c.post("/api/layouts/suggestions", json={}).status_code == 404       # nothing analysed yet
+        crowd(c, app, clock)
+        an = c.post("/api/demo/stop-analyse")
+        assert an.status_code == 200 and set(an.json()["metrics"]) >= {"door_jam_s", "stuck", "max_density"}
+        r = c.post("/api/layouts/suggestions", json={"event": an.json()["event_id"]})
+        assert r.status_code == 200, r.text
+        assert r.json()["state"] in ("starting", "running") and r.json()["event_id"] == an.json()["event_id"]
+        st = wait_done(c)
+        assert st["state"] == "done", st
+        assert st["baseline"]["held"] == 60.0 and st["people"] > 0
+        sugg = st["suggestions"]
+        assert 1 <= len(sugg) <= 3 and [s["n"] for s in sugg] == list(range(1, len(sugg) + 1))
+        assert sugg[0]["score"] <= sugg[-1]["score"] < 1.0
+        s1 = sugg[0]
+        assert s1["moves"] and s1["layout"]["doors"] and s1["after"]["held"] > s1["before"]["held"]
+        assert set(s1["marks"]) >= {"moved", "new_doors", "new_barriers", "new_closed"}
+        text = json.dumps(st)
+        assert '"tag"' not in text and "S0" not in text                       # geometry and counts only
+        # use it: saved under suggested-<date>-1, the live crowd switched to it
+        r = c.post("/api/layouts/suggestions/use", json={"n": 1})
+        assert r.status_code == 200, r.text
+        name = r.json()["name"]
+        assert name == f"suggested-{time.strftime('%Y-%m-%d')}-1" and r.json()["active"] == name
+        assert app.state.attendee.layout == name
+        saved = c.get(f"/api/layouts/{name}").json()
+        assert saved["doors"] == s1["layout"]["doors"] and not saved["readonly"]
+        st = c.get("/api/layouts/suggestions/status").json()
+        assert st["applied"]["name"] == name and st["applied"]["from_event"] == an.json()["event_id"]
+        assert st["applied"]["previous"]["door_jam_s"] is not None
+        # a second use gets the next number
+        r2 = c.post("/api/layouts/suggestions/use", json={"n": 1})
+        assert r2.json()["name"].endswith("-2")
+        assert c.post("/api/layouts/suggestions/use", json={"n": 9}).status_code == 404
+        assert c.post("/api/layouts/suggestions/use", json={"n": "1"}).status_code == 422
+
+
+def test_suggestions_are_organizer_only(app, clock):
+    token = app.state.attendee.organizer_token
+    with TestClient(app) as remote:                     # not loopback
+        assert remote.post("/api/layouts/suggestions", json={}).status_code == 403
+        assert remote.get("/api/layouts/suggestions/status").status_code == 403
+        assert remote.post("/api/layouts/suggestions/cancel").status_code == 403
+        assert remote.post("/api/layouts/suggestions/use", json={"n": 1}).status_code == 403
+        assert remote.get(f"/api/layouts/suggestions/status?token={token}").json()["state"] == "idle"
+        assert remote.get("/api/layouts/suggestions/status?token=wrong").status_code == 403
+
+
+def test_one_job_at_a_time_and_cancel(app, clock, tmp_path):
+    from test_analysis import crowd
+    slow = tmp_path / "slow_child.py"
+    slow.write_text("import time, json\nprint(json.dumps({'start': 'base', 'seed': 1, 'i': 0, 'n': 2}), flush=True)\n"
+                    "time.sleep(60)\n", encoding="utf-8")
+    app.state.suggest.cmd = [sys.executable, str(slow), "{job}"]
+    with TestClient(app, client=LOCAL) as c:
+        crowd(c, app, clock)
+        c.post("/api/demo/stop-analyse")
+        assert c.post("/api/layouts/suggestions", json={}).status_code == 200
+        deadline = time.time() + 20
+        while c.get("/api/layouts/suggestions/status").json()["state"] != "running" and time.time() < deadline:
+            time.sleep(0.1)
+        assert c.post("/api/layouts/suggestions", json={}).status_code == 409
+        st = c.post("/api/layouts/suggestions/cancel").json()
+        assert st["state"] == "cancelled"
+        proc = app.state.suggest._proc
+        assert proc is None or proc.poll() is not None or proc.wait(timeout=10) is not None
+        assert c.post("/api/layouts/suggestions/use", json={"n": 1}).status_code == 404
+
+
+def test_trial_child_runs_each_layout_and_seed(tmp_path):
+    pytest.importorskip("jupedsim")
+    import subprocess
+    from backend.demo_venue import VENUES_DIR
+    job = {"runs": [{"key": "base", "folder": str(VENUES_DIR / "classroom_9x7")}], "people": 8, "seconds": 12,
+           "warmup": 4, "seeds": [1, 2], "density_every_s": 0.5}
+    (tmp_path / "job.json").write_text(json.dumps(job), encoding="utf-8")
+    script = Path(__file__).resolve().parent.parent / "scripts" / "layout_suggest.py"
+    out = subprocess.run([sys.executable, str(script), str(tmp_path / "job.json")], capture_output=True, text=True,
+                         timeout=180)
+    assert out.returncode == 0, out.stderr[-2000:]
+    lines = [json.loads(x) for x in out.stdout.splitlines() if x.strip()]
+    done = [x for x in lines if "done" in x]
+    assert [(x["done"], x["seed"]) for x in done] == [("base", 1), ("base", 2)]
+    assert done[0]["held"]["target"] == 8 and "door_jam_s" in done[0]["metrics"]
+    assert lines[-1] == {"end": True} and any("progress" in x for x in lines)
