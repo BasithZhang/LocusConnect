@@ -178,17 +178,25 @@ class DemoStream:
         self.exhibitor_codes: dict[asyncio.Queue, str] = {}     # the code each exhibitor socket was opened with
         self.last: dict | None = None   # the latest snapshot (the exhibitor live API reads it)
         self.feeds: list = []           # feed(now) before every tick: a LEAPS replay (backend/uwb_api.py)
+        self.recorder = None            # backend.recordings.Recorder: captures every frame while recording
 
     def frame(self) -> dict:
         now = self.clock()
         for feed in self.feeds:
             feed(now)
         self.hub.tick(now)
+        if self.recorder is not None:
+            try:
+                self.recorder.capture(now)
+            except OSError as error:    # disk full, file locked: stop recording, keep the demo running
+                self.recorder._halt(f"Recording stopped: {error}. Name it to keep what was recorded.")
         if self.sim is not None:        # poll the child every frame: a crash shows as "stopped" with its exit code
             self.hub.sim = self.sim.status()
             if self.hub.sim["status"] == "running":
                 self.hub.sim["people"] = self.hub.people   # people changes reach a running child as commands
         snap = self.hub.snapshot(now)
+        if self.recorder is not None:
+            snap["recording"] = self.recorder.status()
         self.last = snap
         for q in self.viewers:
             _put(q, snap)

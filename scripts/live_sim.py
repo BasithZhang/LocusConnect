@@ -169,8 +169,9 @@ class LiveSim:
         released = [t for t in self._pending_left if t not in waiting]
         self._pending_left = [t for t in self._pending_left if t in waiting]
         sim = [{"tag": r.tag, "x": r.x, "y": r.y, "t": round(r.t_measured, 3)} for r in arrived]
-        intents = self.crowd.intents()
-        truth = [{"tag": t, "x": x, "y": y, "t": round(now, 3), "intent": intents.get(t)} for t, x, y in exact]
+        intents, groups = self.crowd.intents(), self.crowd.group_of()
+        truth = [{"tag": t, "x": x, "y": y, "t": round(now, 3), "intent": intents.get(t),
+                  **({"group": groups[t]} if groups.get(t) else {})} for t, x, y in exact]
         sim_msgs = _chunks(SOURCE, "simulated", sim)
         if released:
             sim_msgs[0]["left"] = released

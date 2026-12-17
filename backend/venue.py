@@ -17,6 +17,8 @@ enters steps 1-3. Pure standard library, like the rest of the backend.
 
 import bisect
 import json
+import os
+import re
 import random
 import struct
 from array import array
@@ -47,10 +49,56 @@ VENUE_CELL_RANGE = (0.25, 20.0)          # a venue can use coarser cells than th
 CELL_TOP_N = 10
 
 
-def run_ids():
+# Live demo recordings (backend/recordings.py) are runs in the same format, in a separate git-ignored folder:
+# recordings/<name>/ (LOCUSCONNECT_RECORDINGS_DIR overrides it). Their run id is "rec-<name>". Never under data/.
+REC_PREFIX = "rec-"
+REC_NAME_RE = re.compile(r"^[a-z0-9_-]{1,64}$")
+
+
+def recordings_dir():
+    env = os.environ.get("LOCUSCONNECT_RECORDINGS_DIR")
+    return Path(env) if env else Path(__file__).resolve().parent.parent / "recordings"
+
+
+def is_recording(run_id):
+    return isinstance(run_id, str) and run_id.startswith(REC_PREFIX)
+
+
+def _complete(p):
+    return (p / "meta.json").exists() and (p / "map.json").exists()
+
+
+def recording_names():
+    d = recordings_dir()
+    if not d.exists():
+        return []
+    return sorted(p.name for p in d.iterdir() if p.is_dir() and REC_NAME_RE.match(p.name) and _complete(p))
+
+
+def data_run_ids():
     if not VENUE_DIR.exists():
         return []
-    return sorted(p.name for p in VENUE_DIR.iterdir() if (p / "meta.json").exists() and (p / "map.json").exists())
+    return sorted(p.name for p in VENUE_DIR.iterdir() if not p.name.startswith(REC_PREFIX) and _complete(p))
+
+
+def run_ids():
+    """The large-scale runs (data/venues), then the Live demo recordings."""
+    return data_run_ids() + [REC_PREFIX + n for n in recording_names()]
+
+
+def run_dir(run_id):
+    """The folder of a run: data/venues/<run>, or recordings/<name> for a recording ("rec-<name>")."""
+    if is_recording(run_id):
+        name = run_id[len(REC_PREFIX):]
+        if not REC_NAME_RE.match(name):
+            raise ValueError("Recording names use a-z, 0-9, _ and - only.")
+        return recordings_dir() / name
+    return VENUE_DIR / run_id
+
+
+def forget_run(run_id):
+    """Drop a run from the in-memory cache (a deleted recording)."""
+    _CACHE.pop(run_id, None)
 
 
 def _point_in_ring(x, y, ring):
@@ -90,12 +138,12 @@ class VenueRun:
 
     @staticmethod
     def meta_of(run_id):
-        return json.loads((VENUE_DIR / run_id / "meta.json").read_text(encoding="utf-8"))
+        return json.loads((run_dir(run_id) / "meta.json").read_text(encoding="utf-8"))
 
     def __init__(self, run_id):
         if run_id not in run_ids():
             raise ValueError(f"Unknown venue run: {run_id}")
-        d = VENUE_DIR / run_id
+        d = run_dir(run_id)
         # organizer zones (stage, stall rows, gates, numbered blocks): org_zones.json, made by
         # venue-sim/make_org_zones.py or edited by hand / by the planning tool. Optional.
         # key moments (venue-sim/make_moments.py): scripted events and measured crowding, for "jump to" buttons
@@ -145,7 +193,19 @@ class VenueRun:
         nc = len(self.map["coverage"]["xs"])
         self.coverage = [cov[i * nc:(i + 1) * nc] for i in range(len(cov) // nc)] if nc else []
         self.duration = self.meta["duration_s"]
+        # a Real-time recording has measured positions only: no exact positions (its truth frames are empty)
+        self.has_truth = self.meta.get("has_truth", True) is not False
+        self.recording = is_recording(run_id)
         self._grid = self._build_grid()
+
+    def samples(self, i):
+        """(tags, xs, ys) at sample i for analysis: the exact positions, or for a run without them (a Real-time
+        recording) the measured fixes at that time."""
+        if self.has_truth:
+            return self.truth_tags[i], self.truth[i][0], self.truth[i][1]
+        fx = self.fixes(i * self.dt)
+        ks = sorted(fx)
+        return ks, [fx[k][0] for k in ks], [fx[k][1] for k in ks]
 
     def _build_grid(self):
         x0, y0, _, _ = self.map["bounds"]
@@ -215,9 +275,17 @@ class VenueSession:
         self.running = False
         self.playback = "ready"
         self.locked = False                       # True while the lab evaluation runs
-        ids = run_ids()
+        ids = data_run_ids()                      # never start on a recording (organizer only)
         if ids:
             self.load(ids[0])
+
+    def unload(self):
+        """No run loaded (the loaded recording was deleted)."""
+        self.run = None
+        self.running, self.playback = False, "ready"
+        self.events, self._seq = [], 0
+        self.t = 0.0
+        self.revision += 1
 
     # --- controls
     def load(self, run_id):
@@ -393,7 +461,7 @@ class VenueSession:
         self.state = {
             "zones": zones,
             "top": [z["id"] for z in ranked[:TOP_N]],
-            "people": len(tx), "fixes": len(fixes), "tags": r.meta["tags"],
+            "people": len(tx) if r.has_truth else len(fixes), "fixes": len(fixes), "tags": r.meta["tags"],
             "assigned": sum(counts),
             "peak": ranked[0]["density"] if ranked else 0.0, "peak_zone": ranked[0]["id"] if ranked else None,
             "peak_truth": max((z["truth_density"] for z in zones if z["alerting"]), default=0.0),
@@ -501,7 +569,7 @@ class VenueSession:
 
     def snapshot(self):
         if self.run is None:
-            return {"type": "venue_state", "instance_id": self.instance_id, "runs": run_ids(), "run": None,
+            return {"type": "venue_state", "instance_id": self.instance_id, "runs": data_run_ids(), "run": None,
                     "playback": "unavailable", "revision": self.revision, "emitted_at": self.clock()}
         r = self.run
         st = {k: v for k, v in self.state.items() if not k.startswith("_")}
@@ -514,6 +582,7 @@ class VenueSession:
             "cell_need": people_needed(self.cell_n, self.cell_m * self.cell_m), "behaviour": r.meta.get("behaviour"), "moments": r.moments,
             "crowd_size": r.meta.get("crowd_size") or "Normal", "people": r.meta.get("people"),
             "locked": self.locked, "events": self.events, **st, "emitted_at": self.clock(),
+            "recording": r.recording, "has_truth": r.has_truth,
         })
         if self.layers["truth"]:
             tx, ty = self.state["_truth_xy"]

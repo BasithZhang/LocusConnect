@@ -513,3 +513,11 @@ html.demo-presenting .noise-switch button,html.demo-presenting .noise-switch-lab
   .demo-monitor[data-map=s] .demo-map-body{height:clamp(210px,32vh,300px)}
   .demo-monitor[data-map=hide] .demo-map-body{display:none}
 }
+/* Live demo recording (dist/recorder.js) */
+.button.demo-rec{color:#B4232F}
+.button.demo-rec.is-recording{background:#FFF1F0;border-color:#E8A5A0}
+.demo-rec-ind{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:#B4232F;color:#fff;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.demo-rec-ind.is-full{background:#8A5A00}
+.demo-rec-ind[hidden]{display:none}
+.demo-recbox{display:inline-flex;align-items:center;gap:8px;margin-left:auto}
+.demo-ffwd[hidden]+.demo-recbox{margin-left:auto}

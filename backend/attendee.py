@@ -87,6 +87,7 @@ class Pos(BaseModel):
     t: float | None = Field(default=None, allow_inf_nan=False, strict=True)
     quality: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False, strict=True)
     intent: str | None = Field(default=None, max_length=16)  # truth only: the simulated person's intention
+    group: str | None = Field(default=None, max_length=32)   # truth only: the group leader's tag (None: alone)
 
 
 class IngestMessage(BaseModel):
@@ -119,6 +120,7 @@ class _Latest:
     t: float        # position time: sender t (within 5 s, never after arrival) or arrival; orders and stamps trails
     arrival: float  # when it reached the hub; freshness and age are measured from this
     intent: str | None = None  # truth only: the simulated person's intention (live simulator)
+    group: str | None = None   # truth only: the person's group leader's tag (recordings keep it)
 
 
 @dataclass
@@ -356,7 +358,8 @@ class DemoHub:
             if prev is not None and t < prev.t:
                 continue  # a delayed, older position: the newest one stays
             target[p.tag] = _Latest(msg.kind, msg.source, x, y, t, arrival,
-                                    p.intent if target is st.truth else None)
+                                    p.intent if target is st.truth else None,
+                                    p.group if target is st.truth else None)
 
     def place(self, tag: str, x: float, y: float, dragging: bool, now: float) -> None:
         """Presenter drags a tag on the map (spec 7.3). While dragging, this position replaces the tag's input

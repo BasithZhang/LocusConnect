@@ -18,6 +18,8 @@ def no_live_simulator(monkeypatch, tmp_path_factory):
     monkeypatch.setenv("LOCUSCONNECT_SIM_CMD", "off")
     if not os.environ.get("LOCUSCONNECT_ATTENDEE_DIR"):
         monkeypatch.setenv("LOCUSCONNECT_ATTENDEE_DIR", str(tmp_path_factory.getbasetemp() / "attendee-default"))
+    if not os.environ.get("LOCUSCONNECT_RECORDINGS_DIR"):   # Live demo recordings: never the repo's recordings/
+        monkeypatch.setenv("LOCUSCONNECT_RECORDINGS_DIR", str(tmp_path_factory.getbasetemp() / "recordings-default"))
 
 
 LIVE_APPS: dict = {}   # base url -> the FastAPI app the module-scoped `server` fixture runs
@@ -27,8 +29,10 @@ LIVE_APPS: dict = {}   # base url -> the FastAPI app the module-scoped `server` 
 @pytest.fixture(scope="module")
 def server(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("parts-ui")
-    saved = {k: os.environ.get(k) for k in ("LOCUSCONNECT_SIM_CMD", "LOCUSCONNECT_ATTENDEE_DIR")}
+    saved = {k: os.environ.get(k) for k in ("LOCUSCONNECT_SIM_CMD", "LOCUSCONNECT_ATTENDEE_DIR",
+                                             "LOCUSCONNECT_RECORDINGS_DIR")}
     os.environ["LOCUSCONNECT_SIM_CMD"] = "off"
+    os.environ["LOCUSCONNECT_RECORDINGS_DIR"] = str(tmp / "recordings")
     os.environ["LOCUSCONNECT_ATTENDEE_DIR"] = str(tmp / "attendee")
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
