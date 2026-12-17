@@ -54,8 +54,9 @@
   };
   function stored(key, dflt) { try { return localStorage.getItem(key) || dflt; } catch (_) { return dflt; } }
   function store(key, v) { try { localStorage.setItem(key, v); } catch (_) { /* session only */ } }
-  // Honest drawing (dist/live-motion.js): with Smooth display a dot glides between two real samples (never across a
-  // dropout) and trails get a light 3-point smoothing; off, every dot and trail point is exactly as received.
+  // Drawing (dist/live-motion.js): with Smooth display a noisy tag's dot follows the fog node's tracker (outliers gated,
+  // Kalman-smoothed, a dropout bridged for up to 0.6 s), an exact one glides between samples, and trails get a light
+  // 3-point smoothing; off, every dot and trail point is exactly as received.
   const Motion = window.LocusMotion;
   const motion = Motion ? Motion.create() : null;
   const truthMotion = Motion ? Motion.create() : null;
@@ -186,7 +187,7 @@
       if (hf.tag !== state.followed.tag) { clearFollowedCache(); state.followed.tag = hf.tag; }
       if (fin(hf.cell)) state.followed.cell = hf.cell;
       if (hf.grid) state.followed.grid = hf.grid;
-      if (hf.path) state.followed.path = hf.path;
+      if (hf.path) { state.followed.path = hf.path; state.followed.pathSmooth = hf.path_smooth || null; }
     }
 
     autoFollow(snap);
@@ -196,7 +197,7 @@
     if (!page.hidden) render();
   }
   function clearFollowedCache() {
-    state.followed.tag = null; state.followed.grid = null; state.followed.path = null;
+    state.followed.tag = null; state.followed.grid = null; state.followed.path = null; state.followed.pathSmooth = null;
   }
 
   // Simulation: follow the first simulated person when nobody (or a person who left) is followed.
@@ -289,7 +290,7 @@
                 '<span class="demo-label">Density</span><button type="button" data-method="grid" aria-pressed="true">Grid</button></div>' +
               '<label class="demo-follow demo-thr" for="demo-threshold"><span class="demo-label">Alert at</span><input type="number" id="demo-threshold" min="1" max="6" step="0.5" value="2" title="Density in people per m² at which a crowded spot alerts after 2 s; it clears after 3 s below. 1 to 6, default 2."> /m²</label>' +
               '<span class="demo-strip-end">' +
-                '<label class="demo-truth" title="On: a dot glides between two real UWB samples (never across a dropout of more than 0.3 s: it holds, then jumps), and with noise On shows the mean of the last 3 readings; trails get a light 3-point smoothing. Off: every dot and trail point exactly as received."><input type="checkbox" id="demo-smooth"> Smooth display</label>' +
+                '<label class="demo-truth" title="On: with UWB noise On (or a real kit) each dot follows the fog node&#39;s tracker, like a real UWB system: readings that would need an impossible speed or stand out from the recent ones are dropped, a Kalman filter smooths the rest, and a dropout is bridged by prediction for up to 0.6 s (the dot slows to a stop, then catches up smoothly). With noise Off a dot glides between the exact samples. Trails get a light 3-point smoothing. Off: every dot and trail point exactly as received."><input type="checkbox" id="demo-smooth"> Smooth display</label>' +
                 '<div class="demo-seg demo-seg-sm" role="group" aria-label="Map height" id="demo-mapsize" title="Make the map smaller (or hide it) to see the booths, live feed and trends below it.">' +
                   '<span class="demo-label">Map size</span>' +
                   '<button type="button" data-map="l" aria-pressed="true" title="Large map (the default)" aria-label="Large">L</button>' +
@@ -318,7 +319,7 @@
                 '<div class="demo-side-block"><span class="mini-label">LEGEND</span><ul class="demo-legend">' +
                   '<li><i class="lg-actual"></i>Actual tag</li><li><i class="lg-sim"></i>Simulated person</li>' +
                   '<li><i class="lg-follow"></i>Followed · drag to move</li><li><i class="lg-truth"></i>True position</li>' +
-                  '<li title="With UWB noise On the faint small dot is the raw UWB reading. With Smooth display On the person\'s dot is the mean of the last 3 readings (within 0.5 s); Off, it is the newest reading. Density, alerts and visits use the readings, never the display."><i class="lg-raw"></i>Raw UWB reading (noise On)</li>' +
+                  '<li title="With UWB noise On the faint small dot is the raw UWB reading. With Smooth display On the person\'s dot is the fog node\'s tracked estimate (outliers dropped, Kalman-smoothed); Off, it is the newest reading. Density, alerts and visits use the readings, never the display."><i class="lg-raw"></i>Raw UWB reading (noise On)</li>' +
                   '<li><i class="lg-area"></i>Booth presence area</li><li><i class="lg-anchor"></i>UWB anchor</li></ul>' +
                   '<ul class="demo-intents" id="demo-intents" aria-label="Intentions"></ul>' +
                   '<div class="demo-heat-key" id="demo-heat-key"></div></div>' +
@@ -444,7 +445,7 @@
     $('demo-smooth').addEventListener('change', e => {
       state.smooth = e.target.checked;
       store('locus.demo.smooth', state.smooth ? '1' : '0');
-      say(state.smooth ? 'Smooth display on: dots glide between real samples, never across a dropout.' : 'Smooth display off: raw points, exactly as received.');
+      say(state.smooth ? 'Smooth display on: dots follow the fog node\'s tracker (outliers dropped, dropouts bridged up to 0.6 s).' : 'Smooth display off: raw points, exactly as received.');
       render();
     });
     setMapSize(state.mapSize);
@@ -916,8 +917,10 @@
     renderAlerts(s);
 
     // followed trail on top: a polyline through the recorded points (2 a second), broken at gaps; Smooth display
-    // averages each point with its neighbours. The tail joins the last point to the dot while the person has a fix.
-    const path = state.followed.path;
+    // draws the fog node's tracked estimate (when it sends one) with each point averaged with its neighbours. The
+    // tail joins the last point to the dot while the person has a fix.
+    const ps = state.followed.pathSmooth;
+    const path = state.smooth && ps && ps.length > 1 ? ps : state.followed.path;
     let pathSvg = '';
     if (followTag && path && path.length > 1 && state.heatMode !== 'off' && Motion) {
       const tp = Motion.trailPath(path, { smooth: state.smooth, toUnits: u });

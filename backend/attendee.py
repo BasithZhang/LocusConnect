@@ -29,6 +29,7 @@ from backend.density_geom import Room
 from backend.environment import ACH_DEFAULT, RoomAir
 from backend.event_stats import DT_MAX as EVENT_DT_MAX, EventStats
 from backend.heatmap import TrailMap, crowd_grid
+from backend.uwb_tracker import DisplayTracker
 from backend.report_archive import ReportArchive, person_key
 from backend.sim_clock import SimClock
 from backend.talks import SIM_CLOCK_SPEED, timetable_of
@@ -141,6 +142,8 @@ class _ModeState:
     event: EventStats | None = None          # this mode's current event (None until its first tick)
     event_id: str | None = None
     summarised: set[str] = field(default_factory=set)   # tags whose personal summary is current
+    display: DisplayTracker | None = None    # display-only track of each tag's fixes (backend/uwb_tracker.py)
+    shown: dict[str, tuple] = field(default_factory=dict)   # tag -> (x, y, vx, vy) the last tick's display estimate
 
 
 class DemoHub:
@@ -225,7 +228,8 @@ class DemoHub:
 
     def _new_state(self, mode: str) -> _ModeState:
         return _ModeState(ModeStore(self.root / mode), PresenceTracker(self.venue),
-                          heat=TrailMap(self.venue.width, self.venue.depth, 0.25, TRAIL_KEEP_S))
+                          heat=TrailMap(self.venue.width, self.venue.depth, 0.25, TRAIL_KEEP_S),
+                          display=DisplayTracker(self.venue.width, self.venue.depth, self.venue.obstacles))
 
     @property
     def _st(self) -> _ModeState:
@@ -276,6 +280,8 @@ class DemoHub:
         st.latest.clear()
         st.truth.clear()
         st.heat.clear()
+        st.display.clear()
+        st.shown.clear()
         st.last_tick = None
         self._grid_sent = None
         st.open.clear()
@@ -354,6 +360,8 @@ class DemoHub:
                 if arrival - st.dragging[p.tag] <= FRESH_S:
                     continue  # the presenter is dragging this tag: the dragged position wins
                 del st.dragging[p.tag]  # the drag was abandoned (no place call for > 1 s)
+            if target is st.latest:
+                st.display.add(p.tag, x, y, t)   # display only (outliers gated, Kalman-smoothed); never fed back
             prev = target.get(p.tag)
             if prev is not None and t < prev.t:
                 continue  # a delayed, older position: the newest one stays
@@ -370,6 +378,7 @@ class DemoHub:
         prev = st.latest.get(tag)
         st.latest[tag] = _Latest(prev.kind if prev else "actual", prev.source if prev else "place",
                                  float(x), float(y), now, now)
+        st.display.reset(tag, float(x), float(y), now)
         if dragging:
             st.dragging[tag] = now
         else:
@@ -384,6 +393,7 @@ class DemoHub:
     def clear_trails(self) -> None:
         """Empty the current mode's dwell cells and paths."""
         self._st.heat.clear()
+        self._st.display.clear_paths()
         self._grid_sent = None
 
     def trails(self) -> dict[str, list[tuple[float, float, float]]]:
@@ -391,6 +401,15 @@ class DemoHub:
         return self._st.heat.trails()
 
     # ---------------------------------------------------------- output
+
+    def _filtered(self, kind: str) -> bool:  # noqa: ARG002 - one rule for every kind today
+        """Whose dots the display tracker smooths: every tag while UWB noise is On. Noise Off means exact positions
+        (the simulated crowd, test tags, Move me), drawn as they are."""
+        return self.noise
+
+    def display_path(self, tag: str) -> list[tuple[float, float, float]]:
+        """The display trail of that tag in the current mode: [(x, y, t)] of the tracker's estimate, 2 per second."""
+        return self._st.display.path(tag)
 
     def _fresh(self, rec: _Latest, now: float) -> bool:
         return now - rec.arrival <= FRESH_S and self._used(rec.kind)
@@ -408,6 +427,13 @@ class DemoHub:
         for tag, f in fixes.items():
             st.heat.add(tag, f.x, f.y, dt, t=now)
         st.heat.prune(now)
+        st.shown = {}
+        for tag, f in fixes.items():
+            if self._filtered(f.kind):
+                e = st.display.estimate(tag, now)
+                if e is not None:
+                    st.shown[tag] = e
+                    st.display.record(tag, now)
         events: list[PresenceEvent] = []
         for tag, rec in list(st.latest.items()):
             f = fixes.get(tag)
@@ -424,6 +450,7 @@ class DemoHub:
             events += evs
             if now - rec.arrival > TAG_FORGET_S and st.tracker.at_booth(tag) is None:
                 del st.latest[tag]
+                st.display.forget(tag)
         st.pending += events
         res = self._method().analyze([(f.x, f.y) for f in fixes.values()], self.density_threshold)
         st.density = res
@@ -718,12 +745,15 @@ class DemoHub:
         followed = None
         if self.follow is not None:
             send_grid = self._grid_sent is None or now - self._grid_sent >= FOLLOW_GRID_EVERY_S
-            grid = path = None
+            grid = path = smooth = None
             if send_grid:
                 grid = [[round(v, 2) for v in row] for row in st.heat.grid(self.follow)]
                 path = [[round(x, 3), round(y, 3), round(t, 3)] for x, y, t in st.heat.path(self.follow)]
+                rec = st.latest.get(self.follow)
+                if rec is not None and self._filtered(rec.kind):
+                    smooth = [[round(x, 3), round(y, 3), round(t, 3)] for x, y, t in st.display.path(self.follow)]
                 self._grid_sent = now
-            followed = {"tag": self.follow, "cell": st.heat.cell, "grid": grid, "path": path}
+            followed = {"tag": self.follow, "cell": st.heat.cell, "grid": grid, "path": path, "path_smooth": smooth}
         crowd = crowd_grid(self.fixes(now), self.venue.width, self.venue.depth, 0.5)
         return {"followed": followed,
                 "crowd": {"cell": 0.5, "grid": [[round(v, 2) for v in row] for row in crowd]}}
@@ -754,8 +784,12 @@ class DemoHub:
             if not self._used(r.kind) or age > TAG_SHOW_S:
                 continue
             fresh = age <= FRESH_S
-            tags.append({"tag": tag, "kind": r.kind, "x": r.x if fresh else None, "y": r.y if fresh else None,
-                         "age": round(age, 3), "booth": st.tracker.at_booth(tag)})
+            item = {"tag": tag, "kind": r.kind, "x": r.x if fresh else None, "y": r.y if fresh else None,
+                    "age": round(age, 3), "booth": st.tracker.at_booth(tag)}
+            e = st.shown.get(tag) if fresh else None
+            if e is not None:   # the display estimate (ex, ey) and its velocity: the browser draws the dot there
+                item.update(ex=round(e[0], 3), ey=round(e[1], 3), evx=round(e[2], 3), evy=round(e[3], 3))
+            tags.append(item)
         truth = [{"tag": tag, "x": r.x, "y": r.y, **({"intent": r.intent} if r.intent else {})}
                  for tag, r in st.truth.items() if self._fresh(r, now)]
         events = [{"kind": e.kind, "tag": e.tag, "booth_id": e.booth_id, "t": e.t} for e in st.pending]

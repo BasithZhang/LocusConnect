@@ -1,7 +1,9 @@
-"""Honest drawing of live positions (dist/live-motion.js) in a real browser: a dot glides only between two real
-samples at most 0.3 s apart, holds then jumps across a dropout, never runs ahead of the newest sample; Smooth display
-Off draws the raw samples; trails are polylines of the recorded points, broken at gaps; the raw UWB reading is drawn
-with noise On. The motion logic is checked with explicit clocks (no timing flakes); the map with a live server.
+"""Drawing live positions (dist/live-motion.js) in a real browser. Exact positions (noise Off): a dot glides only
+between two samples at most GAP_S (0.6 s, was 0.3 s: the 20 Hz stream bridges short gaps) apart, holds then jumps
+across a longer dropout, never runs ahead of the newest sample. With the fog node's estimate (noise On): the dot follows
+the estimate and blends each correction in, never faster than CATCH_MPS (no jump). Smooth display Off draws the raw
+samples; trails are polylines, broken at gaps; the raw UWB reading is drawn with noise On. The motion logic is checked
+with explicit clocks (no timing flakes); the map with a live server.
 
 (Replaces test_dot_glides_between_two_updates, a flaky timing test of the old glide-and-extrapolate drawing.)"""
 from report_seed import call, control, realtime
@@ -40,6 +42,13 @@ def test_glides_between_close_samples_and_never_runs_ahead(server, page):
     assert r[4] == 0
 
 
+def test_a_short_gap_is_glided_over(server, page):
+    open_map(server, page, noise=False)
+    r = motion(page, """up(2.0, 10.0); up(2.4, 10.5);
+        return [M.pos('A', 10.5)[0], M.pos('A', 10.75)[0], M.pos('A', 11.0)[0], M.jumps('A')];""")
+    assert r[0] == 2.0 and 2.1 < r[1] < 2.3 and r[2] == 2.4 and r[3] == 0   # 0.5 s apart: a glide, no jump
+
+
 def test_a_dropout_is_not_bridged(server, page):
     open_map(server, page, noise=False)
     r = motion(page, """up(2.0, 10.0); const before = M.pos('A', 10.5)[0]; up(2.4, 10.7);
@@ -55,11 +64,25 @@ def test_smooth_display_off_draws_raw_samples(server, page):
     assert r == [2.5, 2.5]
 
 
-def test_noise_on_light_smoothing_is_the_mean_of_three(server, page):
+def test_estimate_is_followed_and_a_step_is_blended_in_at_bounded_speed(server, page):
+    """Noise On: the dot sits on the fog node's estimate (ex, ey), carries on along its velocity between frames (at
+    most EXTRAP_S), and a 1 m correction is blended in, never faster than CATCH_MPS: no jump, no overshoot."""
     open_map(server, page, noise=True)
-    r = motion(page, """const o = {smooth: true, noise: true}; up(2.0, 10.0, o); up(2.3, 10.1, o); up(2.6, 10.2, o);
-        up(2.9, 10.3, o); return M.pos('A', 11.0)[0];""")
-    assert abs(r - 2.6) < 1e-9                        # (2.3 + 2.6 + 2.9) / 3
+    r = page.evaluate("""() => {
+        const M = LocusMotion.create(), o = {smooth: true, noise: true};
+        const up = (ex, vx, now) => M.update([{tag: 'A', x: 9, y: 1, age: 0, ex, ey: 1, evx: vx, evy: 0}], o, now);
+        up(2.0, 1.0, 10.0);
+        const a = [M.pos('A', 10.0)[0], M.pos('A', 10.1)[0], M.pos('A', 11.0)[0]];
+        up(3.4, 0, 10.5);                                  // the estimate moves 1 m: blended in
+        const xs = []; for (let k = 0; k <= 60; k++) xs.push(M.pos('A', 10.5 + k / 60)[0]);
+        return {a, xs, jumps: M.jumps('A'), cap: LocusMotion.CATCH_MPS, ex: LocusMotion.EXTRAP_S}; }""")
+    assert r["a"][0] == 2.0 and abs(r["a"][1] - 2.1) < 1e-9          # on the estimate, then along its velocity ...
+    assert abs(r["a"][2] - (2.0 + r["ex"])) < 1e-9                     # ... for at most EXTRAP_S
+    xs = r["xs"]
+    steps = [b - a for a, b in zip(xs, xs[1:])]
+    assert max(steps) <= r["cap"] / 60 + 1e-9                          # never faster than CATCH_MPS
+    assert min(steps) >= -1e-9 and max(xs) <= 3.4 + 1e-9               # monotone, no overshoot
+    assert abs(xs[-1] - 3.4) < 0.02 and r["jumps"] == 0
 
 
 def test_trails_are_polylines_broken_at_gaps(server, page):
@@ -73,8 +96,10 @@ def test_trails_are_polylines_broken_at_gaps(server, page):
     assert raw["end"] == [3.5, 1]
 
 
-def test_live_map_holds_then_jumps_and_shows_raw_reading(server, page):
+def test_live_map_raw_holds_then_jumps_and_shows_raw_reading(server, page):
+    """Smooth display Off with noise On: the dot is the raw reading, held through a dropout, then moved at once."""
     open_map(server, page, noise=True)
+    page.evaluate("() => { const b = document.getElementById('demo-smooth'); if (b.checked) b.click(); }")
     ingest(server, 2.0, 3.0)
     page.locator(DOT).wait_for(timeout=10000)
     page.wait_for_function("document.querySelectorAll('#demo-l-raw .dm-raw').length >= 1", timeout=5000)
@@ -91,7 +116,31 @@ def test_live_map_holds_then_jumps_and_shows_raw_reading(server, page):
     xs = page.evaluate("window.__xs")
     assert not [x for x in xs if 201 < x < 299], xs   # never drawn between the two samples
     assert abs(xs[-1] - 300) <= 1.0, xs
+    page.evaluate("() => { const b = document.getElementById('demo-smooth'); if (!b.checked) b.click(); }")
     control(server, action="noise", on=True)
+
+
+def test_live_map_noise_on_dot_moves_without_jumping(server, page):
+    """Smooth display On with noise On: the dot follows the fog node's tracker; a new reading 1 m away moves it over
+    several frames (never more than CATCH_MPS), and the raw reading is drawn as its own faint dot."""
+    open_map(server, page, noise=True)
+    for i in range(5):
+        ingest(server, 2.0, 3.0)
+        page.wait_for_timeout(100)
+    page.locator(DOT).wait_for(timeout=10000)
+    page.evaluate("""() => { window.__xs = []; const t0 = performance.now();
+        const tick = () => { const g = document.querySelector("#demo-l-tags [data-tag='GL1']");
+          if (g) { const m = /translate\\(([-\\d.]+)/.exec(g.getAttribute('transform')); if (m) window.__xs.push([performance.now(), +m[1]]); }
+          if (performance.now() - t0 < 1500) requestAnimationFrame(tick); };
+        requestAnimationFrame(tick); }""")
+    for i in range(4):
+        ingest(server, 3.0, 3.0)
+        page.wait_for_timeout(100)
+    page.wait_for_timeout(1200)
+    xs = page.evaluate("window.__xs")
+    speeds = [(b[1] - a[1]) / max(1e-3, (b[0] - a[0]) / 1000) / 100 for a, b in zip(xs, xs[1:])]   # m/s (100 px/m)
+    assert max(speeds) <= 2.0 + 0.3, max(speeds)        # CATCH_MPS plus frame-timing slack: never a jump
+    assert xs[-1][1] > 250, xs[-1]                       # it got (most of) the way there
 
 
 def test_smooth_display_toggle_is_remembered(server, page):
