@@ -9,6 +9,7 @@
   const COV = ['good', 'fair', 'poor', 'none'];
   let map = null, mapRun = null, state = null, socket = null, retry = 1000, dragging = false, received = 0;
   let X0 = 0, Y1 = 0, zoneEls = [], dotsUwb, dotsTruth, covPaths = [];
+  const listeners = [];                        // venue-analysis.js: every accepted state
   let mode = 'run', plan = null, gX = null, selected = null, cellPaths = [], orgEls = {}, orgById = {};
   const zname = id => { const z = map && map.zones.find(q => q.id === id); return z ? (z.name || id) : id; };
   const zesc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -254,6 +255,7 @@
     if (!s || s.type !== 'venue_state') return;
     if (state && s.instance_id === state.instance_id && s.revision < state.revision) return;
     state = s; received = performance.now();
+    listeners.forEach(fn => { try { fn(s); } catch (_) { /* a listener never stops the page */ } });
     if (s.run && s.run !== mapRun) { loadMap().then(render).catch(() => {}); return; }
     render();
   }
@@ -780,6 +782,7 @@
   });
   setInterval(() => { if (socket && performance.now() - received > 2500) $('venue-fog').textContent = 'Connected · stale'; }, 500);
   window.addEventListener('hashchange', onPage);
+  window.LocusVenue = { onState: fn => listeners.push(fn), map: () => map, state: () => state };
   loadRuns();
   onPage();
 })();

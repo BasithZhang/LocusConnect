@@ -123,6 +123,26 @@ in Insights or Operations).
 | Crowd Companion (`#companion`) | Attendee phone app: you-are-here map, calm and shortest routes, nearby booths and waits, alerts, meeting point, help and reports. |
 | Exhibitor portal (`#portal?run=...&booth=...`) | One booth's numbers against the venue median. |
 
+### Run analysis
+
+On **Venue Simulation** (`#venue`), **Analyse this run** (beside the playback buttons) analyses the whole replayed run;
+the same panel opens by itself when a replay ends (**At the end: Stop**). It is the Live demo's Stop & analyse for a
+large venue (`backend/venue_analysis.py`), computed from the exact simulated positions, one sample per second:
+
+- **Suggestions** in plain words, first.
+- **Bottlenecks**: busy walkway spots where people moved much slower than elsewhere, with the walkway's width.
+- **Where people stood** and **stuck spots**: still for 8 s or more on a walkway (near-stuck), or 20 s or more (stuck).
+  Standing in a stage audience or at a stall's front does not count.
+- **Crowded time**: when the venue was near its peak, and how long some spot held 2 or 4 or more people per m².
+- **What each kind of visitor got**: only when the run carries visitor types (`meta.json` `personas`). Exported
+  venue-sim runs do not carry them yet, so the panel says so.
+
+Large venues are polygons, so the floor is cut into 2 m × 2 m cells over the walkable area (`map.json` `walkable`,
+minus buildings and the stage and stall footprints). Widths are measured on those polygons; a spot wider than 15 m is
+called an open area. **Open full report** shows the analysis as a page in the event report's style, with **Download
+HTML**, **Download JSON** and **Print** (`/reports/venue/<run>.html`, `/reports/venue/<run>.json`,
+`/api/venue/analysis?run=<run>`). Each run is analysed once per export; a 2,500-person run takes about a second.
+
 ### Data (not in git)
 
 The Live Monitor's scripted runs and the 20-case evaluation work from a fresh clone. The JuPedSim replays and the

@@ -38,7 +38,7 @@ def floor_svg(site, an) -> str:
     top = max((c[2] for c in d["cells"]), default=0)
     c, (ox, oy) = d["cell"], d["origin"]
     for ix, iy, v in d["cells"]:
-        k = min(1.0, v / top) if top else 0
+        k = min(1.0, v / top) ** 0.5 if top else 0      # square root: the hottest cells do not wash out the rest
         out.append(f'<rect x="{ox + ix * c - x0:.1f}" y="{y1 - (oy + (iy + 1) * c):.1f}" width="{c}" height="{c}" '
                    f'fill="rgba(35,112,205,{0.12 + 0.78 * k:.2f})"><title>{v} person-minutes standing</title></rect>')
     r = max(1.5, min(W, H) / 60)

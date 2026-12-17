@@ -297,3 +297,21 @@
 @media(max-width:520px){.noise-tiles{grid-template-columns:1fr}}
 .latency-block{margin-top:22px;border-top:1px solid #E1E8F1;padding-top:6px}
 .latency-block .lat-cell{min-width:180px}
+/* Run analysis (venue-analysis.js) */
+.venue-analysis{margin:0 0 18px}
+.venue-analysis .va-actions{display:flex;gap:8px;flex-wrap:wrap}
+.venue-analysis .va-body{padding:14px 20px 18px}
+.venue-analysis h3{font-size:14px;margin:12px 0 4px}
+.va-list{margin:4px 0;padding-left:20px}.va-list li{margin:2px 0}
+.va-suggest{background:#F4F8FE;border:1px solid #D6E4F7;border-radius:8px;padding:4px 14px 8px}
+.va-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:18px;align-items:start}
+@media (max-width:1100px){.va-grid{grid-template-columns:1fr}}
+.va-map{width:100%;height:auto;max-height:520px;display:block;background:#F2F4F7;border:1px solid var(--border);border-radius:6px;margin-top:12px}
+.va-map .va-walk{fill:#fff;stroke:#B9C2CF;stroke-width:.3}.va-map .va-bld{fill:#D9DEE5}.va-map .va-fp{fill:#CDBBA7}
+.va-map .va-bn circle{fill:#D62728;stroke:#fff;stroke-width:.4}.va-map .va-bn text{fill:#fff;font-weight:700;text-anchor:middle}
+.va-map .va-stuck{fill:#FF7F0E;stroke:#fff;stroke-width:.3}
+.va-key{font-size:12px;color:var(--muted);margin-top:6px}
+.va-k{display:inline-block;width:11px;height:11px;margin:0 4px 0 10px;vertical-align:-1px}
+.va-k-dwell{background:rgba(35,112,205,.7)}.va-k-bn{background:#D62728;border-radius:50%}.va-k-stuck{background:#FF7F0E;transform:rotate(45deg)}
+.va-muted{color:var(--muted)}.va-error{color:#B42318}
+.va-table{border-collapse:collapse;width:100%;font-size:13px}.va-table th,.va-table td{text-align:left;padding:4px 6px;border-bottom:1px solid #EBF0F6}
