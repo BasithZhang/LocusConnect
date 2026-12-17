@@ -216,6 +216,7 @@
             '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
             '<span id="demo-present-text">Presentation</span></button>' +
           '<label class="demo-auto" title="Reset the mode you switch to, on every mode switch"><input type="checkbox" id="demo-auto-reset"> Auto-reset</label>' +
+          '<button type="button" class="button demo-small" id="demo-end-event" title="Freeze this mode\'s stats and build the event, booth and personal reports (asks first).">End event</button>' +
           '<button type="button" class="button demo-small demo-danger" id="demo-reset">Reset</button>' +
           '<span class="demo-conn" id="demo-conn" role="status">Connecting…</span>' +
         '</span>' +
@@ -223,6 +224,7 @@
       '<details class="demo-srclist" id="demo-srclist"><summary>Source status</summary>' +
         '<ul id="demo-srclist-rows" aria-label="Sources heard from in the last 30 seconds"></ul></details>' +
       '<p class="demo-feedback" id="demo-feedback" role="status" aria-live="polite"></p>' +
+      '<p class="demo-ended" id="demo-ended" role="status" hidden>Event ended. <a id="demo-ended-link" href="#" target="_blank" rel="noopener" title="Open this event\'s report in a new tab.">See report</a></p>' +
       '<div class="demo-body">' +
         '<div class="demo-phone-col"><div id="demo-phone" class="demo-phone" aria-label="Phone view">' +
           '<div class="demo-phone-placeholder"><span class="demo-phone-notch" aria-hidden="true"></span>Phone view</div></div></div>' +
@@ -235,10 +237,6 @@
                   '<button type="button" data-heat="followed" aria-pressed="true">Followed person</button>' +
                   '<button type="button" data-heat="crowd" aria-pressed="false">Crowd</button>' +
                   '<button type="button" data-heat="off" aria-pressed="false">Off</button></div>' +
-                '<span class="demo-density" id="demo-density">' +
-                  '<label class="demo-follow" for="demo-method"><span class="demo-label">Method</span><select id="demo-method" title="How the fog node measures crowd density for the heatmap and the alerts."><option value="grid">Grid</option></select></label>' +
-                  '<label class="demo-follow demo-thr" for="demo-threshold"><span class="demo-label">Alert at</span><input type="number" id="demo-threshold" min="1" max="6" step="0.5" value="2" title="Density in people per m² at which a crowded spot alerts after 2 s; it clears after 3 s below. 1 to 6, default 2."> /m²</label>' +
-                '</span>' +
                 '<label class="demo-follow" for="demo-follow"><span class="demo-label">Follow</span><select id="demo-follow"><option value="">Nobody</option></select></label>' +
                 '<label class="demo-truth"><input type="checkbox" id="demo-truth"> Truth</label>' +
               '</div></div>' +
@@ -256,8 +254,18 @@
                   '<li><i class="lg-follow"></i>Followed · drag to move</li><li><i class="lg-truth"></i>True position</li>' +
                   '<li><i class="lg-area"></i>Booth presence area</li><li><i class="lg-anchor"></i>UWB anchor</li></ul>' +
                   '<div class="demo-heat-key" id="demo-heat-key"></div></div>' +
-                '<div class="demo-side-block" id="demo-density-block"><span class="mini-label">DENSITY</span><div id="demo-method-desc"></div>' +
-                  '<ul class="demo-alerts" id="demo-alerts"></ul></div>' +
+                '<div class="demo-side-block" id="demo-safety-block"><span class="mini-label">SAFETY</span>' +
+                  '<span class="demo-density" id="demo-density">' +
+                    '<label class="demo-follow" for="demo-method"><span class="demo-label">Method</span><select id="demo-method" title="How the fog node measures crowd density for the heatmap and the alerts."><option value="grid">Grid</option></select></label>' +
+                    '<label class="demo-follow demo-thr" for="demo-threshold"><span class="demo-label">Alert at</span><input type="number" id="demo-threshold" min="1" max="6" step="0.5" value="2" title="Density in people per m² at which a crowded spot alerts after 2 s; it clears after 3 s below. 1 to 6, default 2."> /m²</label>' +
+                  '</span>' +
+                  '<div id="demo-method-desc"></div>' +
+                  '<ul class="demo-alerts" id="demo-alerts"></ul>' +
+                  '<div class="demo-safety-lines"><div id="demo-peak">No peak yet</div><div id="demo-above"></div><div id="demo-clear-time"></div></div></div>' +
+                '<div class="demo-side-block" id="demo-air-block"><span class="mini-label">AIR · ESTIMATED</span>' +
+                  '<div class="demo-air-line"><span id="demo-air" class="is-ok">Air: OK</span> <span id="demo-co2">≈ 420 ppm CO₂</span> <span id="demo-temp">≈ 24.0 °C</span></div>' +
+                  '<label class="demo-ach" for="demo-ach"><span class="demo-label">Ventilation</span><input type="number" id="demo-ach" min="0.5" max="12" step="0.5" value="3" title="Air changes per hour used by the estimate; 3 is typical for a classroom. Kept across Reset."> air changes per hour</label>' +
+                  '<details class="demo-assume"><summary title="Show how the air values are estimated.">How is this estimated?</summary><ul id="demo-assume-list"></ul></details></div>' +
                 '<div class="demo-side-block" id="demo-nofix-block" hidden><span class="mini-label">NO FIX</span><div id="demo-nofix"></div></div>' +
               '</aside>' +
             '</div>' +
@@ -266,15 +274,25 @@
             '<div class="demo-tabs" role="tablist" aria-label="Booths and live feed">' +
               '<button type="button" role="tab" id="demo-tab-booths" data-tab="booths" aria-selected="true" aria-controls="demo-booths">Booths</button>' +
               '<button type="button" role="tab" id="demo-tab-feed" data-tab="feed" aria-selected="false" aria-controls="demo-feed-panel">Live feed <span class="demo-count" id="demo-feed-count"></span></button>' +
+              '<button type="button" role="tab" id="demo-tab-trends" data-tab="trends" aria-selected="false" aria-controls="demo-trends" title="Attendance, flows and the estimated air over time.">Trends</button>' +
+              '<button type="button" role="tab" id="demo-tab-reports" data-tab="reports" aria-selected="false" aria-controls="demo-reports" title="Reports of this and past events, and each booth\'s exhibitor link.">Reports &amp; links</button>' +
             '</div>' +
             '<section class="panel demo-booths" id="demo-booths" aria-labelledby="demo-booths-title">' +
-              '<div class="demo-panel-head"><h2 id="demo-booths-title">Booths</h2><span class="mini-label" id="demo-booths-sub">PEOPLE NOW · VISITS · ★</span></div>' +
-              '<div class="demo-scroll"><table class="demo-table"><thead><tr><th>Booth</th><th>Now</th><th>Visits</th><th>★ Avg</th></tr></thead><tbody id="demo-booth-rows"></tbody></table></div>' +
+              '<div class="demo-panel-head"><h2 id="demo-booths-title">Booths</h2><span class="mini-label" id="demo-booths-sub">NOW · QUEUE · VISITS · STOPPED/PASSED · DWELL · ★</span></div>' +
+              '<div class="demo-scroll"><table class="demo-table"><thead><tr>' +
+                '<th title="The booth.">Booth</th><th title="People at the booth right now.">Now</th>' +
+                '<th title="People waiting beside the booth while it is full.">Queue</th>' +
+                '<th title="Visits so far this event (4 s or more in front of the booth).">Visits</th>' +
+                '<th title="Stoppers: people who stopped for a visit. Passers-by: came within 1.5 m but did not stop.">Stoppers / passers-by</th>' +
+                '<th title="Average dwell time: how long a visit lasted, on average.">Avg dwell</th>' +
+                '<th title="Average star rating from reviews, with the number of reviews.">★ Avg</th></tr></thead><tbody id="demo-booth-rows"></tbody></table></div>' +
             '</section>' +
             '<section class="panel demo-feed-panel" id="demo-feed-panel" aria-labelledby="demo-feed-title">' +
               '<div class="demo-panel-head"><h2 id="demo-feed-title">Live feed</h2><span class="mini-label">VISITS · ALERTS · REVIEWS · PHOTOS</span></div>' +
               '<div class="demo-scroll"><ul class="demo-feed" id="demo-feed"><li class="demo-empty">' + FEED_EMPTY + '</li></ul></div>' +
             '</section>' +
+            '<section class="panel demo-trends" id="demo-trends" role="tabpanel" aria-labelledby="demo-tab-trends"></section>' +
+            '<section class="panel demo-reports" id="demo-reports" role="tabpanel" aria-labelledby="demo-tab-reports"></section>' +
           '</div>' +
         '</div>' +
       '</div>';
@@ -821,14 +839,17 @@
     const v = state.venue;
     if (!v) return;
     const bs = new Map((s.booths || []).map(b => [b.id, b]));
-    const k = JSON.stringify(s.booths || []);
+    const st = new Map(((s.stats && s.stats.booths) || []).map(b => [b.id, b]));
+    const k = JSON.stringify(s.booths || []) + JSON.stringify((s.stats && s.stats.booths) || []);
     if (k === boothKey) return;
     boothKey = k;
+    const dwell = v => !fin(v) ? '—' : v < 60 ? Math.round(v) + ' s' : Math.floor(v / 60) + ' min ' + Math.round(v % 60) + ' s';
     $('demo-booth-rows').innerHTML = v.booths.map(b => {
-      const x = bs.get(b.id) || {};
+      const x = bs.get(b.id) || {}, y = st.get(b.id) || {};
       const stars = fin(x.stars_avg) ? '<span class="demo-star">★</span> ' + x.stars_avg.toFixed(1) + ' <small>(' + (x.stars_n | 0) + ')</small>' : '<span class="demo-muted">—</span>';
       return '<tr' + (x.people ? ' class="is-busy"' : '') + '><td><span class="demo-bname">' + esc(b.name) + '</span><span class="demo-bcat">' + esc(b.category_label) + '</span></td>' +
-        '<td class="num">' + (x.people | 0) + '</td><td class="num">' + (x.visits | 0) + '</td><td class="num">' + stars + '</td></tr>';
+        '<td class="num">' + (x.people | 0) + '</td><td class="num">' + (y.queue | 0) + '</td><td class="num">' + (x.visits | 0) + '</td>' +
+        '<td class="num">' + (y.stoppers | 0) + ' / ' + (y.passers | 0) + '</td><td class="num">' + dwell(y.avg_dwell_s) + '</td><td class="num">' + stars + '</td></tr>';
     }).join('');
   }
 
@@ -849,6 +870,12 @@
       return;
     }
     ul.innerHTML = items.map(i => {
+      if (i.src === 'visit' && i.e.kind === 'air') {
+        const e = i.e;
+        return '<li class="demo-item is-alert"><span class="demo-ico" aria-hidden="true">!</span><div class="demo-item-body">' +
+          '<span>Air poor (estimated ' + (e.co2_ppm | 0) + ' ppm CO₂)</span>' +
+          '<span class="demo-meta">Air · estimated from the number of people · ' + esc(clock(e.t)) + '</span></div></li>';
+      }
       if (i.src === 'visit' && i.e.kind === 'crowded') {
         const e = i.e;
         return '<li class="demo-item is-alert"><span class="demo-ico" aria-hidden="true">!</span><div class="demo-item-body">' +
@@ -1177,6 +1204,8 @@
       return () => listeners.delete(fn);
     },
     control,
+    say,
+    render: () => { if (state.snapshot) renderFeed(state.snapshot); },
     lanUrl,
     qrSvg,
     lan,                                  // resolves with /api/demo/lan once (null if it failed)

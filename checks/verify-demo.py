@@ -660,6 +660,37 @@ def run(base_url, output):
                 wait_for(page, lambda: page.locator('#demo-l-alerts .dm-alert').count() == 0, 'the alert outline clearing', 10)
             group('density alert', density_alert)
 
+            # 13. End event: two tags at EdgeMind, End event builds the reports; the event JSON holds no tag ids
+            def end_event_reports():
+                set_mode(page, 'realtime', actual=True, simulated=False)
+                pair = [Sender(base, 'TESTE%d' % (i + 1), EDGEMIND_XY) for i in range(2)]
+                senders.extend(pair)
+                for sd in pair:
+                    sd.start()
+                try:
+                    now_cell = page.locator('#demo-booth-rows tr', has_text='EdgeMind AI').locator('td').nth(1)
+                    wait_for(page, lambda: (now_cell.text_content() or '').strip() == '2', 'EdgeMind Now to read 2', 10)
+                    page.wait_for_timeout(5500)   # a visit counts after 5 s
+                    # the dialog handler from the reset group accepts the confirm; add one only if that group did not run
+                    if 'reset' not in report['groups']:
+                        page.on('dialog', lambda d: d.accept())
+                    page.click('#demo-end-event')
+                    page.wait_for_selector('#demo-ended', state='visible', timeout=10000)
+                    link = page.get_attribute('#demo-ended-link', 'href')
+                    assert link and link.endswith('.html'), 'no event report link: %r' % link
+                    req = urllib.request.Request(base + link[:-5] + '.json')
+                    with urllib.request.urlopen(req, timeout=10) as r:
+                        raw = r.read().decode('utf-8')
+                    data = json.loads(raw)
+                    assert data['attendance']['total_visitors'] >= 2, data['attendance']
+                    assert 'TESTE1' not in raw and 'TESTE2' not in raw, 'the event report names a tag'
+                    shot(page, 'end-event.png')
+                finally:
+                    for sd in pair:
+                        sd.stop.set()
+                    control(base, 'reset')
+            group('end event reports', end_event_reports)
+
             browser.close()
         # a page or console error anywhere in the run is a failure
         if report['page_errors'] or report['console_errors']:
@@ -678,7 +709,7 @@ def run(base_url, output):
             print('Could not restore the server state:', error, file=sys.stderr)
         report['place_requests_last'] = place_requests[-3:]
         report['finished_at'] = datetime.now(timezone.utc).isoformat()
-        report['all_passed'] = not report['failed'] and not report['fatal'] and len(report['groups']) == 13
+        report['all_passed'] = not report['failed'] and not report['fatal'] and len(report['groups']) == 14
         (output / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
         print('Report:', output / 'report.json')
     return 0 if report['all_passed'] else 1
