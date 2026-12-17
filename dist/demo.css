@@ -292,3 +292,29 @@ html.demo-presenting .noise-switch button,html.demo-presenting .noise-switch-lab
 .demo-alerts li.is-alert{color:#B42318}
 .demo-alerts li.demo-empty{color:var(--muted);padding:0}
 .demo-item.is-alert .demo-ico{background:#FDECEA;color:#B42318;font-weight:800}
+/* the map tools hold heatmap, density method, alert level, follow and truth: keep them compact so they stay on as few
+   rows as possible; on wide screens one row beside the title, and the side row (followed, legend, density) on one line */
+@media (min-width:900px){
+  .demo-map-tools{gap:6px 8px}
+  .demo-density{gap:6px 8px}
+  .demo-seg-sm button{padding:4px 6px}
+  .demo-follow select{max-width:96px}
+  #demo-method{width:72px}
+  .demo-thr input{width:42px}
+}
+@media (min-width:1440px) and (min-height:801px){
+  .demo-map-head{padding:11px 10px 11px 14px;gap:8px 10px}
+  .demo-map-tools,.demo-density{gap:6px}
+  .demo-map-tools .demo-label{letter-spacing:.3px}
+  .demo-seg-sm .demo-label{margin-right:2px}
+  .demo-follow select{max-width:78px}
+  #demo-method{width:66px}
+  .demo-map-side{gap:8px 24px}
+  #demo-density-block{width:230px;flex:none}
+}
+@media (min-width:1800px) and (min-height:801px){
+  .demo-map-head{flex-wrap:nowrap}
+  .demo-map-head>div:first-child{flex:none}
+  .demo-map-head h2,.demo-map-head p{white-space:nowrap}
+  .demo-map-tools,.demo-density{flex-wrap:nowrap}
+}

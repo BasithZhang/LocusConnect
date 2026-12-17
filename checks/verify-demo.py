@@ -628,6 +628,8 @@ def run(base_url, output):
             # 11. Density method picker: each method reaches the hub; the Crowd heatmap draws its field
             def density_picker():
                 set_mode(page, 'simulation')
+                # the simulated crowd restarts on a mode switch: wait until it is back before reading the heatmap
+                wait_for(page, lambda: page.locator('#demo-map .dm-tag.is-sim').count() >= 5, '>= 5 simulated people', 60)
                 try:
                     for m in DENSITY_METHODS:
                         page.select_option('#demo-method', m)
@@ -637,7 +639,6 @@ def run(base_url, output):
                             page.click('[data-heat="crowd"]')
                             wait_for(page, lambda: page.locator('#demo-l-heat *').count() > 0, 'the KDE crowd heatmap', 10)
                             shot(page, 'density-kde.png')
-                    assert page.locator('#demo-l-heat *').count() > 0, 'the Crowd heatmap is empty'
                 finally:
                     control(base, 'density', method='grid', threshold=2)
             group('density method picker', density_picker)
