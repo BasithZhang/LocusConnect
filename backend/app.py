@@ -27,7 +27,11 @@ from .evaluation import EvaluationConflict, EvaluationRunner, uuid_string
 from .sim_process import SimProcess, default_url as default_sim_url
 from .simulator import FRAME_INTERVAL, Session, validate_threshold
 from .venue_analysis_api import register_venue_analysis
-from .venue import SPEEDS, TICK_S, VENUE_DIR, VenueRun, VenueSession, run_ids, size_job, start_size_job
+from .venue import (SPEEDS, TICK_S, VenueRun, VenueSession, forget_run, is_recording, run_dir, run_ids, size_job,
+                    start_size_job)
+from .recordings_api import register_recordings
+from .attendee_api import ORGANIZER_ONLY, is_organizer
+from . import venue_analysis as venue_analysis_module
 
 
 logger = logging.getLogger(__name__)
@@ -409,7 +413,7 @@ def create_app(evaluation_dir=None, attendee_dir=None):
     async def companion_runs():
         out = []
         for run_id in run_ids():
-            if (VENUE_DIR / run_id / "live.json").exists():
+            if (run_dir(run_id) / "live.json").exists():
                 meta = VenueRun.meta_of(run_id)
                 out.append({"id": run_id, "location": meta.get("location") or meta.get("venue") or run_id,
                             "behaviour": meta.get("behaviour") or meta.get("title") or run_id,
@@ -418,9 +422,9 @@ def create_app(evaluation_dir=None, attendee_dir=None):
 
     @application.get("/api/companion/data")
     async def companion_data(run: str):
-        if run not in run_ids() or not (VENUE_DIR / run / "live.json").exists():
+        if run not in run_ids() or is_recording(run) or not (run_dir(run) / "live.json").exists():
             raise HTTPException(status_code=404, detail="No live data for this run. Run scripts/venue_live.py.")
-        return FileResponse(VENUE_DIR / run / "live.json", media_type="application/json")
+        return FileResponse(run_dir(run) / "live.json", media_type="application/json")
 
     def _reports(run):
         path = companion_dir / f"{run}.jsonl"
@@ -475,7 +479,7 @@ def create_app(evaluation_dir=None, attendee_dir=None):
         """Runs with booth / gate / zone insights (scripts/venue_insights.py writes data/venues/<run>/insights.json)."""
         out = []
         for run_id in run_ids():
-            if (VENUE_DIR / run_id / "insights.json").exists():
+            if (run_dir(run_id) / "insights.json").exists():
                 meta = VenueRun.meta_of(run_id)
                 out.append({"id": run_id, "location": meta.get("location") or meta.get("venue") or run_id,
                             "behaviour": meta.get("behaviour") or meta.get("title") or run_id,
@@ -487,7 +491,7 @@ def create_app(evaluation_dir=None, attendee_dir=None):
         """Booth, sponsor, gate and zone insights for one run (Insights page)."""
         if run not in run_ids():
             raise HTTPException(status_code=404, detail="Unknown venue run.")
-        path = VENUE_DIR / run / "insights.json"
+        path = run_dir(run) / "insights.json"
         if not path.exists():
             raise HTTPException(status_code=404, detail="No insights for this run yet. Run scripts/venue_insights.py.")
         return FileResponse(path, media_type="application/json")
@@ -509,25 +513,41 @@ def create_app(evaluation_dir=None, attendee_dir=None):
         """What data/ holds (counts), so pages can say what is missing."""
         return data_status_module.data_status()
 
+    # Live demo recordings (backend/recordings.py) hold real tag ids and movement: organizer only (token or this
+    # computer), like recording itself. The large-scale runs stay open to every viewer.
+    def organizer(conn, token=None) -> bool:
+        hub_ = getattr(application.state, "attendee", None)
+        return hub_ is not None and is_organizer(conn, token, hub_.organizer_token)
+
+    def recording_gate(conn, token, run_id) -> None:
+        if is_recording(run_id) and not organizer(conn, token):
+            raise HTTPException(status_code=403, detail=ORGANIZER_ONLY)
+
     @application.get("/api/venue/runs")
-    async def venue_runs():
+    async def venue_runs(request: Request, token: str | None = None):
         out = []
+        show_recordings = organizer(request, token)
         for run_id in run_ids():
+            if is_recording(run_id) and not show_recordings:
+                continue
             meta = VenueRun.meta_of(run_id)
             out.append({"id": run_id, "title": meta.get("title"), "venue": meta.get("venue"),
+                        "recording": is_recording(run_id), "has_truth": meta.get("has_truth", True) is not False,
                         "location": meta.get("location") or meta.get("venue") or run_id,
                         "behaviour": meta.get("behaviour") or meta.get("title") or run_id,
                         "crowd_size": meta.get("crowd_size") or "Normal",
                         "people": meta.get("people"), "duration_s": meta.get("duration_s"),
                         "anchors": meta.get("anchors"), "description": meta.get("description", "")})
         size_order = {"Light": 0, "Normal": 1, "Packed": 2}
-        return sorted(out, key=lambda r: (r["location"], r["behaviour"], size_order.get(r["crowd_size"], 9), r["people"] or 0))
+        return sorted(out, key=lambda r: (r["recording"], r["location"], r["behaviour"],
+                                          size_order.get(r["crowd_size"], 9), r["people"] or 0))
 
     @application.get("/api/venue/map")
-    async def venue_map():
+    async def venue_map(request: Request, token: str | None = None):
         async with venue_lock:
             if venue.run is None:
                 raise HTTPException(status_code=404, detail="No venue run exported. See venue-sim/export_venue.py.")
+            recording_gate(request, token, venue.run.id)
             return {"run": venue.run.id, "meta": venue.run.meta, **venue.run.map,
                     "org_zones": [{"id": z["id"], "name": z["name"], "kind": z["kind"], "area_m2": z["area"],
                                    "rings": z["raw"]} for z in venue.run.org]}
@@ -538,19 +558,21 @@ def create_app(evaluation_dir=None, attendee_dir=None):
         if run not in run_ids():
             raise HTTPException(status_code=404, detail="Unknown venue run.")
         styles = {b["id"]: b["file"] for b in (VenueRun.get(run).map.get("basemaps") or [])}
-        path = VENUE_DIR / run / styles[style] if style in styles else None
+        path = run_dir(run) / styles[style] if style in styles else None
         if path is None or not path.exists():
             raise HTTPException(status_code=404, detail="No such map design exported for this run.")
         return FileResponse(path, media_type="image/jpeg")
 
     @application.get("/api/venue/positions")
-    async def venue_positions(source: Literal["fixes", "readings", "truth"] = "fixes", t: float | None = None):
+    async def venue_positions(request: Request, source: Literal["fixes", "readings", "truth"] = "fixes",
+                              t: float | None = None, token: str | None = None):
         """Positions at simulated time t (default: the current replay time), for analysis modules (e.g. DBSCAN).
         fixes: what the fog node uses (each tag's newest arrived reading, <= 1 s old); readings: every raw UWB reading
         that arrived in (t - 1 s, t]; truth: exact simulated positions (evaluation only)."""
         async with venue_lock:
             if venue.run is None:
                 raise HTTPException(status_code=404, detail="No venue run loaded.")
+            recording_gate(request, token, venue.run.id)
             try:
                 return venue.positions(source, venue.t if t is None else t)
             except ValueError as error:
@@ -568,7 +590,7 @@ def create_app(evaluation_dir=None, attendee_dir=None):
     async def venue_plan():
         async with venue_lock:
             run_id = venue.run.id if venue.run else None
-        path = VENUE_DIR / run_id / "plan.json" if run_id else None
+        path = run_dir(run_id) / "plan.json" if run_id else None
         if path is None or not path.exists():
             raise HTTPException(status_code=404, detail="No plan exported for this run (venue-sim/export_venue.py).")
         return {"run": run_id, **json.loads(path.read_text(encoding="utf-8"))}
@@ -579,10 +601,14 @@ def create_app(evaluation_dir=None, attendee_dir=None):
             return venue.snapshot()
 
     @application.post("/api/venue/control")
-    async def venue_control(command: VenueControl):
+    async def venue_control(command: VenueControl, request: Request, token: str | None = None):
         async with venue_lock:
             if venue.locked or evaluation.active:
                 raise HTTPException(status_code=409, detail="Venue controls are locked during the lab evaluation.")
+            if command.action == "load":
+                recording_gate(request, token, command.run)
+            elif venue.run is None:
+                raise HTTPException(status_code=409, detail="No venue run loaded. Pick one first.")
             try:
                 if command.action == "load":
                     venue.load(command.run)
@@ -627,6 +653,7 @@ def create_app(evaluation_dir=None, attendee_dir=None):
         """Real-time positions for teammates' algorithms (density, DBSCAN, ...): one message per fog tick (4 per second)
         while the replay runs. ?source=fixes (default: what the fog node uses), truth (evaluation only) or both."""
         source = websocket.query_params.get("source", "fixes")
+        may_see_recordings = organizer(websocket, websocket.query_params.get("token"))
         await websocket.accept()
         if source not in ("fixes", "truth", "both"):
             await websocket.close(code=1008, reason="source must be fixes, truth or both")
@@ -637,7 +664,7 @@ def create_app(evaluation_dir=None, attendee_dir=None):
                 async with venue_lock:
                     key = (venue.run.id if venue.run else None, venue.t, venue.loops)
                     msg = None
-                    if venue.run is not None and key != last:
+                    if venue.run is not None and key != last and (may_see_recordings or not venue.run.recording):
                         msg = {"type": "venue_positions", "run": venue.run.id, "t": round(venue.t, 2),
                                "running": venue.running, "coords": "local metres, x east, y north (map.json bounds)"}
                         for src in (("fixes", "truth") if source == "both" else (source,)):
@@ -748,6 +775,15 @@ def create_app(evaluation_dir=None, attendee_dir=None):
     register_layouts(application, hub, stream, layouts)
     register_uwb(application, hub, stream)
     register_venue_analysis(application, lambda: venue.run.id if venue.run else None)
+
+    async def forget_recording(run_id: str) -> None:
+        """A deleted recording: unload it from Venue replay and drop it from the caches."""
+        async with venue_lock:
+            if venue.run is not None and venue.run.id == run_id:
+                venue.unload()
+            forget_run(run_id)
+            venue_analysis_module.clear_cache()
+    register_recordings(application, hub, stream, forget_recording)
 
     @application.middleware("http")
     async def no_stale_dashboard(request, call_next):

@@ -11,19 +11,23 @@ from __future__ import annotations
 import asyncio
 import json
 from typing import Callable
+from urllib.parse import quote
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
 from backend import venue as venue_mod
+from backend.attendee_api import ORGANIZER_ONLY, is_organizer
 from backend.venue_analysis import Site, analysis_for
 from backend.venue_report import render
 
 
-def _links(run_id: str) -> dict:
+def _links(run_id: str, token: str | None = None) -> dict:
     base = f"/reports/venue/{run_id}"
-    return {"html": f"{base}.html", "json": f"{base}.json", "download_html": f"{base}.html?download=1",
-            "download_json": f"{base}.json?download=1"}
+    t = f"token={quote(token, safe='')}" if token else ""
+    q, a = (f"?{t}", f"&{t}") if t else ("", "")
+    return {"html": f"{base}.html{q}", "json": f"{base}.json{q}", "download_html": f"{base}.html?download=1{a}",
+            "download_json": f"{base}.json?download=1{a}"}
 
 
 async def _analysis(run_id: str | None) -> dict:
@@ -36,17 +40,26 @@ async def _analysis(run_id: str | None) -> dict:
 
 
 def register_venue_analysis(application: FastAPI, current_run: Callable[[], str | None]) -> None:
+    def gate(conn, token: str | None, run_id: str | None) -> None:
+        """A Live demo recording (real tag ids and movement in Real-time) is the organizer's only."""
+        if venue_mod.is_recording(run_id):
+            hub = getattr(application.state, "attendee", None)
+            if hub is None or not is_organizer(conn, token, hub.organizer_token):
+                raise HTTPException(status_code=403, detail=ORGANIZER_ONLY)
+
     @application.get("/api/venue/analysis")
-    async def venue_analysis(run: str | None = None):
+    async def venue_analysis(request: Request, run: str | None = None, token: str | None = None):
         run_id = run or current_run()
+        gate(request, token, run_id)
         an = await _analysis(run_id)
-        return {"run": run_id, "analysis": an, "report": _links(run_id)}
+        return {"run": run_id, "analysis": an, "report": _links(run_id, token if venue_mod.is_recording(run_id) else None)}
 
     @application.get("/reports/venue/{name}")
-    async def venue_report(name: str, download: int = 0):
+    async def venue_report(name: str, request: Request, download: int = 0, token: str | None = None):
         stem, dot, fmt = name.rpartition(".")
         if not dot or fmt not in ("html", "json"):
             raise HTTPException(status_code=404, detail="Report not found.")
+        gate(request, token, stem)
         an = await _analysis(stem)
         filename = f"locusconnect-venue-{stem}"
         if fmt == "json":
@@ -57,6 +70,6 @@ def register_venue_analysis(application: FastAPI, current_run: Callable[[], str 
         if download:
             return HTMLResponse(render(an, tools=False, site=site),
                                 headers={"Content-Disposition": f'attachment; filename="{filename}.html"'})
-        links = _links(stem)
+        links = _links(stem, token if venue_mod.is_recording(stem) else None)
         return HTMLResponse(render(an, tools=True, links={"html": links["download_html"],
                                                           "json": links["download_json"]}, site=site))

@@ -80,7 +80,7 @@ class Site:
         self.walkable = [{"rings": [p], "bbox": _bbox([p])} for p in m.get("walkable") or []]
         self.buildings = [{"rings": [b], "bbox": _bbox([b])} for b in m.get("buildings") or []]
         names = {}
-        booths = venue_mod.VENUE_DIR / run.id / "booths.json"
+        booths = venue_mod.run_dir(run.id) / "booths.json"
         if booths.exists():
             try:
                 names = {k: v.get("name") for k, v in json.loads(booths.read_text(encoding="utf-8")).get("booths", {}).items()}
@@ -218,8 +218,7 @@ def analyse_run(run) -> dict:
 
     for i in range(0, run.n_times, step):
         t = i * dt
-        xs, ys = run.truth[i]
-        tags = run.truth_tags[i]
+        tags, xs, ys = run.samples(i)        # exact positions; a Real-time recording's measured positions
         frame = {}
         here = set()
         for k, x, y in zip(tags, xs, ys):
@@ -263,7 +262,8 @@ def analyse_run(run) -> dict:
     duration = float(run.duration)
     a = {"run": run.id, "title": run.meta.get("title"), "venue": run.meta.get("venue"),
          "behaviour": run.meta.get("behaviour"), "people": run.meta.get("people"), "duration_s": round(duration, 1),
-         "cell_m": CELL_M, "source": "exact simulated positions, one sample per second"}
+         "cell_m": CELL_M, "source": ("exact simulated positions, one sample per second" if run.has_truth else
+                                      "measured positions (a Real-time recording has no exact ones), one sample per second")}
     a["bottlenecks"] = _bottlenecks(site, occ, busy, spd, spw, duration)
     a["dwell"] = _dwell(site, still)
     a["stuck"] = _stuck(site, spells)
@@ -368,7 +368,7 @@ def _crowded(curve, h, duration, above2, above4, peak_density, peak_density_t):
 def _intentions(run, seen_s, spells):
     personas = run.meta.get("personas")
     if not isinstance(personas, list) or not personas:
-        return {"available": False, "note": NO_PERSONAS, "rows": []}
+        return {"available": False, "note": run.meta.get("personas_note") or NO_PERSONAS, "rows": []}
     labels = run.meta.get("persona_labels") or {}
     stops = {}
     for _, _, _, k in spells:
@@ -446,7 +446,8 @@ def analysis_for(run_id: str) -> dict:
     """The analysis of a run, computed once per export (meta.json's modification time)."""
     if run_id not in venue_mod.run_ids():
         raise KeyError(run_id)
-    key = (str(venue_mod.VENUE_DIR), run_id, (venue_mod.VENUE_DIR / run_id / "meta.json").stat().st_mtime_ns)
+    d = venue_mod.run_dir(run_id)
+    key = (str(d), run_id, (d / "meta.json").stat().st_mtime_ns)
     with _LOCK:
         if key in _RESULTS:
             return _RESULTS[key]
