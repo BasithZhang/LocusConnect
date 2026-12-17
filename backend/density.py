@@ -20,6 +20,7 @@ from backend.model import people_needed
 
 FIELD_CELL = 0.25
 DEFAULT_THRESHOLD = 2.0
+DEFAULT_METHOD = "grid"     # the Live demo's method at start and after Reset (set after tuning)
 THRESHOLD_RANGE = (1.0, 6.0)
 REGION_MIN_PEOPLE = 2
 
@@ -35,7 +36,8 @@ LABELS = {"grid": "Grid", "dbscan": "DBSCAN", "kde": "KDE", "voronoi": "Voronoi"
 
 DEFAULTS = {
     "grid": {"cell_m": 0.5, "min_people": 2},
-    "dbscan": {"eps_m": 1.0, "min_people": 3, "buffer_m": 0.5},
+    "dbscan": {"eps_m": 0.65, "min_people": 3, "buffer_m": 0.25, "max_area_m2": 4.0, "split_factor": 0.8,
+               "min_eps_m": 0.4},
     "kde": {"sigma_m": 0.7, "cut_sigmas": 3.0},
     "voronoi": {"max_radius_m": 2.0},
     "knn": {"k": 4},
@@ -59,6 +61,7 @@ class Result:
     cell: float
     grid: list[list[float]] = field(hash=False)   # grid[iy][ix], people per m2
     hotspots: list[Hotspot] = field(hash=False)   # highest density first
+    clusters: list[Hotspot] = field(default_factory=list, hash=False)   # DBSCAN: every cluster, crowded or not
 
     def density_at(self, x: float, y: float) -> float:
         """The value of the raster cell holding (x, y); 0 outside the room."""
@@ -214,17 +217,24 @@ class GridMethod:
 # DBSCAN
 
 class DbscanMethod:
-    """Standard DBSCAN (a core point has at least min_people within eps, itself included). A cluster's density is
-    its size over the free area of its hull buffered by buffer_m; free raster cells inside the outline take it."""
+    """DBSCAN (a core point has at least min_people within eps, itself included) on the positions. A cluster's
+    density is its size over the free area (room, minus tables and the stage) of its hull grown by buffer_m, half a
+    body: a tight group of 7 reads about 5 people/m2. People stand about 0.4 m apart in a crowd, so in a busy room
+    DBSCAN chains whole aisles into one cluster; a cluster bigger than max_area_m2 is split by running DBSCAN again
+    on its own people with a smaller eps (x split_factor, down to min_eps_m), which cuts it at its thinner links.
+    Free raster cells inside a cluster's outline take its density."""
 
     name = "dbscan"
 
-    def __init__(self, room: Room, eps_m: float = 1.0, min_people: int = 3, buffer_m: float = 0.5):
-        self.room, self.eps, self.min_people, self.buffer = room, eps_m, min_people, buffer_m
+    def __init__(self, room: Room, eps_m: float = 0.65, min_people: int = 3, buffer_m: float = 0.25,
+                 max_area_m2: float = 4.0, split_factor: float = 0.8, min_eps_m: float = 0.4):
+        self.room, self.eps, self.min_people, self.buffer = room, eps_m, int(min_people), buffer_m
+        self.max_area, self.split, self.min_eps = max_area_m2, split_factor, min_eps_m
 
-    def clusters(self, pts: list[Point]) -> list[list[int]]:
-        b = Buckets(pts, self.eps)
-        nbrs = [b.near(x, y, self.eps) for x, y in pts]
+    def clusters(self, pts: list[Point], eps: float | None = None) -> list[list[int]]:
+        eps = self.eps if eps is None else eps
+        b = Buckets(pts, eps)
+        nbrs = [b.near(x, y, eps) for x, y in pts]
         label = [-1] * len(pts)
         out = []
         for i in range(len(pts)):
@@ -245,16 +255,42 @@ class DbscanMethod:
             out.append(members)
         return out
 
+    def _outline(self, mp: list[Point]) -> tuple[list[Point], float]:
+        room = self.room
+        outline = clip_rect(buffered_hull(mp, self.buffer), 0.0, 0.0, room.width, room.depth)
+        return outline, free_area(outline, room)
+
+    def groups(self, pts: list[Point]) -> list[tuple[list[Point], list[Point], float]]:
+        """(people, outline, free area) per cluster, oversized clusters split."""
+        out = []
+        todo = [([pts[i] for i in m], self.eps) for m in self.clusters(pts)]
+        while todo:
+            mp, eps = todo.pop()
+            outline, area = self._outline(mp)
+            smaller = eps * self.split
+            if area > self.max_area and smaller >= self.min_eps - 1e-9:
+                parts = self.clusters(mp, smaller)
+                if len(parts) != 1 or len(parts[0]) != len(mp):
+                    todo += [([mp[i] for i in part], smaller) for part in parts]
+                    continue
+                todo.append((mp, smaller))      # did not split: try a smaller eps still
+                continue
+            out.append((mp, outline, area))
+        return out
+
     def analyze(self, points: Sequence[Point], threshold: float) -> Result:
         room = self.room
         pts = _inside(points, room)
         r = raster(room)
         flat = [0.0] * (r.rows * r.cols)
-        hs = []
-        for members in self.clusters(pts):
-            mp = [pts[i] for i in members]
-            outline = clip_rect(buffered_hull(mp, self.buffer), 0.0, 0.0, room.width, room.depth)
-            density = len(mp) / max(0.05, free_area(outline, room))
+        hs, every = [], []
+        for mp, outline, area in self.groups(pts):
+            if len(outline) < 3:
+                continue
+            density = len(mp) / max(0.05, area)
+            h = Hotspot(sum(p[0] for p in mp) / len(mp), sum(p[1] for p in mp) / len(mp), len(mp), density,
+                        tuple(outline))
+            every.append(h)
             xs, ys = [p[0] for p in outline], [p[1] for p in outline]
             ix0, ix1 = max(0, int(min(xs) // r.cell)), min(r.cols - 1, int(max(xs) // r.cell))
             iy0, iy1 = max(0, int(min(ys) // r.cell)), min(r.rows - 1, int(max(ys) // r.cell))
@@ -264,9 +300,8 @@ class DbscanMethod:
                     if r.free[i] and flat[i] < density and point_in_convex(outline, *r.centres[i]):
                         flat[i] = density
             if density >= threshold:
-                hs.append(Hotspot(sum(p[0] for p in mp) / len(mp), sum(p[1] for p in mp) / len(mp), len(mp),
-                                  density, tuple(outline)))
-        return Result(self.name, r.cell, _to_rows(flat, r), _sorted(hs))
+                hs.append(h)
+        return Result(self.name, r.cell, _to_rows(flat, r), _sorted(hs), _sorted(every))
 
 # ---------------------------------------------------------------------------------------------------------------
 # KDE, Voronoi and k-NN on the FIELD_CELL raster
@@ -415,7 +450,7 @@ class KnnMethod:
     name = "knn"
 
     def __init__(self, room: Room, k: int = 4):
-        self.room, self.k = room, k
+        self.room, self.k = room, int(k)
 
     def analyze(self, points: Sequence[Point], threshold: float) -> Result:
         room, k = self.room, self.k
@@ -456,25 +491,26 @@ class KnnMethod:
 
 # ---------------------------------------------------------------------------------------------------------------
 
-def make_method(name: str, room: Room) -> Method:
-    if name == "grid":
-        d = DEFAULTS["grid"]
-        return GridMethod(room, d["cell_m"], d["min_people"], name="grid")
-    if name == "grid_1m":
-        d = DEFAULTS["grid_1m"]
-        return GridMethod(room, d["cell_m"], d["min_people"], name="grid_1m")
+def build_method(name: str, room: Room, params: dict) -> Method:
+    """A method with these parameters (the keys of its DEFAULTS entry)."""
+    d = params
+    if name in ("grid", "grid_1m"):
+        return GridMethod(room, d["cell_m"], int(d["min_people"]), name=name)
     if name == "lab_grid":
-        d = DEFAULTS["lab_grid"]
         return GridMethod(room, d["cell_m"], people_needed(d["threshold"], d["cell_m"] ** 2),
                           fixed_threshold=d["threshold"], name="lab_grid")
     if name == "dbscan":
-        d = DEFAULTS["dbscan"]
-        return DbscanMethod(room, d["eps_m"], d["min_people"], d["buffer_m"])
+        return DbscanMethod(room, **d)
     if name == "kde":
-        d = DEFAULTS["kde"]
-        return KdeMethod(room, d["sigma_m"], d["cut_sigmas"])
+        return KdeMethod(room, **d)
     if name == "voronoi":
-        return VoronoiMethod(room, DEFAULTS["voronoi"]["max_radius_m"])
+        return VoronoiMethod(room, **d)
     if name == "knn":
-        return KnnMethod(room, DEFAULTS["knn"]["k"])
+        return KnnMethod(room, **d)
     raise ValueError(f"unknown density method {name!r}")
+
+
+def make_method(name: str, room: Room) -> Method:
+    if name not in DEFAULTS:
+        raise ValueError(f"unknown density method {name!r}")
+    return build_method(name, room, DEFAULTS[name])

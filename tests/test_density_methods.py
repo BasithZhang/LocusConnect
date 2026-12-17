@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from backend.density import ALL_METHODS, make_method
+from backend.density import DEFAULTS, ALL_METHODS, make_method
 from backend.density_geom import polygon_area
 from density_sets import A, B, CLUSTER6, EMPTY, ONE, TWO, room
 
@@ -43,9 +43,10 @@ def test_lab_grid_ignores_demo_threshold():
 def test_dbscan_tight_cluster():
     (h,) = make_method("dbscan", room()).analyze(CLUSTER6, 2.0).hotspots
     assert h.people == 6 and h.density == pytest.approx(6 / polygon_area(h.outline), rel=1e-6)
-    # Ruling: the plan's bound 4.3..5.0 contradicts its own geometry. The buffered hull of the 0.3 m square is
-    # 0.09 + 1.2 * 0.5 + 8 * 0.25 * sin(pi / 8) = 1.455 m2 (test_buffered_hull_of_rect), so 6 / 1.455 = 4.12.
-    assert 4.0 < h.density < 4.3
+    # The buffered hull of the 0.3 m square grown by b (half a body) is 0.09 + 1.2 b + 8 b^2 sin(pi / 8)
+    # (test_buffered_hull_of_rect); 6 people over it.
+    b = DEFAULTS["dbscan"]["buffer_m"]
+    assert h.density == pytest.approx(6 / (0.09 + 1.2 * b + 8 * b * b * math.sin(math.pi / 8)), rel=1e-6)
 
 
 @pytest.mark.parametrize("name", IMPLEMENTED)

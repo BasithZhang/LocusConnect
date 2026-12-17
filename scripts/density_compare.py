@@ -44,8 +44,8 @@ from backend.demo_venue import load_venue  # noqa: E402
 from backend.density import ALL_METHODS, DEFAULTS, DEMO_METHODS, LABELS, make_method  # noqa: E402
 from backend.density_alerts import AlertTracker  # noqa: E402
 from backend.density_geom import Point, Room  # noqa: E402
-from backend.density_score import (TimeScore, mean_sd, reference_density, reference_hotspots, robustness,  # noqa: E402
-                                   score_run)
+from backend.density_score import (TimeScore, mean_sd, reference_density, reference_hotspots,  # noqa: E402
+                                   reference_tracker, robustness, score_run)
 from backend.live_crowd import DEFAULT_MODEL, LiveCrowd  # noqa: E402
 from backend.uwb_model import UwbModel  # noqa: E402
 from live_sim import bodies_between  # noqa: E402
@@ -92,9 +92,9 @@ def run_one(size: int, seed: int, minutes: float, threshold: float = 2.0) -> dic
     changes = {c: {m: 0 for m in ALL_METHODS} for c in CONDITIONS}
     err = {c: {m: [0.0, 0] for m in ALL_METHODS} for c in CONDITIONS}
     cost = {c: {m: [] for m in ALL_METHODS} for c in CONDITIONS}
-    ref_tracker = AlertTracker(on_s=2.0, off_s=0.0)
+    ref_tracker = reference_tracker()
     timed = {c: {m: TimeScore() for m in ALL_METHODS} for c in CONDITIONS}
-    own_ref = {m: AlertTracker(on_s=2.0, off_s=0.0) for m in OWN_REF}
+    own_ref = {m: reference_tracker() for m in OWN_REF}
     own_timed = {c: {m: TimeScore() for m in OWN_REF} for c in CONDITIONS}
     crowded = {"main": 0, **{m: 0 for m in OWN_REF}}
     frames = int(round(minutes * 60.0 / FRAME_S))

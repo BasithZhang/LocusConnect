@@ -277,3 +277,69 @@ def test_density_page_notes_lab_grid_and_crowded_share(server, page):
     assert "88 % of the time at 60 people" in page.locator(".dm-summary").inner_text()
     assert "Lab grid" not in page.locator("#dm-chart").text_content()
     assert "Time-F1" in page.locator("#dm-chart").text_content()
+
+
+# ---------------------------------------------------------------- the accuracy view (Density tab, organizer only)
+
+CROWD8 = RF6 + [(1.3, 5.6), (1.2, 5.6)]     # 8 people within 1 m of each other: the reference says crowded
+
+
+def sim_cluster(server, seconds):
+    """Simulation: eight simulated readings and their true positions at RoboForge, every 0.2 s on a thread."""
+    control(server, action="mode", mode="simulation")
+    stop = time.monotonic() + seconds
+
+    def run():
+        while time.monotonic() < stop:
+            for kind in ("simulated", "truth"):
+                post(server, "/api/positions/ingest", {"source": "ui-test", "kind": kind, "positions": [
+                    {"tag": f"Q{i}", "x": x, "y": y} for i, (x, y) in enumerate(CROWD8)]})
+            time.sleep(0.2)
+    th = threading.Thread(target=run, daemon=True)
+    th.start()
+    return th
+
+
+def test_accuracy_view_in_simulation_and_reference_outline(server, page):
+    open_demo(server, page)
+    control(server, action="mode", mode="simulation")
+    th = sim_cluster(server, 7)
+    page.wait_for_function("document.querySelector('#demo-accuracy').textContent.includes('Crowded')", timeout=8000)
+    text = page.locator("#demo-accuracy").text_content()
+    assert "Reference" in text and "Max density" in text and "Agreement (time-F1)" in text
+    assert page.locator("#demo-accuracy .demo-acc-table tbody tr").count() == 2
+    assert not page.locator("#demo-ref-toggle").is_disabled()
+    page.check("#demo-ref-toggle")
+    page.locator("#demo-l-alerts .dm-ref polygon").first.wait_for(state="attached", timeout=4000)
+    page.uncheck("#demo-ref-toggle")
+    page.wait_for_function("!document.querySelector('#demo-l-alerts .dm-ref')", timeout=4000)
+    th.join()
+
+
+def test_accuracy_view_says_it_cannot_be_measured_in_real_time(server, page):
+    open_demo(server, page)
+    control(server, action="mode", mode="realtime")
+    page.wait_for_function("document.querySelector('#demo-accuracy').textContent.includes(\"can't be measured\")",
+                           timeout=6000)
+    assert page.locator("#demo-ref-toggle").is_disabled()
+
+
+def test_dbscan_draws_every_cluster_with_its_density(server, page):
+    open_demo(server, page)
+    control(server, action="density", method="dbscan", threshold=6)     # 6 /m2: the cluster stays below it
+    control(server, action="mode", mode="realtime")
+    control(server, action="sources", actual=True, simulated=False)
+    grid = [(2.0 + 0.55 * i, 3.0 + 0.55 * j) for i in range(3) for j in range(3)]   # 9 people, 0.55 m apart
+    stop = time.monotonic() + 5
+
+    def run():
+        while time.monotonic() < stop:
+            post(server, "/api/positions/ingest", {"source": "ui-test", "kind": "actual", "positions": [
+                {"tag": f"G{i}", "x": x, "y": y} for i, (x, y) in enumerate(grid)]})
+            time.sleep(0.2)
+    th = threading.Thread(target=run, daemon=True)
+    th.start()
+    label = page.locator("#demo-l-alerts .dm-cluster-label").first
+    label.wait_for(state="attached", timeout=6000)
+    assert "/m²" in label.text_content()
+    th.join()

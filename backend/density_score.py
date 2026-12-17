@@ -11,14 +11,20 @@ from __future__ import annotations
 
 import math
 import statistics
+from collections import deque
 from typing import Sequence
 
 from backend.crowd_metrics import percentile
 from backend.density import Hotspot
-from backend.density_alerts import Episode
+from backend.density_alerts import AlertTracker, Episode
 from backend.density_geom import Buckets, Point, convex_hull
 
 REF_RADIUS_M = 1.0
+
+
+def reference_tracker() -> AlertTracker:
+    """Reference episodes: a reference hotspot crowded for 2 s, ended the frame it is gone (no grace, no merging)."""
+    return AlertTracker(on_s=2.0, off_s=0.0, gap_s=0.0, absorb=False)
 
 
 def reference_density(points: Sequence[Point]) -> list[float]:
@@ -152,3 +158,42 @@ def mean_sd(values: list[float | None]) -> dict:
     if not vals:
         return {"mean": None, "sd": None, "n": 0}
     return {"mean": statistics.fmean(vals), "sd": statistics.stdev(vals) if len(vals) > 1 else 0.0, "n": len(vals)}
+
+
+class Agreement:
+    """Live agreement between a method's alerts and the reference, for the Live demo's accuracy view: time-F1 (as
+    TimeScore) over the last window_s and since the start. One add() per density frame."""
+
+    def __init__(self, window_s: float = 120.0, match_m: float = 1.5):
+        self.window_s, self.match_m = window_s, match_m
+        self.total = TimeScore(match_m)
+        self.frames: deque = deque()          # (t, alert_frames, alert_hits, ref_frames, ref_hits)
+        self.started: float | None = None
+
+    def add(self, t: float, alerts: Sequence[Point], refs: Sequence[Point]) -> None:
+        if self.started is None:
+            self.started = t
+        one = TimeScore(self.match_m)
+        one.add(alerts, refs)
+        self.total.add(alerts, refs)
+        self.frames.append((t, one.alert_frames, one.alert_hits, one.ref_frames, one.ref_hits))
+        while self.frames and t - self.frames[0][0] > self.window_s:
+            self.frames.popleft()
+
+    @staticmethod
+    def _f1(af, ah, rf, rh):
+        p = ah / af if af else None
+        r = rh / rf if rf else None
+        return time_f1(p, r)
+
+    def scores(self, t: float) -> dict:
+        w = [sum(f[i] for f in self.frames) for i in range(1, 5)]
+        tot = self.total
+        return {"window_s": self.window_s,
+                "seconds": 0.0 if self.started is None else round(t - self.started, 1),
+                "f1_window": _round(self._f1(*w)),
+                "f1_total": _round(self._f1(tot.alert_frames, tot.alert_hits, tot.ref_frames, tot.ref_hits))}
+
+
+def _round(v):
+    return None if v is None else round(v, 3)

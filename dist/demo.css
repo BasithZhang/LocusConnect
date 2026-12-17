@@ -228,6 +228,15 @@ html.demo-presenting .noise-switch button,html.demo-presenting .noise-switch-lab
 .demo-thr{font-size:12px;color:#3C5573;white-space:nowrap}
 .demo-thr input{width:56px;padding:4px 6px;border:1px solid #CEDAEA;border-radius:6px;font-size:12px;background:#fff;color:var(--text)}
 .dm-alert polygon{fill:#D92D20;fill-opacity:.12;stroke:#D92D20;stroke-width:3;stroke-linejoin:round}
+.dm-cluster polygon{fill:none;stroke:#7A5AF8;stroke-width:1.5;stroke-opacity:.8;stroke-linejoin:round}
+.dm-cluster-label{font-size:12px;font-weight:600;fill:#5925DC;paint-order:stroke;stroke:#fff;stroke-width:3px}
+.dm-ref polygon{fill:none;stroke:#101828;stroke-width:1.5;stroke-dasharray:6 4;stroke-linejoin:round}
+.demo-ref-toggle{display:flex;align-items:center;gap:6px;font-size:13px;margin:4px 0 6px}
+.demo-acc-table{border-collapse:collapse;font-size:13px;width:100%}
+.demo-acc-table th,.demo-acc-table td{text-align:left;padding:2px 6px 2px 0}
+.demo-acc-on{color:#B42318;font-weight:700}
+.demo-acc-f1{font-size:13px;margin-top:6px}
+.demo-acc-note{font-size:12px;margin-top:4px}
 .dm-alert-label{font-size:15px;font-weight:700;fill:#B42318;paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}
 #demo-method-desc{color:#3C5573;font-size:11px;line-height:1.35;max-width:320px}
 .demo-alerts{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px;font-size:11px}
