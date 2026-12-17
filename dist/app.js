@@ -28,7 +28,7 @@
     jps_mixed: 'JuPedSim run, open lab with an entrance in the north wall (x 2–4 m), a narrow exit in the south wall (x 8.6–9.4 m) and an attraction in the middle of the room: about 35 % gather around the attraction for 40–70 s, 15 % browse, the rest come in through the north door — some stop at the attraction 15–35 s, some pass straight through — and queue out through the narrow exit. People outside the room are shown as outside. Fog input: simulated UWB readings. Plays once (90 s).',
     jps_corridor_mixed: 'JuPedSim run, corridor room: people come in at the end of the north arm and leave at the end of the south arm, crossing the intersection; others stand or browse in the corridors. Fog input: simulated UWB readings. Plays once (90 s).'
   };
-  const pages = { live: 'Live Monitor', experiments: 'Experiments & Results', configuration: 'Architecture & configuration', venue: 'Venue Simulation', insights: 'Crowd Insights', operations: 'Live Operations', companion: 'Crowd Companion', demo: 'Monitor', portal: 'Exhibitor Portal' };
+  const pages = { live: 'Live Monitor', experiments: 'Experiments & Results', density: 'Density methods', configuration: 'Architecture & configuration', venue: 'Venue Simulation', insights: 'Crowd Insights', operations: 'Live Operations', companion: 'Crowd Companion', demo: 'Monitor', portal: 'Exhibitor Portal' };
   let state = null;
   let streamInstanceId = null;
   const retiredInstances = new Set();

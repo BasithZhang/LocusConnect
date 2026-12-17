@@ -26,6 +26,7 @@ from .venue import SPEEDS, TICK_S, VENUE_DIR, VenueRun, VenueSession, run_ids, s
 
 logger = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parent.parent
+DENSITY_METHODS_JSON = ROOT / "evaluation" / "density_methods.json"   # scripts/density_compare.py; read per request
 STUDIO_PORT = 8765
 
 
@@ -372,6 +373,14 @@ def create_app(evaluation_dir=None, attendee_dir=None):
         path = ROOT / "evaluation" / "noise_study.json"
         if not path.exists():
             raise HTTPException(status_code=404, detail="Run scripts/noise_study.py first.")
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    @application.get("/api/density-methods")
+    async def density_methods():
+        """Crowd density methods compared on simulated runs, UWB noise On and Off (scripts/density_compare.py)."""
+        path = DENSITY_METHODS_JSON
+        if not path.exists():
+            raise HTTPException(status_code=404, detail="Run scripts/density_compare.py first.")
         return json.loads(path.read_text(encoding="utf-8"))
 
     # --- Crowd Companion (attendee app) and the organizer's live view: data/venues/<run>/live.json

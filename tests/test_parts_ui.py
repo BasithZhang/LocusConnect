@@ -7,7 +7,7 @@ from backend import data_status as data_status_module
 PART_PAGES = {
     "demo": ["Monitor", "Phone page"],
     "venue": ["Venue Simulation", "Crowd Insights", "Live Operations", "Crowd Companion"],
-    "lab": ["Live Monitor", "Experiments & Results", "Architecture & configuration"],
+    "lab": ["Live Monitor", "Experiments & Results", "Density methods", "Architecture & configuration"],
 }
 
 
@@ -47,7 +47,8 @@ def test_each_part_shows_only_its_pages(server, page, hash_, part, labels):
 
 
 @pytest.mark.parametrize("hash_,page_id,part", [
-    ("live", "live", "lab"), ("experiments", "experiments", "lab"), ("configuration", "configuration", "lab"),
+    ("live", "live", "lab"), ("experiments", "experiments", "lab"), ("density", "density", "lab"),
+    ("configuration", "configuration", "lab"),
     ("architecture", "configuration", "lab"), ("venue", "venue", "venue"), ("insights", "insights", "venue"),
     ("operations", "operations", "venue"), ("companion", "companion", "venue"), ("demo", "demo", "demo"),
     ("portal?run=x&booth=y", "portal", "venue")])

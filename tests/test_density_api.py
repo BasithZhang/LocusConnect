@@ -33,3 +33,15 @@ def test_reset_action_restores_density(client):
     assert control(client, action="density", method="knn", threshold=4).status_code == 200
     r = control(client, action="reset")
     assert r.status_code == 200 and r.json()["density"] == {"method": "grid", "threshold": 2.0}
+
+
+def test_density_methods_route(client, monkeypatch, tmp_path):
+    import backend.app as app_module
+    monkeypatch.setattr(app_module, "DENSITY_METHODS_JSON", tmp_path / "missing.json")
+    r = client.get("/api/density-methods")
+    assert r.status_code == 404 and r.json() == {"detail": "Run scripts/density_compare.py first."}
+    path = tmp_path / "d.json"
+    path.write_text('{"schema_version": 1}', encoding="utf-8")
+    monkeypatch.setattr(app_module, "DENSITY_METHODS_JSON", path)
+    r = client.get("/api/density-methods")
+    assert r.status_code == 200 and r.json() == {"schema_version": 1}

@@ -65,3 +65,9 @@ html.demo-presenting .howto{display:none}
 .topbar .howto strong{display:none}
 .topbar .howto-hide{padding:2px 8px}
 .help-button{white-space:nowrap;flex:none}
+/* Research lab: Density methods page */
+.dm-panel{margin-bottom:18px}.dm-summary{max-width:900px;line-height:1.6}.dm-size{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:#3C5573;white-space:nowrap}.dm-size select{padding:6px 8px;border:1px solid #CBD8E8;border-radius:6px;background:#fff;color:var(--text);font-size:12px}
+.dm-table th,.dm-table td{padding:8px 10px}.dm-table th.dm-group{text-align:center;border-left:1px solid #EAF0F7}.dm-table th.dm-on{border-left:1px solid #EAF0F7}.dm-table td.num{white-space:nowrap;text-align:right}.dm-kind{display:inline-block;font-size:10px;font-weight:500;color:#526C88;border-radius:4px;background:#EFF3F8;padding:2px 6px;margin-left:4px}.dm-params{font-size:11px;color:#526780;min-width:140px}
+.dm-chart{margin:0;padding:12px 18px 8px}.dm-chart svg{display:block;width:100%;max-width:900px;height:auto}.dm-chart .nz-grid{stroke:#EAF0F7}.dm-chart .nz-tick{font-size:11px;fill:#526780}.dm-chart .nz-axis{font-size:11px;fill:#526780}.dm-whisker{stroke:#29445F;stroke-width:1.5;fill:none}.dm-legend-text{fill:#29445F}
+.dm-verdicts{margin:0;padding:14px 20px 16px 38px;font-size:12px;line-height:1.8;color:#29445F}.dm-best{margin-top:6px}.dm-defs p{margin:6px 0}
+.density-empty{padding:22px 24px}.density-empty p{font-size:13px;line-height:1.7;color:#405B79}.density-note{padding:16px 20px;font-size:12px}

@@ -5,6 +5,7 @@ from data_marks import needs_data
 
 PAGES = [pytest.param("demo", id="demo"), pytest.param("live", id="live"),
          pytest.param("experiments", id="experiments"), pytest.param("configuration", id="configuration"),
+         pytest.param("density", id="density"),
          pytest.param("venue", id="venue", marks=needs_data("venues")),
          pytest.param("insights", id="insights", marks=needs_data("venues")),
          pytest.param("operations", id="operations", marks=needs_data("venues")),

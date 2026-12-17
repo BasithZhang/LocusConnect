@@ -137,3 +137,92 @@ def test_reset_returns_to_grid_and_two(server, page):
     control(server, action="reset")
     page.wait_for_function("document.querySelector('#demo-method').value === 'grid' && "
                            "document.querySelector('#demo-threshold').value === '2'", timeout=3000)
+
+
+# --- Research lab: the Density methods page ------------------------------------------------------------------
+
+SCORE_KEYS = ("precision", "recall", "f1", "false_alarms_per_min", "delay_median_s", "delay_p95_s", "density_mae",
+              "flicker_per_min", "cost_median_ms", "cost_p95_ms")
+LABELS = {"grid": "Grid", "dbscan": "DBSCAN", "kde": "KDE", "voronoi": "Voronoi", "knn": "k-NN",
+          "lab_grid": "Lab grid", "grid_1m": "Grid 1 m"}
+
+
+def _ms(v):
+    return {"mean": v, "sd": None if v is None else 0.05, "n": 0 if v is None else 2}
+
+
+def _cell(f1_on, f1_off, rob):
+    on = {k: _ms(0.5) for k in SCORE_KEYS}
+    off = {k: _ms(0.6) for k in SCORE_KEYS}
+    on["f1"], off["f1"] = _ms(f1_on), _ms(f1_off)
+    return {"on": on, "off": off, "robustness": _ms(rob)}
+
+
+FIXTURE = {
+    "schema_version": 1, "generated": "2026-12-17T12:00:00+08:00",
+    "config": {"sizes": [20, 60], "seeds": 2, "minutes": 2.0, "frame_s": 0.2, "fresh_s": 1.0, "threshold": 2.0,
+               "reference": "people within 1.0 m, self included, / π m²", "crowd_model": "cfsm", "quick": False},
+    "methods": {m: {"label": l, "params": {"k": 4} if m == "knn" else {"cell_m": 0.5},
+                    "demo": m not in ("lab_grid", "grid_1m")} for m, l in LABELS.items()},
+    "results": {"grid": {"20": _cell(0.4, 0.5, None), "60": _cell(0.6, 0.7, 0.86)},
+                "knn": {"20": _cell(None, None, None), "60": _cell(0.8, 0.9, 0.89)}},
+    "best": {"method": "knn", "reason": "highest mean F1 with UWB noise On at 60 people (0.80)"},
+    "verdicts": {"grid": "Grid: F1 0.60 with UWB noise On, 0.70 Off; behind the best on these simulated runs",
+                 "knn": "k-NN: F1 0.80 with UWB noise On, 0.90 Off; best on these simulated runs"},
+}
+
+
+def open_density(server, page, status=200, body=None):
+    page.route("**/api/density-methods", lambda route: route.fulfill(
+        status=status, content_type="application/json",
+        body=json.dumps(FIXTURE if body is None else body)))
+    page.goto(f"{server}/#density")
+    page.locator("#page-density").wait_for(state="visible", timeout=20000)
+
+
+def test_density_page_in_lab_part(server, page):
+    open_density(server, page)
+    assert page.locator('.part-switcher [aria-current="page"]').get_attribute("data-part") == "lab"
+    labels = [t.strip() for t in page.locator(".sidebar .nav-link:visible .nav-label").all_inner_texts()]
+    assert labels == ["Live Monitor", "Experiments & Results", "Density methods", "Architecture & configuration"]
+    page.locator(".howto[data-hint=density]").wait_for(state="visible", timeout=5000)
+
+
+def test_density_page_shows_on_and_off_side_by_side(server, page):
+    open_density(server, page)
+    page.locator("#dm-table").wait_for(timeout=10000)
+    head = page.locator("#dm-table thead").inner_text()
+    assert "F1" in head and "On" in head and "Off" in head
+    assert page.locator("#dm-size option").all_text_contents() == ["20", "60"]
+    assert page.input_value("#dm-size") == "60"
+    legend = page.locator("#dm-chart").text_content()
+    assert "UWB noise On" in legend and "UWB noise Off" in legend
+    before = page.locator("#dm-table tbody").inner_text()
+    page.select_option("#dm-size", "20")
+    page.wait_for_function("t => document.querySelector('#dm-table tbody').innerText !== t", arg=before, timeout=3000)
+
+
+def test_density_page_renders_nulls_as_dash(server, page):
+    open_density(server, page)
+    page.locator("#dm-table").wait_for(timeout=10000)
+    page.select_option("#dm-size", "20")
+    cell = page.locator('#dm-table tr[data-method="knn"] td[data-score="f1"][data-cond="on"]')
+    cell.wait_for(timeout=3000)
+    assert cell.inner_text().strip() == "—"
+    assert cell.get_attribute("title").startswith("Not defined on these runs")
+    text = page.locator("#page-density").inner_text()
+    assert "NaN" not in text and "null" not in text
+
+
+def test_density_page_empty_state(server, page):
+    open_density(server, page, status=404, body={"detail": "Run scripts/density_compare.py first."})
+    empty = page.locator(".density-empty")
+    empty.wait_for(timeout=10000)
+    assert "scripts/density_compare.py" in empty.text_content()
+
+
+def test_density_glossary(server, page):
+    open_density(server, page)
+    page.locator("#dm-table").wait_for(timeout=10000)
+    page.wait_for_function("['DBSCAN', 'KDE', 'Voronoi', 'k-NN'].every(t => [...document.querySelectorAll("
+                           "'#page-density abbr.term')].some(a => a.textContent === t))", timeout=8000)

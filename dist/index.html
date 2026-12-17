@@ -26,6 +26,7 @@
 <script src="testtag.js" defer></script>
 <script src="phone.js" defer></script>
 <script src="demo.js" defer></script>
+<script src="density-methods.js" defer></script>
 <script src="ui-help.js" defer></script>
 </head>
 <body>
@@ -45,6 +46,7 @@
       <a class="nav-link" href="#companion" data-page="companion" data-part="venue" hidden><span class="nav-icon" aria-hidden="true">▯</span><span class="nav-label">Crowd Companion</span></a>
       <a class="nav-link" href="#live" data-page="live" data-part="lab" hidden><span class="nav-icon" aria-hidden="true">◎</span><span class="nav-label">Live Monitor</span></a>
       <a class="nav-link" href="#experiments" data-page="experiments" data-part="lab" hidden><span class="nav-icon" aria-hidden="true">▤</span><span class="nav-label">Experiments &amp; Results</span></a>
+      <a class="nav-link" href="#density" data-page="density" data-part="lab" hidden><span class="nav-icon" aria-hidden="true">◍</span><span class="nav-label">Density methods</span></a>
       <a class="nav-link" href="#configuration" data-page="configuration" data-part="lab" hidden><span class="nav-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19.65 9.66 21.78 9.92 21.78 14.08 19.65 14.34 19.06 15.76 20.39 17.45 17.45 20.39 15.76 19.06 14.34 19.65 14.08 21.78 9.92 21.78 9.66 19.65 8.24 19.06 6.55 20.39 3.61 17.45 4.94 15.76 4.35 14.34 2.22 14.08 2.22 9.92 4.35 9.66 4.94 8.24 3.61 6.55 6.55 3.61 8.24 4.94 9.66 4.35 9.92 2.22 14.08 2.22 14.34 4.35 15.76 4.94 17.45 3.61 20.39 6.55 19.06 8.24Z"/><circle cx="12" cy="12" r="3"/></svg></span></span><span class="nav-label">Architecture &amp; configuration</span></a>
     </nav>
     <div class="sidebar-note"><span class="tiny-kicker">GROUP 9 · FOG COMPUTING</span><strong>Small scale.<br>Clearly defined.</strong><p>Five virtual UWB tags.<br>Local processing by design.</p><span class="sidebar-tag">PHASE 2 / LOCAL SIMULATION</span></div>
@@ -179,6 +181,10 @@
       <section id="page-portal" class="page" hidden aria-labelledby="portal-title">
         <div class="page-heading"><div><div class="eyebrow">EXHIBITOR PORTAL</div><h1 id="portal-title">Your booth report</h1><p>One booth's own numbers next to the venue average. Exhibitors see only their own booth.</p></div></div>
         <div id="portal-root"><p class="ins-empty">Loading…</p></div>
+      </section>
+      <section id="page-density" class="page" hidden aria-labelledby="density-title">
+        <div class="page-heading"><div><div class="eyebrow">SAME RUNS · SAME REFERENCE · UWB NOISE ON AND OFF</div><h1 id="density-title">Density methods</h1><p>How the five Live demo methods and two grid baselines catch crowding on simulated runs, scored against one shared reference, with UWB noise On and Off side by side.</p></div></div>
+        <div id="density-root"></div>
       </section>
       <section id="page-configuration" class="page" hidden aria-labelledby="configuration-title">
         <div class="page-heading"><div><div class="eyebrow">WORKING DESIGN BASELINE</div><h1 id="configuration-title">Architecture &amp; configuration</h1><p>Explicit geometry, units, and experimental assumptions.</p></div></div>
