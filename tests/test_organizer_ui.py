@@ -116,3 +116,23 @@ def test_every_new_control_titled(server, page):
     page.wait_for_function("document.querySelectorAll('#demo-exhibitor-links button').length > 0", timeout=8000)
     for b in page.locator("#demo-exhibitor-links button").all():
         assert b.get_attribute("title")
+
+
+def test_organizer_page_carries_its_token(server, page):
+    """Opened from another device with ?token=, every organizer request and the event report links keep the token."""
+    from conftest import LIVE_APPS
+    token = LIVE_APPS[server].state.attendee.organizer_token
+    seeded_event(server, tags=("OR3",))
+    seen = []
+    page.on("request", lambda r: seen.append(r.url) if "/api/demo/events" in r.url or "/api/demo/links" in r.url else None)
+    page.set_viewport_size({"width": 1400, "height": 900})
+    page.goto(server + f"/?token={token}#demo")
+    page.wait_for_function("window.LocusDemo && LocusDemo.state.snapshot && LocusDemo.state.snapshot.env", timeout=15000)
+    tab(page, "reports")
+    page.wait_for_function("document.querySelectorAll('#demo-report-list a').length > 0", timeout=8000)
+    assert seen and all(f"token={token}" in u for u in seen), seen
+    href = page.locator("#demo-report-list a").first.get_attribute("href")
+    assert href.startswith("/reports/event/") and f"token={token}" in href
+    ended = page.get_attribute("#demo-ended-link", "href")
+    assert ended is None or ended == "#" or f"token={token}" in ended
+    control(server, action="reset")

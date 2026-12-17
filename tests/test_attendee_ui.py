@@ -89,16 +89,38 @@ def test_summary_after_leaving(server, phone):
         assert r.status == 200
 
 
-def test_picker_lists_left_people_with_summary(server, phone):
+def test_realtime_picker_asks_for_own_tag_id(server, phone):
+    """Real-time: no list of other people's tags; the attendee types the id printed on their own tag."""
     leave_by_the_door(server, "A2")
-    deadline = time.time() + 10
-    while time.time() < deadline and "A2" not in call(server, "/api/attendee/people")[1]["left"]:
-        time.sleep(0.3)
+    status, people = call(server, "/api/attendee/people")
+    assert status == 200 and people["listed"] is False and people["present"] == [] and people["left"] == []
     phone.goto(server + "/phone.html")
-    row = phone.locator('[data-left][data-pick="A2"]')
-    row.wait_for(state="visible", timeout=5000)
-    row.click()
-    phone.locator(".ph-v-summary").wait_for(state="visible", timeout=5000)
+    field = phone.locator("#ph-tag-id")
+    field.wait_for(state="visible", timeout=5000)
+    assert phone.locator(".ph-v-picker [data-pick]").count() == 0
+    assert "tag id" in phone.locator("label[for='ph-tag-id']").inner_text().lower()
+    assert phone.locator("#ph-tag-hint").inner_text().strip()
+    assert field.get_attribute("aria-describedby") == "ph-tag-hint"
+    field.fill("A2")
+    phone.locator(".ph-tag-go").click()
+    # the summary is built 5 s after the last reading by the door; allow for a slow machine
+    phone.locator(".ph-v-summary").wait_for(state="visible", timeout=20000)
+    assert "tag=A2" in phone.url
+
+
+def test_simulation_picker_keeps_the_pick_list(server, phone):
+    control(server, action="mode", mode="simulation")
+    control(server, action="sources", actual=True, simulated=True)
+    try:
+        th = in_background(lambda: [call(server, "/api/positions/ingest", {"source": "t", "kind": "simulated",
+                                     "positions": [{"tag": "S9", "x": 4.0, "y": 3.0}]}) or time.sleep(0.25)
+                                     for _ in range(24)])
+        phone.goto(server + "/phone.html")
+        phone.locator('.ph-v-picker [data-pick="S9"]').wait_for(state="visible", timeout=8000)
+        assert phone.locator("#ph-tag-id").count() == 0
+        th.join()
+    finally:
+        realtime(server)
 
 
 def test_event_change_resets_phone_session(server, phone):

@@ -12,9 +12,12 @@ from backend.app import create_app
 
 
 @pytest.fixture(autouse=True)
-def no_live_simulator(monkeypatch):
-    """Never spawn the real live crowd simulator from an app lifespan; tests that need a child set their own cmd."""
+def no_live_simulator(monkeypatch, tmp_path_factory):
+    """Never spawn the real live crowd simulator from an app lifespan; tests that need a child set their own cmd.
+    Attendee reports go to a temp folder, never data/: an app's shutdown now ends a live event and writes it."""
     monkeypatch.setenv("LOCUSCONNECT_SIM_CMD", "off")
+    if not os.environ.get("LOCUSCONNECT_ATTENDEE_DIR"):
+        monkeypatch.setenv("LOCUSCONNECT_ATTENDEE_DIR", str(tmp_path_factory.getbasetemp() / "attendee-default"))
 
 
 LIVE_APPS: dict = {}   # base url -> the FastAPI app the module-scoped `server` fixture runs

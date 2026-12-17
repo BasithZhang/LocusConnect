@@ -6,6 +6,18 @@
   const demo = window.LocusDemo;
   if (!demo) return;
   const $ = id => document.getElementById(id);
+  // The organizer token (printed in the server console) for opening this page from another device: kept from the
+  // page URL (?token=) for this tab and added to every organizer request and event report link. The organizer's own
+  // computer (loopback) needs none.
+  const orgToken = (() => {
+    try {
+      const t = new URLSearchParams(location.search).get('token');
+      if (t) sessionStorage.setItem('lc-organizer-token', t);
+      return t || sessionStorage.getItem('lc-organizer-token') || '';
+    } catch (_) { return ''; }
+  })();
+  const withToken = u => orgToken && u ? u + (u.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(orgToken) : u;
+  demo.withToken = withToken;
   const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const fin = v => typeof v === 'number' && Number.isFinite(v);
   const hhmm = t => fin(t) ? new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
@@ -93,7 +105,7 @@
       assumeKey = k;
       $('demo-assume-list').innerHTML = (e.assumptions || []).map(a => '<li>' + esc(a) + '</li>').join('');
     }
-    if (prevAlert === false && e.alert) {
+    if (prevAlert !== true && e.alert) {   // also an alert that is already on when the page opens
       demo.state.events.unshift({ kind: 'air', t: Date.now() / 1000, co2_ppm: e.co2_ppm });
       demo.render();
     }
@@ -108,7 +120,7 @@
       : 'Freeze this mode\'s stats and build the event, booth and personal reports (asks first).';
     const banner = $('demo-ended');
     banner.hidden = !ended;
-    if (ended && ev.report) $('demo-ended-link').setAttribute('href', ev.report);
+    if (ended && ev.report) $('demo-ended-link').setAttribute('href', withToken(ev.report));
     const k = (ev.id || '') + '|' + ended;
     if (k !== lastEventKey) {
       lastEventKey = k;
@@ -188,7 +200,7 @@
   let reportsKey = '', reportsTimer = null, events = null, links = null;
   async function loadReports() {
     try {
-      const r = await fetch('/api/demo/events');
+      const r = await fetch(withToken('/api/demo/events'));
       if (r.ok) events = await r.json();
     } catch (_) { /* keep the last answer */ }
     renderReports();
@@ -196,7 +208,7 @@
   async function loadLinks() {
     if (links) { renderReports(); return; }
     try {
-      const r = await fetch('/api/demo/links');
+      const r = await fetch(withToken('/api/demo/links'));
       if (r.ok) links = await r.json();
     } catch (_) { /* retried when the tab opens again */ }
     renderReports();
@@ -204,7 +216,7 @@
   function eventItem(e, current) {
     const when = hhmm(e.started) + (e.ended ? '–' + hhmm(e.ended) : ' · running');
     const title = (current ? 'This event' : 'Event ' + esc(e.id)) + ' · ' + when + ' · ' + (e.people | 0) + ' people';
-    const main = e.report ? '<a href="' + esc(e.report) + '" target="_blank" rel="noopener" title="Open the event report in a new tab.">Event report</a>'
+    const main = e.report ? '<a href="' + esc(withToken(e.report)) + '" target="_blank" rel="noopener" title="Open the event report in a new tab.">Event report</a>'
       : '<span class="demo-muted">' + (current ? 'Running: press End event to build its reports.' : 'No event report.') + '</span>';
     const booths = (e.booths || []).map(b => '<li><a href="' + esc(b.url) + '" target="_blank" rel="noopener" title="Open this booth\'s report.">' + esc(b.name) + '</a></li>').join('');
     const people = (e.people_reports || []).map(p => '<li><a href="' + esc(p.url) + '" target="_blank" rel="noopener" title="Open this person\'s summary.">' + esc(p.tag) + '</a></li>').join('');

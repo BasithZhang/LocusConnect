@@ -8,12 +8,13 @@
   if (!exPage || !atPage) return;
   const $ = id => document.getElementById(id);
   const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const tokened = u => window.LocusDemo && window.LocusDemo.withToken ? window.LocusDemo.withToken(u) : u;
   const pageOf = () => (window.LocusParts ? window.LocusParts.resolve(location.hash).page : '');
 
   let links = null;
   async function loadLinks() {
     try {
-      const r = await fetch('/api/demo/links');
+      const r = await fetch(tokened('/api/demo/links'));
       if (r.ok) links = await r.json();
     } catch (_) { /* keep the last answer */ }
     return links;
@@ -98,6 +99,16 @@
     try {
       const r = await fetch('/api/attendee/people');
       if (r.ok) people = await r.json();
+      if (people.listed === false) {
+        // Real-time: the public list is empty by design. This page runs on the organizer's computer, so it takes the
+        // people in the room from its own /ws/demo snapshot and the summaries from the organizer's events list.
+        const snap = window.LocusDemo && window.LocusDemo.state.snapshot;
+        const e = await fetch(tokened('/api/demo/events'));
+        const cur = e.ok ? (await e.json()).current : null;
+        const left = cur ? (cur.people_reports || []).map(p => p.tag).sort() : [];
+        const present = snap && snap.tags ? [...new Set(snap.tags.map(t => t.tag))].filter(t => !left.includes(t)).sort() : [];
+        people = { mode: people.mode, listed: false, present, left };
+      }
     } catch (_) { /* keep the last list */ }
     renderPeople();
   }

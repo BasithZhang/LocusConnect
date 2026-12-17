@@ -95,8 +95,16 @@ class ReportArchive:
         return out
 
     def prune(self, mode: str, keep: int = 5, protect: str | None = None) -> None:
-        for e in self.events(mode)[keep:]:
-            if e["id"] != protect:
-                d = self._dir(mode, e["id"])
+        """Keep the newest `keep` ended events. Orphan folders (personal summaries but no event.json: the server
+        stopped before End event) are removed too, except ids handed out by this archive, i.e. live events."""
+        doomed = [e["id"] for e in self.events(mode)[keep:]]
+        root = self._events_dir(mode) if mode in MODES else None
+        if root is not None and root.is_dir():
+            live = self._reserved.get(mode, set())
+            doomed += [d.name for d in root.iterdir() if d.is_dir() and EVENT_ID_RE.match(d.name)
+                       and not (d / "event.json").exists() and d.name not in live]
+        for eid in doomed:
+            if eid != protect:
+                d = self._dir(mode, eid)
                 if d is not None:
                     shutil.rmtree(d, ignore_errors=True)

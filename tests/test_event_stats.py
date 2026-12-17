@@ -60,11 +60,39 @@ def test_leave_near_door_after_five_quiet_seconds(venue):
     assert s.observe(t + 6.0, {}, [], lambda tag: None, True) == []
 
 
-def test_quiet_far_from_door_never_leaves(venue):
+def test_quiet_far_from_door_does_not_leave_within_a_minute(venue):
     s = EventStats(venue, 0.0)
     t, _ = drive(s, 0.0, 5, lambda t: {"q": (6.0, 5.0)})
-    _, left = drive(s, t + STEP, 60, lambda t: {})
+    _, left = drive(s, t + STEP, 55, lambda t: {})
     assert left == [] and s.people["q"].left_at is None
+
+
+def test_silent_a_minute_away_from_door_is_signal_lost_at_last_seen(venue):
+    s = EventStats(venue, 0.0)
+    t, _ = drive(s, 0.0, 5, lambda t: {"q": (6.0, 5.0)})
+    last = t
+    assert s.observe(last + 59.9, {}, [], lambda tag: None, True) == []
+    assert s.observe(last + 60.0, {}, [], lambda tag: None, True) == ["q"]
+    q = s.people["q"]
+    assert q.left_at == pytest.approx(last) and q.left_reason == "signal lost"
+    assert q.total_s(last + 1800) == pytest.approx(last)
+    s.freeze(last + 1800)
+    assert s.avg_visit_s(last + 1800) == pytest.approx(last)
+
+
+def test_signal_lost_person_returns_with_a_newer_reading(venue):
+    s = EventStats(venue, 0.0)
+    t, _ = drive(s, 0.0, 5, lambda t: {"q": (6.0, 5.0)})
+    s.observe(t + 60.0, {}, [], lambda tag: None, True)
+    s.observe(t + 70.0, {"q": F("actual", 6.0, 5.0)}, [], lambda tag: None, True)
+    assert s.people["q"].left_at is None and s.people["q"].left_reason is None
+
+
+def test_door_leaver_is_marked_door(venue):
+    s = EventStats(venue, 0.0)
+    t, _ = drive(s, 0.0, 10, lambda t: {"d": (1.0, 0.6)})
+    s.observe(t + 5.0, {}, [], lambda tag: None, True)
+    assert s.people["d"].left_reason == "door"
 
 
 def test_mark_left_is_immediate_once(venue):

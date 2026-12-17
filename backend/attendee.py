@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import math
 import os
+import secrets
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -155,6 +156,7 @@ class DemoHub:
         self._seen: dict[tuple[str, str], float] = {}  # (source, kind) -> last arrival
         self.archive = ReportArchive(self.root)
         self.codes: dict[str, str] = new_codes(b.id for b in venue.booths)   # exhibitor codes, per server start
+        self.organizer_token: str = secrets.token_urlsafe(18)   # organizer routes from the network, per server start
         self._items: dict[str, list[dict]] = {}   # booth -> visible reviews and photos this event (per frame)
         self.ach: float = ACH_DEFAULT          # ventilation (air changes per hour): a room property, kept across Reset
 
@@ -198,7 +200,7 @@ class DemoHub:
         that has seen anyone is ended first (its reports are kept); the next tick starts a new event."""
         st = self._st
         if st.event is not None and st.event.ended is None and st.event.so_far() > 0:
-            self.end_event(by="reset")
+            self.end_event(st.last_tick, by="reset")   # the stream's clock, not wall time
         st.event, st.event_id = None, None
         st.summarised.clear()
         st.left_reports.clear()
@@ -429,6 +431,21 @@ class DemoHub:
             if tag not in st.summarised:
                 self._summarise(tag, now)
         return st.event_id
+
+    def end_live_events(self, now: float | None = None, by: str = "shutdown") -> list[str]:
+        """End every mode's running event that has seen anyone (server shutdown), so its reports are not lost.
+        Returns the ids ended. The current mode is unchanged."""
+        done, keep = [], self.mode
+        try:
+            for mode in MODES:
+                ev = self._states[mode].event
+                if ev is None or ev.ended is not None or ev.so_far() == 0:
+                    continue
+                self.mode = mode          # end_event works on the current mode; set directly, so no auto-reset
+                done.append(self.end_event(now, by))
+        finally:
+            self.mode = keep
+        return done
 
     def set_ventilation(self, ach) -> None:
         RoomAir(1.0).set_ach(ach)          # validates (ValueError)

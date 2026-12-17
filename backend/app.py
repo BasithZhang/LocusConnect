@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .attendee import DemoHub, attendee_root
 from .attendee_api import FRAME_S as DEMO_FRAME_S, register as register_attendee
+from .role_api import organizer_banner
 from . import data_status as data_status_module
 from .demo_venue import load_venue
 from .evaluation import EvaluationConflict, EvaluationRunner, uuid_string
@@ -252,6 +253,7 @@ def create_app(evaluation_dir=None, attendee_dir=None):
         venue_task = asyncio.create_task(venue_producer(), name="locusconnect-venue")
         demo_task = asyncio.create_task(demo_producer(), name="locusconnect-attendee-demo")
         sim.sync(application.state.attendee)   # the live simulator runs from startup in Simulation mode
+        print(organizer_banner(application.state.attendee.organizer_token), flush=True)
         try:
             yield
         finally:
@@ -262,6 +264,10 @@ def create_app(evaluation_dir=None, attendee_dir=None):
             for t in (task, venue_task, demo_task):
                 with suppress(asyncio.CancelledError):
                     await t
+            try:   # a running event with data is ended, so stopping the server does not lose its reports
+                application.state.attendee.end_live_events(application.state.demo_stream.clock(), by="shutdown")
+            except Exception:
+                logger.exception("Ending the live event at shutdown failed")
 
     application = FastAPI(title="LocusConnect local simulation", lifespan=lifespan)
     application.state.session = session

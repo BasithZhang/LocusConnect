@@ -5,11 +5,14 @@ code), report pages and downloads, links and the events list. `register_roles` i
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
+import os
+import sys
 from typing import Any
 from urllib.parse import quote
 
-from fastapi import FastAPI, HTTPException, WebSocket
+from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from backend.attendee_api import CLOSE_KEY, QUEUE_LEN, SEND_TIMEOUT_S, DemoStream, _run_both, _until_disconnect
@@ -20,6 +23,10 @@ from backend.report_html import render
 from backend.roles import check_code, exhibitor_frame
 
 TAG_MAX = 32
+# Organizer routes (links with every booth code, the events list, the event report) answer the organizer's own
+# computer (a loopback client) or a request with ?token=<the organizer token printed in the console at start>.
+LOOPBACK = frozenset({"127.0.0.1", "::1", "::ffff:127.0.0.1"})
+ORGANIZER_ONLY = "Organizer only. Open the organizer link printed in the server console, or use this computer."
 EXHIBITOR_HTML = ROOT / "dist" / "exhibitor.html"
 NOT_VALID = "This exhibitor link is not valid. Ask the organizer for your booth's QR code."
 REFUSED_PAGE = ("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" "
@@ -28,6 +35,41 @@ REFUSED_PAGE = ("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">
                 "margin:40px auto;padding:0 20px\"><h1>Exhibitor link</h1><p id=\"ex-not-valid\">" + NOT_VALID
                 + "</p><p><a href=\"/\" title=\"Go to the LocusConnect start page.\">Go to the start page</a>"
                 "</p></main></body></html>")
+
+
+def token_ok(token: str | None, organizer_token: str) -> bool:
+    return token is not None and hmac.compare_digest(token.encode("utf-8"), organizer_token.encode("utf-8"))
+
+
+def is_organizer(request: Request, token: str | None, organizer_token: str) -> bool:
+    """The right token, or a loopback client. Starlette's TestClient reports the host "testclient", which is
+    deliberately not loopback: tests that play the organizer's computer pass client=("127.0.0.1", port)."""
+    if token_ok(token, organizer_token):
+        return True
+    return request.client is not None and request.client.host in LOOPBACK
+
+
+def _cli_arg(argv: list[str], name: str) -> str | None:
+    for i, a in enumerate(argv):
+        if a == name and i + 1 < len(argv):
+            return argv[i + 1]
+        if a.startswith(name + "="):
+            return a.split("=", 1)[1]
+    return None
+
+
+def organizer_banner(token: str, argv: list[str] | None = None, env: dict | None = None) -> str:
+    """The console lines that give the organizer link (with its token) for this server start."""
+    argv = sys.argv if argv is None else argv
+    env = os.environ if env is None else env
+    host = _cli_arg(argv, "--host") or env.get("LOCUSCONNECT_HOST") or "127.0.0.1"
+    port = _cli_arg(argv, "--port") or env.get("LOCUSCONNECT_PORT") or "8000"
+    lines = [f"Organizer (this computer, no token needed): http://127.0.0.1:{port}/#demo"]
+    remote = "<this computer's Wi-Fi IP>" if host in ("0.0.0.0", "::") else host
+    lines.append(f"Organizer from another device: http://{remote}:{port}/?token={token}#demo")
+    if host in ("127.0.0.1", "localhost", "::1"):
+        lines.append("  (the server listens on this computer only; set LOCUSCONNECT_HOST=0.0.0.0 for other devices)")
+    return "\n".join(lines)
 
 
 def _split(name: str) -> tuple[str, str]:
@@ -68,6 +110,10 @@ def register_roles(application: FastAPI, hub: DemoHub, stream: DemoStream) -> No
     def gate(booth, code) -> None:
         if not check_code(hub.codes, booth, code):
             raise HTTPException(status_code=403, detail="Wrong exhibitor code.")
+
+    def organizer_gate(request: Request, token: str | None) -> None:
+        if not is_organizer(request, token, hub.organizer_token):
+            raise HTTPException(status_code=403, detail=ORGANIZER_ONLY)
 
     def event_entry(mode: str, ev: dict, current: bool) -> dict:
         eid = ev["id"]
@@ -114,13 +160,15 @@ def register_roles(application: FastAPI, hub: DemoHub, stream: DemoStream) -> No
         return out
 
     @application.get("/api/demo/links")
-    async def demo_links():
+    async def demo_links(request: Request, token: str | None = None):
+        organizer_gate(request, token)
         return {"attendee": "/phone.html",
                 "exhibitors": [{"booth_id": b, "name": n, "code": hub.codes[b],
                                 "path": f"/exhibitor?booth={b}&code={hub.codes[b]}"} for b, n in names.items()]}
 
     @application.get("/api/demo/events")
-    async def demo_events(mode: str | None = None):
+    async def demo_events(request: Request, mode: str | None = None, token: str | None = None):
+        organizer_gate(request, token)
         mode = mode or hub.mode
         if mode not in MODES:
             raise HTTPException(status_code=422, detail="mode must be simulation or realtime")
@@ -135,18 +183,24 @@ def register_roles(application: FastAPI, hub: DemoHub, stream: DemoStream) -> No
 
     @application.get("/api/attendee/people")
     async def attendee_people():
+        # Simulation: the spec'd pick list of simulated people. Real-time: no list at all (real attendees' tags must
+        # not be handed to any phone), so the attendee types the id printed on their own tag.
+        if hub.mode != "simulation":
+            return {"mode": hub.mode, "listed": False, "present": [], "left": []}
         now = stream.clock()
         st = hub._st
         left = sorted(st.summarised)
         present = sorted(tag for tag, r in st.latest.items()
                          if hub._used(r.kind) and now - r.arrival <= TAG_SHOW_S and tag not in st.summarised)
-        return {"mode": hub.mode, "present": present, "left": left}
+        return {"mode": hub.mode, "listed": True, "present": present, "left": left}
 
     @application.get("/reports/event/{mode}/{name}")
-    async def report_event(mode: str, name: str, download: int = 0):
+    async def report_event(request: Request, mode: str, name: str, download: int = 0, token: str | None = None):
+        organizer_gate(request, token)
         eid, fmt = _split(name)
+        keep = f"token={quote(token, safe='')}" if token_ok(token, hub.organizer_token) else ""   # download links
         return _report_response(hub.archive.read(mode, eid, "event"), "event", fmt, bool(download),
-                                f"locusconnect-event-{eid}", f"/reports/event/{mode}/{eid}", "", hub.venue)
+                                f"locusconnect-event-{eid}", f"/reports/event/{mode}/{eid}", keep, hub.venue)
 
     @application.get("/reports/booth/{mode}/{event_id}/{name}")
     async def report_booth(mode: str, event_id: str, name: str, code: str | None = None, download: int = 0):

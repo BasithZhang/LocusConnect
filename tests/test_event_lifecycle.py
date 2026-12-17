@@ -3,7 +3,7 @@ import json
 import pytest
 
 from backend.attendee import DemoHub, EventEnded, IngestMessage
-from backend.demo_venue import load_venue
+from backend.demo_venue import door_distance, load_venue
 from backend.report_archive import EVENT_ID_RE, person_key
 from backend.reports import find_private
 
@@ -140,16 +140,58 @@ def test_summary_rebuilt_when_person_returns_and_leaves_again(hub):
     assert hub.archive.read("realtime", eid, person_key("R"))["total_s"] > first
 
 
-def test_quiet_away_from_door_is_not_left_but_summarised_at_end(hub):
+def test_silent_away_from_door_closes_at_last_seen_as_signal_lost(hub):
     t = stay(hub, {"Z": (6.0, 3.0), "Y": EDGE}, T0, 6)
+    last = t
     t = quiet(hub, t + STEP, 30)
-    assert hub.summary_url("Z") is None
-    eid = hub.end_event(t + 1)
-    assert hub.summary_url("Z") is not None
+    assert hub.summary_url("Z") is None          # silent for 30 s only: still counted as in the room
+    t = quiet(hub, t + STEP, 31)
+    assert hub.summary_url("Z") is not None      # silent for a minute: signal lost, summary built now
+    eid = hub.snapshot(t)["event"]["id"]
+    z = hub.archive.read("realtime", eid, person_key("Z"))
+    assert z["meta"]["left_reason"] == "signal lost"
+    assert z["total_s"] == pytest.approx(last - T0, abs=0.3)
+    hub.end_event(t + 1)
     ev = hub.archive.read("realtime", eid, "event")
     assert ev["attendance"]["total_visitors"] == 2
-    z = hub.archive.read("realtime", eid, person_key("Z"))
-    assert z["total_s"] >= 30          # counted as present until the end
+
+
+def test_tag_handed_back_at_desk_does_not_inflate_visit_times(hub):
+    """Regression (final review I-1): 60 s in the room, then the tag goes silent 3 m from the door; the event ends
+    30 min later. The visit is 60 s, not 31 min."""
+    desk = (4.0, 1.0)
+    assert door_distance(load_venue(), *desk) > 2.5
+    t = stay(hub, {"D": EDGE}, T0, 55)
+    t = stay(hub, {"D": desk}, t + STEP, 5)
+    last = t
+    for i in range(1, 361):
+        hub.tick(last + 5 * i)
+    eid = hub.end_event(last + 1800)
+    d = hub.archive.read("realtime", eid, person_key("D"))
+    assert d["total_s"] == pytest.approx(last - T0, abs=0.3)
+    assert d["meta"]["left_reason"] == "signal lost"
+    ev = hub.archive.read("realtime", eid, "event")
+    assert ev["attendance"]["avg_visit_s"] == pytest.approx(last - T0, abs=0.3)
+
+
+def test_end_live_events_ends_every_mode_with_data(tmp_path):
+    hub = DemoHub(load_venue(), tmp_path)          # Simulation mode
+    t = stay(hub, {"S1": EDGE}, T0, 2, kind="simulated")
+    hub.set_mode("realtime")
+    t = stay(hub, {"A": EDGE}, t + 1, 2)
+    ids = hub.end_live_events(t + 1, by="shutdown")
+    assert hub.mode == "realtime" and len(ids) == 2
+    for mode in ("simulation", "realtime"):
+        evs = hub.archive.events(mode)
+        assert len(evs) == 1 and evs[0]["ended_by"] == "shutdown"
+    assert hub.end_live_events(t + 2) == []        # already ended: nothing to do
+
+
+def test_end_live_events_skips_an_empty_event(tmp_path):
+    hub = DemoHub(load_venue(), tmp_path)
+    hub.tick(T0)
+    assert hub.end_live_events(T0 + 1) == []
+    assert hub.archive.events("simulation") == []
 
 
 def test_modes_have_separate_events(hub):

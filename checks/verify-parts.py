@@ -191,7 +191,7 @@ def check_role_apps(base, browser, output, report):
         sender.start()
         started = time.monotonic()
         for width, height in phone_sizes:
-            shoot(browser, output, report, 'phone', base + '/phone.html', width, height, '.ph-v-picker [data-pick]')
+            shoot(browser, output, report, 'phone', base + '/phone.html', width, height, '.ph-v-picker #ph-tag-id')   # Real-time: enter your tag id
             shoot(browser, output, report, 'phone-tag', base + '/phone.html?tag=TESTV1', width, height, '.ph-map .pm-booth')
         time.sleep(max(0.0, 6.0 - (time.monotonic() - started)))   # a visit counts after 4 s in front of a booth
         event = control(action='end_event')['event']

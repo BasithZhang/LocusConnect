@@ -20,6 +20,7 @@ from backend.presence import PresenceEvent
 
 LEAVE_DOOR_M = 1.0
 LEAVE_QUIET_S = 5.0
+SIGNAL_LOST_S = 60.0   # silent this long away from the door: the visit ends at the last reading ("signal lost")
 SPEED_WINDOW_S = 1.0
 WALK_MIN_MPS = 0.2
 MOVING_MPS = 0.3
@@ -56,6 +57,7 @@ class PersonStats:
     last_seen: float
     last_xy: tuple[float, float]
     left_at: float | None = None
+    left_reason: str | None = None   # "door", "signal lost" or "left" (the simulator said so)
     distance_m: float = 0.0
     visits: list[list] = field(default_factory=list)   # [booth_id, start, end | None]
 
@@ -280,7 +282,7 @@ class EventStats:
         elif p.left_at is not None:
             if arrival <= p.left_at:
                 return   # a reading that was already in flight when the person left: not a return
-            p.left_at = None
+            p.left_at, p.left_reason = None, None
             self._flow(now, 0)
             self._tracks[tag] = _Track((now, x, y), (x, y))
         p.last_seen = max(p.last_seen, arrival)
@@ -362,17 +364,22 @@ class EventStats:
                 bs.dwell.append(max(0.0, e.t - start))
 
     def _door_leavers(self, now: float) -> list[str]:
+        """Quiet by the door for 5 s: left by the door. Silent for a minute anywhere else (a tag handed back at the
+        desk, a flat battery): signal lost, and the visit ends at the last reading, so it does not run on to End event."""
         left = []
         for tag, p in self.people.items():
             if p.left_at is not None or now - p.last_seen < LEAVE_QUIET_S - 1e-9:
                 continue
             if door_distance(self.venue, *p.last_xy) <= LEAVE_DOOR_M:
-                self._leave(p, p.last_seen + LEAVE_QUIET_S)
+                self._leave(p, p.last_seen + LEAVE_QUIET_S, "door")
+                left.append(tag)
+            elif now - p.last_seen >= SIGNAL_LOST_S - 1e-9:
+                self._leave(p, p.last_seen, "signal lost")
                 left.append(tag)
         return left
 
-    def _leave(self, p: PersonStats, t: float) -> None:
-        p.left_at = t
+    def _leave(self, p: PersonStats, t: float, reason: str) -> None:
+        p.left_at, p.left_reason = t, reason
         for v in p.visits:
             if v[2] is None:
                 v[2] = max(v[1], t)
@@ -384,7 +391,7 @@ class EventStats:
         p = self.people.get(tag)
         if p is None or p.left_at is not None or self.ended is not None:
             return False
-        self._leave(p, now)
+        self._leave(p, now, "left")
         return True
 
     def _booth_counts(self, now: float, fixes, at: dict[str, str | None]) -> None:

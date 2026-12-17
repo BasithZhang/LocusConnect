@@ -635,6 +635,7 @@
     }
 
     // Stand-alone, the socket carries no one else's tag, so the picker asks the fog node who is here (tag names only).
+    // In Real-time the fog node lists nobody (`listed: false`): the attendee types the id printed on their own tag.
     let pickerKey = '', people = null, peopleTimer = null;
     async function pollPeople() {
       try {
@@ -652,12 +653,21 @@
         : (st.snap ? st.snap.tags.map(t => t.tag).sort((a, b) => String(a).localeCompare(String(b))) : []);
       const left = standalone ? ((people && people.left) || []) : [];
       const loaded = standalone ? people !== null : !!st.snap;
+      const typed = standalone && loaded && people.listed === false;   // Real-time: enter your own tag id
       const canNew = canMove();
-      const k = present.join(',') + '|' + left.join(',') + (loaded ? 1 : 0) + (canNew ? 'm' : '');
+      const k = present.join(',') + '|' + left.join(',') + (loaded ? 1 : 0) + (canNew ? 'm' : '') + (typed ? 't' : '');
       if (k === pickerKey) return;
       pickerKey = k;
-      el.vPicker.innerHTML = '<h3 class="ph-title">Who are you?</h3><p class="ph-muted">Pick the tag you are wearing. This phone only watches it; the organizer\'s monitor is not changed.</p>' +
+      el.vPicker.innerHTML = '<h3 class="ph-title">Who are you?</h3><p class="ph-muted">' +
+        (typed ? 'Enter the id of the tag you are wearing.' : 'Pick the tag you are wearing.') +
+        ' This phone only watches it; the organizer\'s monitor is not changed.</p>' +
         (!loaded ? '<p class="ph-muted">Connecting…</p>'
+          : typed ? '<form class="ph-tag-form" novalidate><label class="ph-label" for="ph-tag-id">Your tag id</label>' +
+              '<input id="ph-tag-id" class="ph-input" type="text" maxlength="32" autocomplete="off" autocapitalize="characters" spellcheck="false" ' +
+              'aria-describedby="ph-tag-hint" title="Type the id printed on the tag you are wearing." placeholder="e.g. A1">' +
+              '<p id="ph-tag-hint" class="ph-muted">It is printed on your tag (for example A1). For privacy this phone does not list the people in the room.</p>' +
+              '<p class="ph-tag-err" role="alert" hidden>Enter your tag id (1 to 32 characters).</p>' +
+              '<button type="submit" class="ph-row ph-tag-go" title="Show your own tag on this phone."><span class="ph-row-main"><strong>Show my tag</strong></span><span class="ph-dist">›</span></button></form>'
           : present.length || left.length
             ? (present.length ? '<h4 class="ph-h">In the room</h4><ul class="ph-picks">' + present.map(t => pickRow(t, false)).join('') + '</ul>' : '') +
               (left.length ? '<h4 class="ph-h">Left · summary ready</h4><ul class="ph-picks">' + left.map(t => pickRow(t, true)).join('') + '</ul>' : '')
@@ -908,19 +918,19 @@
       const star = t.closest('[data-star]');
       if (star && st.open) { st.drafts[st.open].stars = Number(star.dataset.star); syncForm(); return; }
       const pick = t.closest('[data-pick]');
-      if (pick) {
-        setTag(pick.getAttribute('data-pick'));
-        try {
-          const url = new URL(location.href);
-          url.searchParams.set('tag', st.tag);
-          history.replaceState(null, '', url);
-        } catch (_) { /* old browser: the tag still works for this page */ }
-        setView('map');
-        render();
-        return;
-      }
+      if (pick) { chooseTag(pick.getAttribute('data-pick')); return; }
       if (t.closest('.ph-change')) { pickerKey = ''; st.open = null; setView('picker'); render(); }
     });
+    function chooseTag(tag) {
+      setTag(tag);
+      try {
+        const url = new URL(location.href);
+        url.searchParams.set('tag', st.tag);
+        history.replaceState(null, '', url);
+      } catch (_) { /* old browser: the tag still works for this page */ }
+      setView('map');
+      render();
+    }
     root.addEventListener('keydown', e => {
       const g = e.target.closest && e.target.closest('.pm-booth');
       if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openBooth(g.getAttribute('data-booth'), false); }
@@ -931,7 +941,15 @@
         el.vBooth.querySelector('.ph-count').textContent = st.drafts[st.open].text.length + ' / ' + MAX_TEXT;
       }
     });
-    root.addEventListener('submit', e => { e.preventDefault(); postReview(); });
+    root.addEventListener('submit', e => {
+      e.preventDefault();
+      const form = e.target.closest && e.target.closest('.ph-tag-form');
+      if (!form) { postReview(); return; }
+      const tag = form.querySelector('#ph-tag-id').value.trim();
+      const err = form.querySelector('.ph-tag-err');
+      err.hidden = tag.length >= 1 && tag.length <= 32;
+      if (err.hidden) chooseTag(tag);
+    });
     root.addEventListener('change', e => {
       if (e.target.classList.contains('ph-file')) {
         const f = e.target.files && e.target.files[0];

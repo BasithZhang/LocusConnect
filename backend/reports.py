@@ -228,7 +228,7 @@ def person_report(stats: EventStats, tag: str, now: float, *, venue, event_id: s
     return {
         "schema": REPORT_SCHEMA,
         "meta": {"event_id": event_id, "mode": mode, "venue": venue.name, "started": started,
-                 "left_at": p.left_at, "first_seen": p.first_seen},
+                 "left_at": p.left_at, "left_reason": p.left_reason, "first_seen": p.first_seen},
         "tag": tag,
         "booths": [{"booth_id": bid, "name": names.get(bid, bid), "seconds": round(s, 1)} for bid, s in times],
         "total_s": round(p.total_s(clock), 1),

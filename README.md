@@ -402,15 +402,18 @@ its own event.
 
 | App | How to open it | Live stats it shows |
 |---|---|---|
-| **Organizer** | `http://<server>/#demo` (the Live demo part's first page) | the map, attendance (now, so far, peak), walking in and out per minute, every booth's visitors, queue, visits, stoppers / passers-by and average dwell time, Safety (density method, alert level, peak, time at or above 2 and 4 people/m², time to clear the room through the door), estimated Air (CO₂, temperature, ventilation), Trends and Reports & links |
+| **Organizer** | `http://<server>/#demo` (the Live demo part's first page) on the server's own computer; from another device, the organizer link with `?token=` that the server prints in its console at start | the map, attendance (now, so far, peak), walking in and out per minute, every booth's visitors, queue, visits, stoppers / passers-by and average dwell time, Safety (density method, alert level, peak, time at or above 2 and 4 people/m², time to clear the room through the door), estimated Air (CO₂, temperature, ventilation), Trends and Reports & links |
 | **Exhibitor** | the booth's private link or QR code: Organizer → **Reports & links** tab, or the **Exhibitor** page (`#exhibitor`) of the dashboard; the link is `/exhibitor?booth=<id>&code=<6 characters>` | one booth only: visitors now, waiting nearby, visits so far, stopped / passed by with the conversion rate, average dwell time, rating, its reviews (new ones marked **New**) and photos, and its booth reports |
-| **Attendee** | the phone link or QR code on the **Attendee** page (`#attendee`) of the dashboard, or `/phone.html` (pick who you are) and `/phone.html?tag=<tag>` | the map with only you on it, booths near you, My visits, reviews and photos, and the **Room** tab: how busy the room is, the estimated air, crowded spots to avoid and the distance to the exit |
+| **Attendee** | the phone link or QR code on the **Attendee** page (`#attendee`) of the dashboard, or `/phone.html` (Simulation: pick who you are; Real-time: type the id printed on your tag, since no list of people is shown) and `/phone.html?tag=<tag>` | the map with only you on it, booths near you, My visits, reviews and photos, and the **Room** tab: how busy the room is, the estimated air, crowded spots to avoid and the distance to the exit |
 
 **Event lifecycle.** An event starts when the first person is seen in a mode. **End event** (Organizer toolbar, beside
 Reset) freezes that mode's stats and builds the reports. **Reset** also ends a running event and keeps its reports. The
-last 5 events per mode are kept (in the attendee folder, `LOCUSCONNECT_ATTENDEE_DIR`). The live stats live in memory:
-**end the event before you stop the server**, or that event has no reports. A person who walks out by the door (no reading
-for 5 s, last seen within 1 m of the door) gets a personal summary on their phone at once.
+last 5 events per mode are kept (in the attendee folder, `LOCUSCONNECT_ATTENDEE_DIR`); left-over folders of an event that
+never got its event report are removed at Reset. Stopping the server (Ctrl+C) ends each running event that has seen
+anyone and builds its reports, marked as ended by "shutdown"; a crash or a killed process still loses that event. A person
+who walks out by the door (no reading for 5 s, last seen within 1 m of the door) gets a personal summary on their phone at
+once. A tag that is silent for 60 s anywhere else (handed back at the desk, a flat battery) is "signal lost": the visit
+ends at its last reading and the summary is built then, so it does not count as present until End event.
 
 **Reports and downloads.** Each report is a page with an **HTML** download (self-contained: inline charts, no scripts,
 prints well) and a **JSON** download:
@@ -437,7 +440,12 @@ every page labels them that way, with the assumptions one click away.
 position or tag). `/ws/exhibitor` and the exhibitor API carry counts for one booth only, with no positions and no tag ids,
 and the event and booth reports hold no tag ids and no paths (checked in tests). The exhibitor code is a new random
 6-character code per server start, checked on every request and socket; a socket whose code is no longer valid is closed.
-No accounts or passwords: this is a demo; anyone on the same network who has a booth link can open that booth's app.
+No accounts or passwords: this is a demo. The organizer routes (`/api/demo/links` with every booth's code, `/api/demo/events`
+and the event report) answer the server's own computer, or a request carrying the organizer token, a random token per
+server start printed in the console with the organizer link; anyone else gets 403. Other routes stay open to anyone who
+can reach the server: the organizer's live view and controls (`/ws/demo`, `/api/demo/control`), and a personal summary
+to anyone who knows the tag and the event id. In Real-time `/api/attendee/people` lists no tags. With
+`LOCUSCONNECT_HOST=0.0.0.0`, keep the server on a network you trust.
 
 **UWB noise per app.** Organizer and the dashboard's Attendee page: the **UWB noise** On/Off switch (the whole room).
 Exhibitor app: a read-only chip (its numbers are counts only). Stand-alone Attendee app: a read-only chip ("Set by the

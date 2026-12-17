@@ -295,7 +295,9 @@ def _person(r: dict, T) -> str:
         out.append(ch.bar_chart([(b["name"], b["seconds"] / 60) for b in r["booths"]], unit="min"))
     else:
         out.append('<p class="empty">You did not stop at any booth.</p>')
-    out.append(f"<h2>Time</h2><p>You were at the event for {_dur(r['total_s'])}.</p>")
+    lost = (" Your tag's signal was lost, so the time counts up to its last reading."
+            if m.get("left_reason") == "signal lost" else "")
+    out.append(f"<h2>Time</h2><p>You were at the event for {_dur(r['total_s'])}.{lost}</p>")
     out.append(f"<h2>Distance walked</h2><p>About {r['distance_m']} m, measured by {T('UWB')} positions.</p>")
     out.append("<h2>Your reviews and photos</h2>")
     out.append(_reviews(r["reviews"], T, names) + _photos(r["photos"], r["photos_n"]))
