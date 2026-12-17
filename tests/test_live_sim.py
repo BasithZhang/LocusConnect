@@ -1,6 +1,7 @@
 """Live crowd simulator: UWB error model (pure Python), JuPedSim crowd and the live_sim CLI."""
 from __future__ import annotations
 
+import dataclasses
 import math
 import statistics
 import subprocess
@@ -177,7 +178,7 @@ def test_noise_command_makes_simulated_equal_truth():
     base = 1000.0
     checked = 0
     for i in range(60):
-        msgs = sim.advance(base + (i + 1) * 0.2)
+        msgs = sim.advance(base + (i + 1) * live_sim.SEND_DT)
         truth = {p["tag"]: (p["x"], p["y"]) for m in msgs if m["kind"] == "truth" for p in m["positions"]}
         for m in msgs:
             if m["kind"] == "simulated":
@@ -199,14 +200,14 @@ def test_no_noise_flag_starts_exact(capsys):
 
 
 def test_jittered_wall_clock_keeps_5hz_per_tag():
-    """Live sends wake up with timer jitter; every tag must still get a reading on every 0.2 s tick."""
+    """Live sends wake up with timer jitter; every tag must still get a reading on every SEND_DT tick."""
     live_sim = _live_sim_module()
     sim = live_sim.LiveSim(load_venue(), people=8, seed=9)
-    sim.uwb.dropout = 0.0
+    sim.uwb.params = dataclasses.replace(sim.uwb.params, p_drop=0.0, burst_per_s=0.0)
     base = 1_000_000.0
     jitter = [0.03, -0.03, 0.02, -0.025, 0.0, 0.029, -0.01, -0.03]  # deterministic, +-30 ms
     truth, measured = [], set()
-    for k in range(300):  # 60 s
+    for k in range(int(60 / live_sim.SEND_DT)):  # 60 s
         for m in sim.advance(base + (k + 1) * live_sim.SEND_DT + jitter[k % len(jitter)]):
             pairs = {(p.tag, p.t) for p in IngestMessage.model_validate(m).positions}
             (measured.update(pairs) if m["kind"] == "simulated" else truth.append(pairs))
@@ -220,10 +221,11 @@ def test_jittered_wall_clock_keeps_5hz_per_tag():
 def test_grid_time_rebases_after_a_long_stall():
     live_sim = _live_sim_module()
     sim = live_sim.LiveSim(load_venue(), people=1, seed=10)
+    dt = live_sim.SEND_DT
     assert sim.grid_time(100.0) == 100.0
-    assert sim.grid_time(100.23) == pytest.approx(100.2)
+    assert sim.grid_time(100.0 + dt + 0.03) == pytest.approx(100.0 + dt)
     assert sim.grid_time(105.0) == 105.0   # fell > 1 s behind: re-based on the wall clock
-    assert sim.grid_time(105.19) == pytest.approx(105.2)
+    assert sim.grid_time(105.0 + dt - 0.01) == pytest.approx(105.0 + dt)
 
 
 def test_runs_with_different_prefixes_have_disjoint_tags():
@@ -310,12 +312,13 @@ def _run_until_left(sim, limit_s=240):
     base = _t.time()
     msgs = []
     sim.crowd.set_people(4)
-    for i in range(int(limit_s / 0.2)):
-        if i == int(40 / 0.2):
+    dt = 0.1   # live_sim.SEND_DT
+    for i in range(int(limit_s / dt)):
+        if i == int(40 / dt):
             sim.crowd.set_people(0)
-        batch = sim.advance(base + (i + 1) * 0.2)
+        batch = sim.advance(base + (i + 1) * dt)
         msgs.append(batch)
-        if any(m.get("left") for m in batch) and i > int(40 / 0.2) and not sim.crowd.people and not sim._pending_left:
+        if any(m.get("left") for m in batch) and i > int(40 / dt) and not sim.crowd.people and not sim._pending_left:
             break
     return msgs
 

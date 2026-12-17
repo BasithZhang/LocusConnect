@@ -48,14 +48,14 @@ from backend.density_score import (TimeScore, mean_sd, reference_density, refere
                                    score_run)
 from backend.live_crowd import DEFAULT_MODEL, LiveCrowd  # noqa: E402
 from backend.uwb_model import UwbModel  # noqa: E402
-from live_sim import SEND_DT, bodies_between  # noqa: E402
+from live_sim import bodies_between  # noqa: E402
 
 SIZES = (20, 40, 60)
 SEEDS = 5
 MINUTES = 10.0
 QUICK_SEEDS = 1
 QUICK_MINUTES = 2.0
-FRAME_S = SEND_DT
+FRAME_S = 0.2            # the study was run at the old 5 Hz send rate; kept so its results stay comparable
 CONDITIONS = ("on", "off")
 MARK_START = "<!-- density-methods:start -->"
 MARK_END = "<!-- density-methods:end -->"
