@@ -62,7 +62,8 @@
     panel.hidden = false;
     panel.innerHTML = '<div class="panel-header"><div><h2 id="va-title">Run analysis</h2><p>Analysing the whole run…</p></div></div>';
     try {
-      const r = await fetch('/api/venue/analysis?run=' + encodeURIComponent(s.run));
+      const tok = u => (window.LocusDemo && window.LocusDemo.withToken ? window.LocusDemo.withToken(u) : u);   // recordings: organizer only
+      const r = await fetch(tok('/api/venue/analysis?run=' + encodeURIComponent(s.run)));
       const data = await r.json().catch(() => null);
       if (!r.ok) throw new Error((data && typeof data.detail === 'string') ? data.detail : 'Analysis failed (' + r.status + ').');
       show(data);
@@ -135,7 +136,7 @@
         it.rows.map(r => '<tr><td>' + esc(r.label) + '</td><td>' + r.people.toLocaleString() + '</td><td>' + pct(r.stopped_share) + '</td><td>' + r.stops_each + '</td><td>' + dur(r.avg_time_s) + '</td></tr>').join('') + '</tbody></table>'
       : '<p class="va-muted" id="va-no-personas">' + esc(it.note) + '</p>';
     panel.innerHTML =
-      '<div class="panel-header"><div><h2 id="va-title">Run analysis</h2><p>' + esc(an.title || an.run) + ' · ' + (an.people || 0).toLocaleString() + ' people · ' + dur(an.duration_s) + ' simulated · from the ' + esc(an.source) + '</p></div>' +
+      '<div class="panel-header"><div><h2 id="va-title">Run analysis</h2><p>' + esc(an.title || an.run) + ' · ' + (an.people || 0).toLocaleString() + ' people · ' + dur(an.duration_s) + (String(an.run).startsWith('rec-') ? ' recorded' : ' simulated') + ' · from the ' + esc(an.source) + '</p></div>' +
         '<div class="va-actions"><a class="button" id="va-report" target="_blank" rel="noopener" href="' + esc(rep.html) + '" title="Open the full report in a new tab, to download (HTML or JSON) or print.">Open full report</a>' +
         '<a class="button" id="va-dl-html" href="' + esc(rep.download_html) + '" download title="Save the report as one HTML file you can open offline or print.">Download HTML</a>' +
         '<a class="button" id="va-dl-json" href="' + esc(rep.download_json) + '" download title="Save the numbers behind the report as JSON.">Download JSON</a>' +

@@ -569,7 +569,7 @@ class VenueSession:
 
     def snapshot(self):
         if self.run is None:
-            return {"type": "venue_state", "instance_id": self.instance_id, "runs": run_ids(), "run": None,
+            return {"type": "venue_state", "instance_id": self.instance_id, "runs": data_run_ids(), "run": None,
                     "playback": "unavailable", "revision": self.revision, "emitted_at": self.clock()}
         r = self.run
         st = {k: v for k, v in self.state.items() if not k.startswith("_")}

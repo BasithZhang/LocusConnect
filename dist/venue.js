@@ -21,12 +21,23 @@
   const P = (x, y) => (x - X0).toFixed(2) + ' ' + (Y1 - y).toFixed(2);            // local metres -> SVG (y down)
   const ringPath = polys => polys.map(p => [p.outer, ...p.holes].map(r => 'M' + r.map(([x, y]) => P(x, y)).join('L') + 'Z').join('')).join('');
   const visible = () => !$('page-venue').hidden;
+  // Live demo recordings (run id "rec-<name>") are organizer only: the organizer token (dist/demo.js) goes with the
+  // requests that can reach one. The organizer's own computer needs none.
+  const tok = u => (window.LocusDemo && window.LocusDemo.withToken ? window.LocusDemo.withToken(u) : u);
+  const isRec = id => typeof id === 'string' && id.startsWith('rec-');
+  function mapSub() {
+    if (!map) return '';
+    const rec = map.meta.recording;
+    if (rec) return 'Live demo recording · ' + (rec.mode === 'realtime' ? 'Real-time · measured positions only' : 'Simulation · ' + map.meta.people + ' people') +
+      ' · ' + map.zones.length + ' areas · local metres';
+    return map.meta.people.toLocaleString() + ' simulated people · ' + map.zones.length + ' named areas · ' + map.anchors.length + ' UWB anchors · local metres';
+  }
 
   const noise = LocusNoise.create({ id: 'venue-noise', on: true, enabled: false, reason: 'Load a venue run first.', onChange: on => setNoise(on) });
   $('venue-noise-host').append(noise.el);
   async function control(action, extra = {}) {
     try {
-      const res = await fetch('/api/venue/control', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...extra }) });
+      const res = await fetch(tok('/api/venue/control'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...extra }) });
       const body = await res.json();
       if (!res.ok) throw new Error(typeof body.detail === 'string' ? body.detail : 'Request rejected.');
       accept(body); return true;
@@ -34,7 +45,7 @@
   }
 
   async function loadMap() {
-    const res = await fetch('/api/venue/map');
+    const res = await fetch(tok('/api/venue/map'));
     if (!res.ok) throw new Error('No venue run exported.');
     map = await res.json(); mapRun = map.run;
     const [x0, y0, x1, y1] = map.bounds; X0 = x0; Y1 = y1;
@@ -78,27 +89,31 @@
       const p = el('path', { d: ringPath(f.rings), class: cls, 'fill-rule': 'evenodd' }, gL);
       el('title', {}, p).textContent = (f.name || f.id) + ' (' + f.type + ')';
     }
-    const a = Math.max(0.8, (x1 - x0) / 140);
+    // a room-sized venue (a Live demo recording, 9 m x 7 m) gets marks in proportion: bodies, not city blocks
+    const small = x1 - x0 < 40, span = x1 - x0;
+    const a = small ? span / 45 : Math.max(0.8, (x1 - x0) / 140);
     for (const an of map.anchors) {
       const [sx, sy] = P(an.x, an.y).split(' ').map(Number);
       const tri = el('path', { d: `M${sx} ${sy - a}L${sx + a * 0.87} ${sy + a / 2}L${sx - a * 0.87} ${sy + a / 2}Z`, class: 'anchor' }, gA);
       el('title', {}, tri).textContent = an.id + ' · ' + an.h + ' m high · ' + an.range + ' m range';
     }
-    const w = Math.max(0.45, (x1 - x0) / 260);
+    const w = small ? 0.3 : Math.max(0.45, (x1 - x0) / 260);
     dotsTruth = el('path', { class: 'dots-truth', 'stroke-width': (w * 0.6).toFixed(2), d: '' }, gT);
     dotsUwb = el('path', { class: 'dots-uwb', 'stroke-width': w.toFixed(2), d: '' }, gU);
     gN.dataset.size = (x1 - x0) / 45;
     // English labels for the event layout (stage, gates; stalls when there are few)
     const gLL = g('layout-labels');
-    const fs = Math.max(1.6, (x1 - x0) / 75);
-    const named = map.layout.filter(f => f.part !== 'audience' && (f.type === 'stage' || f.type === 'entrance' || f.type === 'exit'));
+    const fs = small ? span / 32 : Math.max(1.6, (x1 - x0) / 75);
+    const named = map.layout.filter(f => f.part !== 'audience' && (f.type === 'stage' || f.type === 'entrance' || f.type === 'exit' || (small && f.type === 'booth')));
     for (const f of named) {
       const pts = f.rings[0] ? f.rings[0].outer : [];
       if (!pts.length) continue;
       const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cy = pts.reduce((a, p) => a + p[1], 0) / pts.length;
       const [sx, sy] = P(cx, cy).split(' ').map(Number);
-      const label = f.type === 'stage' ? (f.name || 'Stage') : f.type === 'entrance' ? 'Entrance' : 'Exit';
-      const t = el('text', { x: sx, y: sy - fs * (f.type === 'stage' ? 0 : 0.9), 'text-anchor': 'middle', class: 'layout-label ' + f.type, 'font-size': fs.toFixed(2) }, gLL);
+      const label = f.type === 'stage' ? (f.name || 'Stage') : f.type === 'booth' ? (f.name || f.id) : f.type === 'entrance' ? 'Entrance' : 'Exit';
+      const edge = !small ? 'middle' : cx - x0 < span * 0.2 ? 'start' : x1 - cx < span * 0.2 ? 'end' : 'middle';   // wall booths: keep the name inside the room
+      const tx = edge === 'start' ? 0.1 : edge === 'end' ? span - 0.1 : sx;
+      const t = el('text', { x: tx, y: sy - fs * (f.type === 'stage' || f.type === 'booth' ? 0 : 0.9), 'text-anchor': edge, class: 'layout-label ' + f.type, 'font-size': (f.type === 'booth' ? fs * 0.7 : fs).toFixed(2) }, gLL);
       t.textContent = label;
     }
     // landmarks (English names; temple, markets, parks)
@@ -124,7 +139,7 @@
     applyBasemap();
 
     $('venue-map-title').textContent = map.meta.venue || 'Venue map';
-    $('venue-map-sub').textContent = map.meta.people.toLocaleString() + ' simulated people · ' + map.zones.length + ' named areas · ' + map.anchors.length + ' UWB anchors · local metres';
+    $('venue-map-sub').textContent = mapSub();
     $('venue-description').textContent = map.meta.description || '';
     $('venue-anchors-info').textContent = 'Anchors: ' + map.anchors.length + ' (' + (map.anchors[0] ? map.anchors[0].h + ' m high, ' + map.anchors[0].range + ' m range assumed' : '—') + ')';
     $('venue-time').max = map.meta.duration_s;
@@ -208,7 +223,7 @@
     if (gX) gX.setAttribute('display', m === 'plan' && $('vl-example').checked ? 'inline' : 'none');
     if (m === 'plan') { renderPlan(); render(); }
     else {
-      if (map) $('venue-map-sub').textContent = map.meta.people.toLocaleString() + ' simulated people · ' + map.zones.length + ' named areas · ' + map.anchors.length + ' UWB anchors · local metres';
+      if (map) $('venue-map-sub').textContent = mapSub();
       applyClientLayers(); render();
     }
   }
@@ -267,11 +282,14 @@
     if (!s) return;
     const ready = !!s.run && !!map;
     noise.setEnabled(ready && !s.locked, ready ? 'Locked while a controlled run is in progress.' : 'Load a venue run first.');
-    for (const id of ['venue-location', 'venue-behaviour', 'venue-run', 'venue-start', 'venue-pause', 'venue-reset', 'venue-speed', 'venue-time']) $(id).disabled = !ready || s.locked;
+    for (const id of ['venue-start', 'venue-pause', 'venue-reset', 'venue-speed', 'venue-time']) $(id).disabled = !ready || s.locked;
+    for (const id of ['venue-location', 'venue-behaviour', 'venue-run']) $(id).disabled = !runs.length || s.locked;   // a recording can be picked with no run loaded
     $('venue-start').disabled = !ready || s.locked || s.running;
     $('venue-pause').disabled = !ready || s.locked || !s.running;
+    recTools(ready ? s.run : null);
     if (!ready) {
-      $('venue-notice').innerHTML = s.run === null ? '<strong>No venue run exported.</strong> Run venue-sim/export_venue.py to add one.' : '<strong>Loading venue…</strong>';
+      $('venue-notice').innerHTML = s.run === null ? (runs.length ? '<strong>No run loaded.</strong> Pick a location and a run above.'
+        : '<strong>No venue run exported.</strong> Run venue-sim/export_venue.py to add one, or record one in the Live demo.') : '<strong>Loading venue…</strong>';
       return;
     }
     if (mode === 'plan') {
@@ -288,7 +306,9 @@
     if (!dragging) $('venue-time').value = s.t;
     $('venue-clock').textContent = clock(s.t) + ' / ' + clock(s.duration);
     if (document.activeElement !== $('venue-threshold')) $('venue-threshold').value = s.threshold;
-    $('vl-truth').checked = s.layers.truth; $('vl-coverage').checked = s.layers.coverage;
+    $('vl-truth').checked = s.layers.truth && s.has_truth !== false; $('vl-coverage').checked = s.layers.coverage;
+    $('vl-truth').disabled = s.has_truth === false;
+    $('vl-truth').parentElement.title = s.has_truth === false ? 'A Real-time recording has measured positions only.' : '';
     // KPIs
     $('vk-people').innerHTML = s.people.toLocaleString() + '<small>/ ' + s.tags.toLocaleString() + ' tagged</small>';
     $('vk-fixes').innerHTML = s.fixes.toLocaleString() + '<small>' + (s.people ? Math.round(100 * s.fixes / s.people) + ' %' : '') + '</small>';
@@ -356,7 +376,7 @@
     try { renderMoments(s); } catch (_) { /* never break the page */ }
     if (s.alert_mode === 'grid') renderGrid(s); else cellPaths.forEach(p => p.setAttribute('d', ''));
     $('venue-received').textContent = s.received_at || '—';
-    $('venue-source').textContent = (s.title || s.run) + ' · venue-sim (JuPedSim + UWB model)';
+    $('venue-source').textContent = (s.title || s.run) + (s.recording ? ' · Live demo recording' : ' · venue-sim (JuPedSim + UWB model)');
   }
 
   function connect() {
@@ -371,7 +391,7 @@
     };
   }
   function onPage() {
-    if (visible()) connect();
+    if (visible()) { connect(); loadRuns(); }       // a recording made in the Live demo since shows up
     else if (socket) { const s = socket; socket = null; s.onclose = null; s.close(); $('venue-fog').textContent = 'Idle (page hidden)'; }
   }
 
@@ -406,11 +426,13 @@
   async function loadRuns() {
     LocusParts.needData($('page-venue'), 'venue_runs', 'venue recordings');
     try {
-      runs = await (await fetch('/api/venue/runs')).json();
+      runs = await (await fetch(tok('/api/venue/runs'))).json();
       const locations = [...new Set(runs.map(r => r.location))];
+      const cur = state && state.run ? runs.find(r => r.id === state.run) : null;
       $('venue-location').innerHTML = locations.map(l => '<option value="' + esc(l) + '">' + esc(l) + ' (' + runs.filter(r => r.location === l).length + ')</option>').join('');
-      if (locations.length) fillBehaviours(locations[0]);
-      if (state && state.run) syncPickers(state.run);
+      if (cur) { $('venue-location').value = cur.location; fillBehaviours(cur.location, cur.id); }
+      else if (locations.length) fillBehaviours(locations[0]);
+      if (state) render();
       if (!runs.length) $('venue-notice').innerHTML = '<strong>No venue run exported.</strong> Run venue-sim/export_venue.py to add one.';
     } catch (_) { /* backend unavailable: the stream will report it */ }
   }
@@ -781,6 +803,40 @@
     if (await control('threshold', { threshold: v })) $('venue-threshold-feedback').textContent = 'Applied ' + v.toFixed(1) + ' persons/m². Event log restarted.';
   });
   setInterval(() => { if (socket && performance.now() - received > 2500) $('venue-fog').textContent = 'Connected · stale'; }, 500);
+  // Live demo recordings: Download and Delete (organizer only) beside the run pickers, while a recording is loaded
+  let recBox = null;
+  function recTools(runId) {
+    if (!recBox) {
+      const pickers = document.querySelector('#page-venue .venue-pickers');
+      if (!pickers) return;
+      recBox = document.createElement('div');
+      recBox.className = 'venue-rec-tools';
+      recBox.id = 'venue-rec-tools';
+      recBox.innerHTML = '<span>Live demo recording</span><div><a class="button" id="venue-rec-download" download title="Download this recording as a .zip (it stays on this computer otherwise).">Download</a>' +
+        '<button type="button" class="button demo-danger" id="venue-rec-delete" title="Delete this recording from this computer (asks first).">Delete</button></div>';
+      pickers.append(recBox);
+      $('venue-rec-delete').addEventListener('click', deleteRecording);
+    }
+    const on = isRec(runId);
+    recBox.hidden = !on;
+    const custom = document.querySelector('#page-venue .venue-custom-size');
+    if (custom) custom.hidden = on;
+    if (on) $('venue-rec-download').href = tok('/api/recordings/' + encodeURIComponent(runId.slice(4)) + '/download');
+  }
+  async function deleteRecording() {
+    const id = state && state.run;
+    if (!isRec(id)) return;
+    const name = id.slice(4);
+    if (!window.confirm('Delete the recording "' + name + '"? It cannot be undone.')) return;
+    try {
+      const res = await fetch(tok('/api/recordings/' + encodeURIComponent(name)), { method: 'DELETE' });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(typeof body.detail === 'string' ? body.detail : 'Delete failed.');
+      $('venue-threshold-feedback').textContent = 'Deleted the recording "' + name + '".';
+      await loadRuns();
+    } catch (err) { $('venue-threshold-feedback').textContent = err.message; }
+  }
+
   window.addEventListener('hashchange', onPage);
   window.LocusVenue = { onState: fn => listeners.push(fn), map: () => map, state: () => state };
   loadRuns();

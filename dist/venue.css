@@ -315,3 +315,9 @@
 .va-k-dwell{background:rgba(35,112,205,.7)}.va-k-bn{background:#D62728;border-radius:50%}.va-k-stuck{background:#FF7F0E;transform:rotate(45deg)}
 .va-muted{color:var(--muted)}.va-error{color:#B42318}
 .va-table{border-collapse:collapse;width:100%;font-size:13px}.va-table th,.va-table td{text-align:left;padding:4px 6px;border-bottom:1px solid #EBF0F6}
+/* Live demo recordings (dist/venue.js): Download and Delete beside the pickers */
+.venue-rec-tools{display:flex;flex-direction:column;gap:4px;font-size:11px;color:#586F89}
+.venue-rec-tools[hidden]{display:none}
+.venue-rec-tools>div{display:flex;gap:8px}
+.venue-rec-tools .button{min-height:38px}
+.venue-custom-size[hidden]{display:none}
