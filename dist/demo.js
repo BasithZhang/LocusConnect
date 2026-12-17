@@ -247,7 +247,6 @@
         '<span class="demo-bar-end">' +
           '<span class="demo-plink"><button type="button" class="button demo-small" id="demo-phone-link" aria-expanded="false" aria-controls="demo-qr-pop">Phone link</button>' +
             '<div class="demo-qr-pop" id="demo-qr-pop" role="dialog" aria-label="Open the phone view on a phone" hidden></div></span>' +
-          '<button type="button" class="button demo-small" id="demo-edit-layout" aria-pressed="false" title="Plan the room: drag and resize booths, move the door and desk, add or remove booths, then save a named layout and run the crowd on it.">Edit layout</button>' +
           '<button type="button" class="button demo-small" id="demo-clear">Clear trails</button>' +
           '<button type="button" class="button demo-small demo-present-btn" id="demo-present" aria-pressed="false" title="Hide the sidebar and top bar and go full screen (Esc to leave)">' +
             '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
@@ -269,6 +268,7 @@
           '<article class="panel demo-map-panel">' +
             '<div class="demo-map-head"><div><h2>Organizer monitor</h2><p id="demo-map-sub">Classroom · 9 m × 7 m</p></div>' +
               '<div class="demo-map-tools">' +
+                '<button type="button" class="button demo-small" id="demo-edit-layout" aria-pressed="false" title="Plan the room: drag and resize booths, move the door and desk, add or remove booths, then save a named layout and run the crowd on it.">Edit layout</button>' +
                 '<div class="demo-seg demo-seg-sm" role="group" aria-label="Heatmap" id="demo-heat">' +
                   '<span class="demo-label">Heatmap</span>' +
                   '<button type="button" data-heat="followed" aria-pressed="true">Followed person</button>' +
