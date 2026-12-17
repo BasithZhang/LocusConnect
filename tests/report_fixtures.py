@@ -11,7 +11,7 @@ from backend.event_stats import EventStats
 from backend.presence import PresenceTracker
 
 STEP = 0.25
-DOOR = (1.0, 0.5)
+DOOR = (8.0, 0.5)   # just inside the door (x 7.5-8.5, right of the desk)
 TAGS = [f"P{i:02d}" for i in range(1, 21)]
 JPEG = b"\xff\xd8\xff" + b"\x00" * 600
 

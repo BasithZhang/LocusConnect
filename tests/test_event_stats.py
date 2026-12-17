@@ -44,7 +44,7 @@ def test_attendance_now_so_far_peak(venue):
 
 def test_entries_and_exits_per_minute(venue):
     s = EventStats(venue, 0.0)
-    t, _ = drive(s, 0.0, 58.25, lambda t: {"a": (5.0, 5.0), "b": (1.0, 0.6)})
+    t, _ = drive(s, 0.0, 58.25, lambda t: {"a": (5.0, 5.0), "b": (8.0, 0.6)})
     t, left = drive(s, 58.25, 12, lambda t: {"a": (5.0, 5.0)})
     assert left == ["b"]
     assert s.live(t)["flows"]["per_min"] == [[0, 2, 0], [1, 0, 1]]
@@ -52,7 +52,7 @@ def test_entries_and_exits_per_minute(venue):
 
 def test_leave_near_door_after_five_quiet_seconds(venue):
     s = EventStats(venue, 0.0)
-    t, _ = drive(s, 0.0, 10, lambda t: {"d": (1.0, 0.6)})
+    t, _ = drive(s, 0.0, 10, lambda t: {"d": (8.0, 0.6)})
     assert t == 9.75
     assert s.observe(t + 4.9, {}, [], lambda tag: None, True) == []
     assert s.observe(t + 5.0, {}, [], lambda tag: None, True) == ["d"]
@@ -90,7 +90,7 @@ def test_signal_lost_person_returns_with_a_newer_reading(venue):
 
 def test_door_leaver_is_marked_door(venue):
     s = EventStats(venue, 0.0)
-    t, _ = drive(s, 0.0, 10, lambda t: {"d": (1.0, 0.6)})
+    t, _ = drive(s, 0.0, 10, lambda t: {"d": (8.0, 0.6)})
     s.observe(t + 5.0, {}, [], lambda tag: None, True)
     assert s.people["d"].left_reason == "door"
 

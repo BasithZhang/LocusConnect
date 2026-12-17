@@ -763,7 +763,7 @@ def run(base_url, output):
                     ph.goto(base + '/phone.html?tag=TESTL1', wait_until='domcontentloaded', timeout=30000)
                     sd.start()
                     ph.wait_for_timeout(6000)
-                    sd.xy = (1.0, 0.5)
+                    sd.xy = (8.0, 0.5)   # just inside the door (right of the desk)
                     ph.wait_for_timeout(1000)
                     sd.stop.set()
                     ph.wait_for_selector('.ph-v-summary', state='visible', timeout=12000)

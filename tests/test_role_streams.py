@@ -82,7 +82,7 @@ def test_ws_attendee_streams_own_position_only(client, app, clock):
 def test_ws_attendee_gets_summary_url_after_leaving(client, app, clock):
     with client.websocket_connect("/ws/attendee?tag=L1") as ws:
         step(client, app, clock, {"L1": EDGE}, 6)
-        step(client, app, clock, {"L1": (1.0, 0.5)}, 1)
+        step(client, app, clock, {"L1": (8.0, 0.5)}, 1)
         step(client, app, clock, {}, 6)
         f = receive_until(ws, lambda f: f["summary"]["ready"])
     assert f["summary"]["url"].startswith("/reports/me/realtime/") and "/L1.html?key=" in f["summary"]["url"]

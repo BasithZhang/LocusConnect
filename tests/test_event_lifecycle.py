@@ -107,7 +107,7 @@ def test_keeps_current_and_last_five(hub):
 
 def test_leaving_by_door_builds_personal_summary(hub, tmp_path):
     t = stay(hub, {"W": EDGE}, T0, 8)
-    t = stay(hub, {"W": (1.0, 0.5)}, t + STEP, 2)
+    t = stay(hub, {"W": (8.0, 0.5)}, t + STEP, 2)
     assert hub.summary_url("W") is None
     t = quiet(hub, t + STEP, 5.25)
     t = quiet(hub, t + STEP, 0.5)
@@ -128,13 +128,13 @@ def test_sim_left_report_builds_summary(tmp_path):
 
 def test_summary_rebuilt_when_person_returns_and_leaves_again(hub):
     t = stay(hub, {"R": EDGE}, T0, 6)
-    t = stay(hub, {"R": (1.0, 0.5)}, t + STEP, 1)
+    t = stay(hub, {"R": (8.0, 0.5)}, t + STEP, 1)
     t = quiet(hub, t + STEP, 6)
     eid = hub.snapshot(t)["event"]["id"]
     first = hub.archive.read("realtime", eid, person_key("R"))["total_s"]
     t = stay(hub, {"R": EDGE}, t + STEP, 10)
     assert hub.summary_url("R") is None
-    t = stay(hub, {"R": (1.0, 0.5)}, t + STEP, 1)
+    t = stay(hub, {"R": (8.0, 0.5)}, t + STEP, 1)
     t = quiet(hub, t + STEP, 6)
     assert hub.summary_url("R") is not None
     assert hub.archive.read("realtime", eid, person_key("R"))["total_s"] > first
