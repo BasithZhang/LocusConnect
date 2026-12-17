@@ -130,10 +130,12 @@ def clip_halfplane(poly: Sequence[Point], a: float, b: float, c: float) -> list[
     n = len(poly)
     if n == 0:
         return out
+    vals = [a * x + b * y - c for x, y in poly]
+    if max(vals) <= 0:
+        return list(poly)
     prev = poly[-1]
-    pv = a * prev[0] + b * prev[1] - c
-    for cur in poly:
-        cv = a * cur[0] + b * cur[1] - c
+    pv = vals[-1]
+    for cur, cv in zip(poly, vals):
         if cv <= 0:
             if pv > 0:
                 t = pv / (pv - cv)

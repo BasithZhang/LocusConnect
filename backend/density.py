@@ -13,8 +13,8 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Protocol, Sequence
 
-from backend.density_geom import (Buckets, Point, Room, buffered_hull, clip_rect, convex_hull, free_area,
-                                  point_in_convex)
+from backend.density_geom import (Buckets, Point, Room, buffered_hull, clip_halfplane, clip_rect, convex_hull, disc,
+                                  free_area, point_in_convex)
 from backend.heatmap import _dims, crowd_grid
 from backend.model import people_needed
 
@@ -265,6 +265,191 @@ class DbscanMethod:
                                   density, tuple(outline)))
         return Result(self.name, r.cell, _to_rows(flat, r), _sorted(hs))
 
+# ---------------------------------------------------------------------------------------------------------------
+# KDE, Voronoi and k-NN on the FIELD_CELL raster
+
+class KdeMethod:
+    """A Gaussian per person (sigma), cut at cut_sigmas * sigma and over free cells only, normalised so each person
+    adds exactly 1 person to the field's integral."""
+
+    name = "kde"
+
+    def __init__(self, room: Room, sigma_m: float = 0.7, cut_sigmas: float = 3.0):
+        self.room, self.sigma, self.cut = room, sigma_m, cut_sigmas * sigma_m
+
+    def analyze(self, points: Sequence[Point], threshold: float) -> Result:
+        room = self.room
+        pts = _inside(points, room)
+        r = raster(room)
+        cols, rows, cell, free = r.cols, r.rows, r.cell, r.free
+        flat = [0.0] * (rows * cols)
+        cut, cut2, inv = self.cut, self.cut ** 2, 1.0 / (2 * self.sigma ** 2)
+        per = 1.0 / (cell * cell)
+        exp = math.exp
+        for px, py in pts:
+            ix0, ix1 = max(0, int((px - cut) // cell)), min(cols - 1, int((px + cut) // cell))
+            iy0, iy1 = max(0, int((py - cut) // cell)), min(rows - 1, int((py + cut) // cell))
+            dxs = [((ix + 0.5) * cell - px) ** 2 for ix in range(ix0, ix1 + 1)]
+            wx = [exp(-d * inv) for d in dxs]
+            cells, weights, total = [], [], 0.0
+            for iy in range(iy0, iy1 + 1):
+                dy2 = ((iy + 0.5) * cell - py) ** 2
+                if dy2 > cut2:
+                    continue
+                wy = exp(-dy2 * inv)
+                base = iy * cols + ix0
+                for k, dx2 in enumerate(dxs):
+                    if dx2 + dy2 <= cut2 and free[base + k]:
+                        w = wx[k] * wy
+                        cells.append(base + k)
+                        weights.append(w)
+                        total += w
+            if total <= 0:
+                continue
+            scale = per / total
+            for i, w in zip(cells, weights):
+                flat[i] += w * scale
+        grid = _to_rows(flat, r)
+        return Result(self.name, cell, grid, regions(self.name, grid, cell, threshold, pts, room))
+
+
+class VoronoiMethod:
+    """Each person's Voronoi cell, clipped to the room and to a max_radius disc, minus tables; density = 1 / area.
+    Coincident people (closer than 1e-6 m) share one cell. A free raster cell takes the density of the nearest
+    person within max_radius."""
+
+    name = "voronoi"
+
+    def __init__(self, room: Room, max_radius_m: float = 2.0):
+        self.room, self.radius = room, max_radius_m
+
+    def person_densities(self, points: Sequence[Point]) -> list[float]:
+        return self._cells(points)[0]
+
+    def _cells(self, points: Sequence[Point]) -> tuple[list[float], list[list[Point]]]:
+        room, R = self.room, self.radius
+        pts = [(float(x), float(y)) for x, y in points]
+        out, polys = [], []
+        n = len(pts)
+        reach_all = (2 * R + 1e-9) ** 2
+        for i, (px, py) in enumerate(pts):
+            poly = clip_rect(disc(px, py, R, 32), 0.0, 0.0, room.width, room.depth)
+            reach2 = max((vx - px) ** 2 + (vy - py) ** 2 for vx, vy in poly) if poly else 0.0
+            same = 1
+            # the neighbours within 2R (= Buckets.near(p, 2R)), nearest first
+            nbrs = []
+            for j in range(n):
+                if j != i:
+                    qx, qy = pts[j]
+                    d2 = (qx - px) ** 2 + (qy - py) ** 2
+                    if d2 <= reach_all:
+                        nbrs.append((d2, j))
+            nbrs.sort()
+            for d2, j in nbrs:
+                if d2 < 1e-12:
+                    same += 1
+                    continue
+                if d2 > 4 * reach2:
+                    break
+                qx, qy = pts[j]
+                # keep the side nearer to p: (q - p) . x <= (|q|^2 - |p|^2) / 2
+                clipped = clip_halfplane(poly, qx - px, qy - py, (qx * qx + qy * qy - px * px - py * py) / 2)
+                if len(clipped) != len(poly) or clipped != poly:
+                    poly = clipped
+                    if not poly:
+                        break
+                    reach2 = max((vx - px) ** 2 + (vy - py) ** 2 for vx, vy in poly)
+            out.append(same / max(0.01, free_area(poly, room)))
+            polys.append(poly)
+        return out, polys
+
+    def analyze(self, points: Sequence[Point], threshold: float) -> Result:
+        room = self.room
+        pts = _inside(points, room)
+        r = raster(room)
+        flat = [0.0] * (r.rows * r.cols)
+        if pts:
+            # Each free cell takes the density of its nearest person within the radius. The cells nearest to a
+            # person are exactly those inside its Voronoi cell, so each person fills the free cells whose centres
+            # lie inside its polygon, row by row (a convex polygon cuts each row in one interval). Ruling: the cell
+            # is cut to the inscribed 32-gon, so a centre in the 1 cm sliver between it and the 2 m circle stays 0.
+            dens, polys = self._cells(pts)
+            cell, cols, rows, free = r.cell, r.cols, r.rows, r.free
+            for k, poly in enumerate(polys):
+                if len(poly) < 3:
+                    continue
+                ys = [v[1] for v in poly]
+                iy0 = max(0, math.ceil(min(ys) / cell - 0.5))
+                iy1 = min(rows - 1, math.floor(max(ys) / cell - 0.5))
+                edges = list(zip(poly, poly[1:] + poly[:1]))
+                val = dens[k]
+                for iy in range(iy0, iy1 + 1):
+                    cy = (iy + 0.5) * cell
+                    xl, xr = math.inf, -math.inf
+                    for (x0, y0), (x1, y1) in edges:
+                        if (y0 <= cy <= y1) or (y1 <= cy <= y0):
+                            if y0 == y1:
+                                xa, xb = min(x0, x1), max(x0, x1)
+                            else:
+                                xa = xb = x0 + (cy - y0) * (x1 - x0) / (y1 - y0)
+                            xl, xr = min(xl, xa), max(xr, xb)
+                    if xl > xr:
+                        continue
+                    ix0 = max(0, math.ceil(xl / cell - 0.5))
+                    ix1 = min(cols - 1, math.floor(xr / cell - 0.5))
+                    base = iy * cols
+                    for i in range(base + ix0, base + ix1 + 1):
+                        if free[i]:
+                            flat[i] = val
+        grid = _to_rows(flat, r)
+        return Result(self.name, r.cell, grid, regions(self.name, grid, r.cell, threshold, pts, room))
+
+
+class KnnMethod:
+    """k / (pi r^2) at each free cell centre, r the distance to the k-th nearest person (floored at 0.1 m);
+    0 when fewer than k people lie within 3 m."""
+
+    name = "knn"
+
+    def __init__(self, room: Room, k: int = 4):
+        self.room, self.k = room, k
+
+    def analyze(self, points: Sequence[Point], threshold: float) -> Result:
+        room, k = self.room, self.k
+        pts = _inside(points, room)
+        r = raster(room)
+        flat = [0.0] * (r.rows * r.cols)
+        if len(pts) >= k:
+            # Buckets.nearest(c, k, 3.0) per cell, done per 1 m block of cells: the candidates are the people in the
+            # blocks within n of it; any other person is at least n m from every cell centre of the block, so a
+            # k-th distance within n m is exact. Cells not settled at n try n + 1, up to 3 m.
+            b = Buckets(pts, 1.0)
+            per = round(1.0 / r.cell)
+            cols, rows, free, centres = r.cols, r.rows, r.free, r.centres
+            for by in range(math.ceil(rows / per)):
+                for bx in range(math.ceil(cols / per)):
+                    pending = [iy * cols + ix for iy in range(by * per, min(rows, (by + 1) * per))
+                               for ix in range(bx * per, min(cols, (bx + 1) * per)) if free[iy * cols + ix]]
+                    n = 1
+                    while pending and n <= 3:
+                        cand = [pts[j] for dy in range(-n, n + 1) for dx in range(-n, n + 1)
+                                for j in b.cells.get((bx + dx, by + dy), ())]
+                        bound2 = float(n * n)
+                        left = []
+                        if len(cand) >= k:
+                            for i in pending:
+                                cx, cy = centres[i]
+                                d2 = sorted([(x - cx) * (x - cx) + (y - cy) * (y - cy) for x, y in cand])[k - 1]
+                                if d2 <= bound2 + 1e-9:
+                                    flat[i] = k / (math.pi * max(0.01, d2))
+                                else:
+                                    left.append(i)
+                        else:
+                            left = pending
+                        pending, n = left, n + 1
+        grid = _to_rows(flat, r)
+        return Result(self.name, r.cell, grid, regions(self.name, grid, r.cell, threshold, pts, room))
+
 
 # ---------------------------------------------------------------------------------------------------------------
 
@@ -282,4 +467,11 @@ def make_method(name: str, room: Room) -> Method:
     if name == "dbscan":
         d = DEFAULTS["dbscan"]
         return DbscanMethod(room, d["eps_m"], d["min_people"], d["buffer_m"])
+    if name == "kde":
+        d = DEFAULTS["kde"]
+        return KdeMethod(room, d["sigma_m"], d["cut_sigmas"])
+    if name == "voronoi":
+        return VoronoiMethod(room, DEFAULTS["voronoi"]["max_radius_m"])
+    if name == "knn":
+        return KnnMethod(room, DEFAULTS["knn"]["k"])
     raise ValueError(f"unknown density method {name!r}")

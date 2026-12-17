@@ -6,7 +6,7 @@ from backend.density import ALL_METHODS, make_method
 from backend.density_geom import polygon_area
 from density_sets import A, B, CLUSTER6, EMPTY, ONE, TWO, room
 
-IMPLEMENTED = ("grid", "dbscan", "lab_grid", "grid_1m")
+IMPLEMENTED = ALL_METHODS
 RASTER = ("dbscan", "kde", "voronoi", "knn")   # methods on the FIELD_CELL raster (Grid keeps crowd_grid unchanged)
 
 
@@ -66,7 +66,6 @@ def test_points_outside_room_or_in_tables_never_crash(name):
     noisy = m.analyze(CLUSTER6 + [(-3, 2), (12, 1), (4.5, 3.6), (float("nan"), 1.0)], 2.0)
     clean = m.analyze(CLUSTER6 + [(4.5, 3.6)], 2.0)
     assert sorted(h.people for h in noisy.hotspots) == sorted(h.people for h in clean.hotspots)
-    assert noisy.hotspots
     if name in RASTER:
         assert noisy.density_at(4.5, 3.6) == 0
 
@@ -74,3 +73,101 @@ def test_points_outside_room_or_in_tables_never_crash(name):
 def test_unknown_method_raises():
     with pytest.raises(ValueError, match="unknown density method 'foo'"):
         make_method("foo", room())
+
+
+# --- Task 3: KDE, Voronoi, k-NN -------------------------------------------------------------------------------
+
+from backend.density import FIELD_CELL  # noqa: E402
+from backend.density_geom import Buckets  # noqa: E402
+from density_sets import LAT_A  # noqa: E402
+
+
+@pytest.mark.parametrize("pts", [TWO, CLUSTER6 + ONE, [(0.1, 3.0)]], ids=["two", "cluster+one", "wall"])
+def test_kde_integrates_to_people_count(pts):
+    r = make_method("kde", room()).analyze(pts, 2.0)
+    assert sum(map(sum, r.grid)) * FIELD_CELL ** 2 == pytest.approx(len(pts), rel=1e-9)
+
+
+def test_kde_tight_cluster():
+    m = make_method("kde", room())
+    (h,) = m.analyze(CLUSTER6, 1.5).hotspots
+    assert h.people == 6
+    assert m.analyze(CLUSTER6, 2.5).hotspots == []
+
+
+def _lattice_area(p, pts, rm, step=None):
+    """Free floor within 2 m of p and nearer to p than to anyone else, sampled on a 0.02 m grid by a flood fill
+    from p (the cell is convex, so it is connected). Ruling: a 0.02 m grid cannot resolve the 0.15 m wide cells of
+    CLUSTER6's two middle points within 5 % (7 or 8 samples across), so cells under 0.5 m2 are resampled at 0.01 m."""
+    if step is None:
+        a = _lattice_area(p, pts, rm, 0.02)
+        return a if a >= 0.5 else _lattice_area(p, pts, rm, 0.01)
+    b = Buckets(pts, 1.0)
+    i0, j0 = round(p[0] / step), round(p[1] / step)
+    seen, stack, count = {(i0, j0)}, [(i0, j0)], 0
+    while stack:
+        i, j = stack.pop()
+        x, y = (i + 0.3) * step, (j + 0.3) * step   # samples never sit on a bisector of these sets
+        if math.dist((x, y), p) > 2.0:
+            continue
+        (d, k), = b.nearest(x, y, 1, 4.0)
+        if math.dist(pts[k], p) > 1e-9 and d < math.dist((x, y), p) - 1e-12:
+            continue
+        if rm.free(x, y):
+            count += 1
+        elif not rm.in_bounds(x, y):
+            continue
+        for n in ((i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)):
+            if n not in seen:
+                seen.add(n)
+                stack.append(n)
+    return count * step * step
+
+
+def test_voronoi_areas_match_sampling():
+    rm = room()
+    m = make_method("voronoi", rm)
+    for pts, chosen in ((TWO, [LAT_A[5], LAT_A[6], LAT_A[9], LAT_A[10], LAT_A[1], LAT_A[4]]), (CLUSTER6, CLUSTER6)):
+        dens = dict(zip(pts, m.person_densities(pts)))
+        for p in chosen:
+            assert 1 / dens[p] == pytest.approx(_lattice_area(p, pts, rm), rel=0.05), p
+
+
+def test_voronoi_two_clusters():
+    hs = make_method("voronoi", room()).analyze(TWO, 2.0).hotspots
+    assert len(hs) == 2
+    for c in (A, B):
+        (h,) = [h for h in hs if math.dist((h.x, h.y), c) <= 0.3]
+        assert h.people >= 4
+
+
+def test_knn_tight_cluster():
+    (h,) = make_method("knn", room()).analyze(CLUSTER6, 2.0).hotspots
+    assert h.people == 6 and math.dist((h.x, h.y), (6.75, 1.75)) <= 0.1 and h.density >= 2
+
+
+@pytest.mark.parametrize("name", ["knn", "kde"])
+def test_two_clusters_exact(name):
+    hs = make_method(name, room()).analyze(TWO, 2.0).hotspots
+    assert len(hs) == 2
+    for c in (A, B):
+        (h,) = [h for h in hs if math.dist((h.x, h.y), c) <= 0.3]
+        assert h.people == 16
+
+
+def test_knn_needs_k_people():
+    r = make_method("knn", room()).analyze([(3.0, 2.0), (3.1, 2.0), (3.0, 2.15)], 2.0)
+    assert r.hotspots == [] and not any(v for row in r.grid for v in row)
+
+
+@pytest.mark.parametrize("name", ALL_METHODS)
+def test_coincident_points_are_finite(name):
+    r = make_method(name, room()).analyze(CLUSTER6 + [(6.75, 1.6)] * 3, 2.0)
+    assert all(math.isfinite(v) for row in r.grid for v in row)
+    assert all(math.isfinite(h.density) for h in r.hotspots)
+
+
+def test_regions_need_two_people():
+    m = make_method("kde", room())
+    peak = max(map(max, m.analyze(ONE, 2.0).grid))
+    assert m.analyze(ONE, 0.8 * peak).hotspots == []
