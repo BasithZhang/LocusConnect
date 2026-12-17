@@ -18,6 +18,8 @@ def control(client, **body):
 def test_density_control_validation(client):
     r = control(client, action="density", method="kde", threshold=3)
     assert r.status_code == 200 and r.json()["density"] == {"method": "kde", "threshold": 3.0}
+    for m in ("grid_1m", "lab_grid"):     # the baselines are on the Live demo's method buttons too
+        assert control(client, action="density", method=m, threshold=2).status_code == 200
     assert control(client, action="density", method="voronoi", threshold=2.5).status_code == 200
     for bad in ({"method": "kde", "threshold": 0.5}, {"method": "kde", "threshold": 7},
                 {"method": "kde", "threshold": True}, {"method": "kde", "threshold": "3"},
