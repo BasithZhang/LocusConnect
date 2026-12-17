@@ -813,9 +813,9 @@
     const unused = st.filter(x => !x.used);
     const chip = $('demo-src-status');
     chip.textContent = (live.length ? live.length + (live.length === 1 ? ' source live' : ' sources live') : 'No source live') +
-      (unused.length ? ' · ' + unused.length + ' not used in ' + (rt ? 'Real-time' : 'Simulation') : '');
+      (unused.length ? ' · ' + unused.length + ' unused' : '');
     chip.className = 'demo-chip ' + (live.length ? 'is-ok' : 'is-idle');
-    chip.title = st.length ? st.map(x => x.source + ' (' + x.kind + ') · ' + (fin(x.last_age) ? x.last_age.toFixed(1) + ' s ago' : '—') + (x.used ? '' : ' · not used')).join('\n') : 'Nothing is sending positions.';
+    chip.title = st.length ? (unused.length ? unused.length + ' not used in ' + (rt ? 'Real-time' : 'Simulation') + '\n' : '') + st.map(x => x.source + ' (' + x.kind + ') · ' + (fin(x.last_age) ? x.last_age.toFixed(1) + ' s ago' : '—') + (x.used ? '' : ' · not used')).join('\n') : 'Nothing is sending positions.';
 
     renderSourceList(st);
     renderTestUi(s);

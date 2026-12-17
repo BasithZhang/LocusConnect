@@ -533,3 +533,11 @@ html.demo-presenting .noise-switch button,html.demo-presenting .noise-switch-lab
 .demo-bar>.demo-rate-note{right:10px;background:#FFF6E5;border:1px solid #F2D9A6;border-radius:999px;padding:4px 9px}
 .demo-people input{-moz-appearance:textfield;appearance:textfield}
 .demo-people input::-webkit-inner-spin-button,.demo-people input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+/* Room in the one-row bar for a longer source chip or test-tag pills */
+.demo-bar .demo-seg-sm button,.demo-bar .noise-switch button{padding-left:7px;padding-right:7px}
+.demo-bar .button.demo-small{padding-left:8px;padding-right:8px}
+.demo-bar>#demo-src-status{max-width:190px}
+.demo-bar .demo-levels button{padding-left:5px;padding-right:5px}
+.demo-bar{column-gap:8px}
+.demo-bar-end{column-gap:6px}
+.noise-switch-label{letter-spacing:.4px}
