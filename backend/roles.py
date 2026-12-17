@@ -86,6 +86,11 @@ def _event(snap: dict) -> dict:
     return {"id": ev.get("id"), "started": ev.get("started"), "ended": ev.get("ended")}
 
 
+def _speed(snap: dict) -> int:
+    """The Simulation's fast-forward factor (1 in Real-time): phones and exhibitor pages say "Simulation running at xN"."""
+    return int((snap.get("speed") or {}).get("requested") or 1)
+
+
 def _queue(snap: dict, booth_id: str) -> dict:
     """Aggregate only: how many wait beside the booth and a rough wait (queue x average dwell), never who."""
     row = next((r for r in (snap.get("stats") or {}).get("booths", []) if r.get("id") == booth_id), {})
@@ -132,6 +137,7 @@ def attendee_frame(snap: dict, tag: str | None, summary_url: str | None) -> dict
                          "estimated": True, "assumptions": list(air.get("assumptions", []))}},
         "event": _event(snap),
         "clock": snap.get("clock"),
+        "speed": _speed(snap),
         "summary": {"ready": summary_url is not None, "url": summary_url},
     }
 
@@ -151,6 +157,7 @@ def exhibitor_frame(snap: dict, booth_id: str, items: list[dict], report_url: st
         "booth": {"id": booth_id, "name": names.get(booth_id, booth_id)},
         "event": {"id": ev["id"], "started": ev["started"], "ended": ev["ended"], "report": report_url},
         "clock": snap.get("clock"),
+        "speed": _speed(snap),
         "now": {"visitors": row.get("now", 0), "queue": row.get("queue", 0)},
         "so_far": {"visits": row.get("visits", 0), "stoppers": row.get("stoppers", 0),
                    "passers": row.get("passers", 0), "conversion": row.get("conversion"),

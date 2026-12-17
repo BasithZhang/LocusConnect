@@ -9,14 +9,19 @@ Steps a JuPedSim crowd (backend/live_crowd.py) in real time. Every 0.2 s it send
     "intent" (pitch / talker / browser / goal / social), so the Live demo can show the crowd's variety.
   * "left": [...] on the first simulated message of a send: people who left by the door, sent only once their last
     in-flight UWB reading has been sent, so a late reading never brings them back.
+Every message carries "clock": the simulator's own time. Fast-forward (speed {n}: 1, 2, 5 or 10) steps the crowd
+n times faster than real time; the clock then runs ahead of the wall clock and the fog node's Simulation clock follows
+it (backend/sim_clock.py), so a slow computer that cannot keep up is measured, not hidden.
 Messages hold at most 500 positions. The socket's {"accepted": n} / {"error": ...} replies are read and ignored;
-messages with a "cmd" key are obeyed: place {tag, x, y}, people {n}, noise {on}, reset. About 30 % of finished booth visits
+messages with a "cmd" key are obeyed: place {tag, x, y}, people {n}, noise {on}, speed {n}, reset. About 30 % of finished booth visits
 (stood >= 20 s) post a canned review to POST /api/demo/review; the hub decides (409 = it saw no visit; ignored).
 
 --exit-on-stdin-eof: exit as soon as stdin closes. The fog node (backend/sim_process.py) starts the simulator with a
 stdin pipe and this flag, so the simulator never outlives it; a run from a terminal leaves it off.
 
 --dry-run SECONDS: no network; simulate that many seconds as fast as possible and print the messages as JSON lines.
+--headless SECONDS [--speed N]: no network; run paced like the live run for that many wall seconds and print the
+achieved speed-up as JSON (how fast this computer can fast-forward).
 """
 from __future__ import annotations
 
@@ -43,6 +48,7 @@ from backend.uwb_model import Reading, UwbModel  # noqa: E402
 
 SOURCE = "live-sim"
 SEND_DT = 0.2
+SPEEDS = (1, 2, 5, 10)
 CHUNK = 500
 RESYNC_S = 1.0           # wall clock this far off the send grid -> re-base the grid on it
 BODY_M = 0.4             # a person this close to the tag-anchor line is "between"
@@ -67,9 +73,18 @@ REVIEW_TEXTS = [
 def bodies_between(x: float, y: float, others: list[tuple[float, float]], anchors) -> int:
     """People within BODY_M of the straight line from the tag to each anchor, summed over the anchors."""
     n = 0
+    b2 = BODY_M * BODY_M
     for ax, ay, *_ in anchors:
+        lo_x, hi_x = min(x, ax) - BODY_M, max(x, ax) + BODY_M   # nobody outside this box is within BODY_M
+        lo_y, hi_y = min(y, ay) - BODY_M, max(y, ay) + BODY_M
+        dx, dy = ax - x, ay - y
+        L2 = dx * dx + dy * dy
         for ox, oy in others:
-            if _seg_dist(ox, oy, x, y, ax, ay) < BODY_M:
+            if ox < lo_x or ox > hi_x or oy < lo_y or oy > hi_y:
+                continue
+            u = 0.0 if L2 == 0 else max(0.0, min(1.0, ((ox - x) * dx + (oy - y) * dy) / L2))
+            ex, ey = ox - (x + u * dx), oy - (y + u * dy)
+            if ex * ex + ey * ey < b2:
                 n += 1
     return n
 
@@ -107,6 +122,22 @@ class LiveSim:
         self._pending_left: list[str] = []   # left the room; reported once their last in-flight reading has arrived
         self.reviews: list[dict] = []
         self._grid: float | None = None  # time of the last send on the 0.2 s grid
+        self.speed = 1                   # fast-forward factor
+        self.ahead = 0.0                 # how far the simulator's clock runs ahead of the wall (gained by fast-forward)
+
+    def set_speed(self, n: int) -> None:
+        if isinstance(n, bool) or n not in SPEEDS:
+            raise ValueError(f"speed must be one of {SPEEDS}")
+        self.speed = n
+
+    def sim_now(self, wall_now: float) -> float:
+        """The simulator's clock for this step. x1: the wall clock plus what fast-forward gained. Faster: exactly one
+        step after the last one, however long the step took, so a slow step slows the simulated time, not the crowd."""
+        if self.speed == 1 or self._grid is None:
+            return wall_now + self.ahead
+        t = self._grid + SEND_DT
+        self.ahead = t - wall_now
+        return t
 
     def grid_time(self, now: float) -> float:
         """Send time on a fixed grid (base + k * SEND_DT), so timer jitter never makes two sends < 0.2 s apart
@@ -119,7 +150,7 @@ class LiveSim:
 
     def advance(self, wall_now: float) -> list[dict]:
         """Step SEND_DT, measure every tag at the grid time for `wall_now`, return the messages to send then."""
-        now = self.grid_time(wall_now)
+        now = self.grid_time(self.sim_now(wall_now))
         exact = self.crowd.step(SEND_DT)
         pts = [(x, y) for _, x, y in exact]
         for i, (tag, x, y) in enumerate(exact):
@@ -140,7 +171,10 @@ class LiveSim:
         sim_msgs = _chunks(SOURCE, "simulated", sim)
         if released:
             sim_msgs[0]["left"] = released
-        return sim_msgs + _chunks(SOURCE, "truth", truth)
+        out = sim_msgs + _chunks(SOURCE, "truth", truth)
+        for m in out:
+            m["clock"] = round(now, 3)
+        return out
 
     def _collect_reviews(self) -> None:
         for tag, booth, stood in self.crowd.pop_finished():
@@ -166,6 +200,8 @@ class LiveSim:
                 if type(msg["on"]) is not bool:
                     raise TypeError("on must be a bool")
                 self.uwb.exact = not msg["on"]
+            elif cmd == "speed":
+                self.set_speed(msg["n"])
             elif cmd == "reset":
                 self.crowd.reset()
                 self.uwb.forget()
@@ -193,6 +229,42 @@ def dry_run(sim: LiveSim, seconds: float, out=sys.stdout) -> None:
         for m in sim.advance(base + (i + 1) * SEND_DT):
             out.write(json.dumps(m) + "\n")
     out.flush()
+
+
+class Pacer:
+    """When the next step is due: every SEND_DT / speed wall seconds. Far behind (a slow computer at a high speed)
+    it resyncs instead of bursting, so the achieved speed drops rather than the crowd jumping."""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.next_t = clock()
+
+    def wait_s(self, speed: int) -> float:
+        self.next_t += SEND_DT / speed
+        wait = self.next_t - self.clock()
+        if wait < -1.0:
+            self.next_t = self.clock()
+        return max(0.0, wait)
+
+
+def run_headless(sim: LiveSim, wall_s: float, clock=time.monotonic, sleep=time.sleep) -> dict:
+    """Run paced like the live run for `wall_s` wall seconds without network; returns the simulated seconds and the
+    achieved speed-up."""
+    pacer = Pacer(clock)
+    start = clock()
+    first = last = None
+    while clock() - start < wall_s:
+        msgs = sim.advance(time.time())
+        for m in msgs:
+            json.dumps(m)                     # the live run serialises every message too
+        last = msgs[0]["clock"]
+        first = last if first is None else first
+        sim.take_reviews()
+        sleep(pacer.wait_s(sim.speed))
+    wall = clock() - start
+    sim_s = 0.0 if first is None else last - first + SEND_DT
+    return {"speed": sim.speed, "wall_s": round(wall, 3), "sim_s": round(sim_s, 3),
+            "achieved": round(sim_s / wall, 2) if wall > 0 else None, "people": len(sim.crowd.people)}
 
 
 async def run_live(sim: LiveSim, url: str) -> None:
@@ -225,10 +297,9 @@ async def run_live(sim: LiveSim, url: str) -> None:
             await asyncio.sleep(1.0)
 
     reader = asyncio.create_task(connection())
-    next_t = time.monotonic()
+    pacer = Pacer()
     try:
         while True:
-            next_t += SEND_DT
             try:
                 messages = sim.advance(time.time())
             except Exception as error:  # noqa: BLE001 - log and keep the crowd going
@@ -243,11 +314,8 @@ async def run_live(sim: LiveSim, url: str) -> None:
                     pass
             for review in sim.take_reviews():
                 loop.run_in_executor(None, post_review, base, review)
-            wait = next_t - time.monotonic()
-            if wait > 0:
-                await asyncio.sleep(wait)
-            elif wait < -1.0:
-                next_t = time.monotonic()  # fell far behind: resync rather than burst
+            wait = pacer.wait_s(getattr(sim, "speed", 1))
+            await asyncio.sleep(wait)        # 0 when behind: still yields, so commands are read
     finally:
         reader.cancel()
 
@@ -282,6 +350,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--venue-dir", default=None,
                     help="a layout folder (room.json + booths.json), e.g. one saved by Edit layout; overrides --venue")
     ap.add_argument("--dry-run", type=float, default=None, metavar="SECONDS")
+    ap.add_argument("--speed", type=int, default=1, choices=SPEEDS, help="fast-forward factor at start")
+    ap.add_argument("--headless", type=float, default=None, metavar="SECONDS",
+                    help="no network: run paced for that many wall seconds and print the achieved speed-up")
     ap.add_argument("--exit-on-stdin-eof", action="store_true",
                     help="exit when stdin closes (used when the fog node runs the simulator)")
     args = ap.parse_args(argv)
@@ -291,6 +362,10 @@ def main(argv: list[str] | None = None) -> int:
     sim = LiveSim(venue, people=args.people, seed=args.seed, tag_prefix=args.tag_prefix)
     if args.no_noise:
         sim.command({"cmd": "noise", "on": False})
+    sim.set_speed(args.speed)
+    if args.headless is not None:
+        print(json.dumps(run_headless(sim, args.headless)))
+        return 0
     if args.dry_run is not None:
         dry_run(sim, args.dry_run)
         return 0

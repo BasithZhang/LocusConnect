@@ -30,7 +30,8 @@ from backend.roles import attendee_frame, check_code, exhibitor_frame
 from backend.attendee import (MAX_PHOTO_BYTES, MAX_TEXT, DemoHub, EventEnded, IngestMessage, NotVisited,
                               PhotoTooLarge)
 
-FRAME_S = 0.1           # 10 Hz snapshots (the browser glides each dot between them); hub logic runs on real time
+FRAME_S = 0.1           # 10 Hz snapshots (the browser glides each dot between them); hub logic runs on the hub's
+#                         clock: real time, or simulated time under fast-forward (backend/sim_clock.py)
 SEND_TIMEOUT_S = 2.0
 QUEUE_LEN = 4           # frames or commands waiting for a slow client; the oldest is dropped
 # Organizer routes (/ws/demo, /api/demo/control, links, events, the event report) answer the organizer's own computer
@@ -60,7 +61,7 @@ _NEEDS: dict[str, set[str]] = {
     "mode": {"mode"}, "sources": {"actual", "simulated"}, "follow": {"tag"}, "reset": set(),
     "auto_reset": {"on"}, "people": {"n"}, "place": {"tag", "x", "y", "dragging"}, "clear_trails": set(),
     "hide": {"id"}, "sim_restart": set(), "noise": {"on"}, "density": {"method", "threshold"},
-    "end_event": set(), "ventilation": {"ach"},
+    "end_event": set(), "ventilation": {"ach"}, "speed": {"speed"},
 }
 
 
@@ -68,7 +69,7 @@ class DemoControl(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     action: Literal["mode", "sources", "follow", "reset", "auto_reset", "people", "place", "clear_trails", "hide",
-                    "sim_restart", "noise", "density", "end_event", "ventilation"]
+                    "sim_restart", "noise", "density", "end_event", "ventilation", "speed"]
     mode: Literal["simulation", "realtime"] | None = None
     actual: bool | None = None
     simulated: bool | None = None
@@ -82,6 +83,7 @@ class DemoControl(BaseModel):
     method: Literal["grid", "dbscan", "kde", "voronoi", "knn"] | None = None
     threshold: float | None = Field(default=None, ge=1, le=6, allow_inf_nan=False)
     ach: float | int | None = Field(default=None, ge=0.5, le=12, allow_inf_nan=False)
+    speed: Literal[1, 2, 5, 10] | None = None       # fast-forward (Simulation only)
 
     @model_validator(mode="after")
     def valid_payload(self):
@@ -167,7 +169,7 @@ class DemoStream:
     def __init__(self, hub: DemoHub, sim: Any = None):
         self.hub = hub
         self.sim = sim                  # backend.sim_process.SimProcess, or None
-        self.clock = time.time          # tests replace this with a fake clock
+        self.clock = hub.now            # the mode's clock (simulated time in Simulation); tests use a fake clock
         self.viewers: set[asyncio.Queue] = set()   # /ws/demo clients
         self.senders: set[Outbox] = set()   # /ws/positions/ingest sockets (live simulator, kits)
         self.attendees: dict[asyncio.Queue, str | None] = {}   # /ws/attendee clients -> their tag (or None)
@@ -256,6 +258,8 @@ async def serve_ingest(websocket: WebSocket, hub: DemoHub, stream: DemoStream) -
     stream.senders.add(out)
     if hub.noise_touched:   # a noise command sent while no socket was open was lost: tell this one the current state
         out.put({"cmd": "noise", "on": hub.noise})
+    if hub.speed != 1:      # a restarted simulator starts at x1: tell it the fast-forward
+        out.put({"cmd": "speed", "n": hub.speed})
 
     async def receive():
         while True:
@@ -336,7 +340,7 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
 
     def settings() -> dict:
         return {"mode": hub.mode, "sources": dict(hub.sources), "auto_reset": hub.auto_reset,
-                "follow": hub.follow, "people": hub.people, "noise": hub.noise,
+                "follow": hub.follow, "people": hub.people, "noise": hub.noise, "speed": hub.speed_status(),
                 "density": {"method": hub.density_method, "threshold": hub.density_threshold}, "ach": hub.ach}
 
     @application.get("/api/demo/venue")
@@ -399,6 +403,8 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
                 hub.end_event(stream.clock())
             elif c.action == "ventilation":
                 hub.set_ventilation(c.ach)
+            elif c.action == "speed":
+                hub.set_speed(c.speed)
             elif c.action == "sim_restart":
                 if sim is not None:
                     sim.restart(hub.people, hub.noise)

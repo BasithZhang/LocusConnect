@@ -26,9 +26,10 @@ from backend.density import DEFAULT_THRESHOLD, DEMO_METHODS, LABELS, THRESHOLD_R
 from backend.density_alerts import AlertEvent, AlertTracker
 from backend.density_geom import Room
 from backend.environment import ACH_DEFAULT, RoomAir
-from backend.event_stats import EventStats
+from backend.event_stats import DT_MAX as EVENT_DT_MAX, EventStats
 from backend.heatmap import TrailMap, crowd_grid
 from backend.report_archive import ReportArchive, person_key
+from backend.sim_clock import SimClock
 from backend.talks import SIM_CLOCK_SPEED, timetable_of
 from backend.roles import new_codes, room_view
 from backend.reports import booth_report, event_report, find_private, person_report, photo_uris
@@ -94,6 +95,7 @@ class IngestMessage(BaseModel):
     positions: list[Pos] = Field(max_length=500)
     left: list[Annotated[str, StringConstraints(min_length=1, max_length=32)]] = Field(default_factory=list,
                                                                                        max_length=500)
+    clock: float | None = Field(default=None, allow_inf_nan=False, strict=True)  # the live simulator's own time
 
 
 # ---------------------------------------------------------------- state
@@ -168,6 +170,34 @@ class DemoHub:
         self._summary_secret: bytes | None = None                # personal-summary link keys; see _secret()
         self._items: dict[str, list[dict]] = {}   # booth -> visible reviews and photos this event (per frame)
         self.ach: float = ACH_DEFAULT          # ventilation (air changes per hour): a room property, kept across Reset
+        self.sim_clock = SimClock()            # Simulation's clock: fast-forward x1/x2/x5/x10 (backend/sim_clock.py)
+
+    # ---------------------------------------------------------- time
+
+    def now(self) -> float:
+        """The current mode's clock: simulated time in Simulation (it runs faster under fast-forward), the computer's
+        own time in Real-time."""
+        return self.sim_clock.now() if self.mode == "simulation" else time.time()
+
+    @property
+    def speed(self) -> int:
+        return self.sim_clock.speed if self.mode == "simulation" else 1
+
+    def set_speed(self, n) -> None:
+        """Fast-forward the Simulation (x1, x2, x5 or x10). Real-time always runs at x1."""
+        if self.mode != "simulation" and n != 1:
+            raise ValueError("Fast-forward is for the Simulation only; Real-time always runs at x1.")
+        self.sim_clock.set_speed(n)
+        self.commands.append({"cmd": "speed", "n": n})
+
+    def speed_status(self) -> dict:
+        if self.mode != "simulation":
+            return {"requested": 1, "achieved": None}
+        return self.sim_clock.status()
+
+    def _dt_max(self, base: float) -> float:
+        """The longest one frame may add to a duration: frames are 0.1 wall seconds, so N times that at xN."""
+        return base * self.speed
 
     def set_venue(self, venue: DemoVenue, layout: str, now: float | None = None) -> None:
         """Switch to another layout (Edit layout): each mode's running event is ended (its reports are kept), both
@@ -217,6 +247,9 @@ class DemoHub:
             return
         self.mode = mode
         self._grid_sent = None
+        if mode == "realtime" and self.sim_clock.speed != 1:
+            self.sim_clock.set_speed(1)                 # Real-time is always x1; Simulation comes back at x1
+            self.commands.append({"cmd": "speed", "n": 1})
         if self.auto_reset:
             self.reset()
 
@@ -248,6 +281,8 @@ class DemoHub:
         if not self.noise:
             self.set_noise(True)  # a reset also puts the noise back on
         self.set_density("grid", DEFAULT_THRESHOLD)  # and the density method and alert level back to Grid / 2
+        if self.sim_clock.speed != 1:
+            self.set_speed(1)                            # and fast-forward back to x1
         self.commands.append({"cmd": "reset"})
 
     def set_noise(self, on: bool) -> None:
@@ -299,6 +334,8 @@ class DemoHub:
         self._note_source(msg, arrival)
         if not self._used(msg.kind):
             return
+        if msg.clock is not None and self.mode == "simulation":
+            self.sim_clock.observe(msg.clock)
         st = self._st
         st.left_reports += [(tag, arrival) for tag in msg.left]
         align = self.venue.alignment.get(msg.source)
@@ -360,7 +397,7 @@ class DemoHub:
         """Run presence for every known tag of the current mode (no fix -> None) and store visits."""
         st = self._st
         fixes = self.fixes(now)
-        dt = 0.0 if st.last_tick is None else min(DWELL_DT_MAX, max(0.0, now - st.last_tick))
+        dt = 0.0 if st.last_tick is None else min(self._dt_max(DWELL_DT_MAX), max(0.0, now - st.last_tick))
         st.last_tick = now
         for tag, f in fixes.items():
             st.heat.add(tag, f.x, f.y, dt, t=now)
@@ -405,6 +442,10 @@ class DemoHub:
         if ev.ended is not None:
             st.left_reports.clear()
             return
+        ev.dt_max = self._dt_max(EVENT_DT_MAX)
+        for tag, rec in st.truth.items():
+            if rec.intent and tag not in ev.intents:
+                ev.intents[tag] = rec.intent
         left = ev.observe(now, fixes, events, st.tracker.at_booth, self.noise)
         ev.on_density(now, st.density, new_alerts, self.density_method, self.density_threshold)
         for tag, t in st.left_reports:
@@ -533,7 +574,8 @@ class DemoHub:
             elapsed = max(0.0, now - ev.started) if ev is not None else 0.0
             tt = self.timetable
             start = tt.day_start_s if tt else 9 * 3600.0
-            return {"day_s": round(start + elapsed * SIM_CLOCK_SPEED, 1), "speed": SIM_CLOCK_SPEED, "source": "sim"}
+            return {"day_s": round(start + elapsed * SIM_CLOCK_SPEED, 1),
+                    "speed": round(SIM_CLOCK_SPEED * self.sim_clock.rate(), 2), "source": "sim"}
         lt = time.localtime(now)
         return {"day_s": lt.tm_hour * 3600.0 + lt.tm_min * 60.0 + lt.tm_sec + (now % 1.0), "speed": 1.0, "source": "wall"}
 
@@ -701,6 +743,7 @@ class DemoHub:
             "sim": dict(self.sim),
             "event": self.event_info(),
             "clock": self.day_clock(now),
+            "speed": self.speed_status(),
             "stats": stats,
             "env": env,
             "room": room_view(self.venue, self._room, n_fixes, density, env),
