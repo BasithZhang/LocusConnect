@@ -225,6 +225,10 @@ class LiveCrowd:
         """Each person's intention, by tag."""
         return {p.tag: p.intent for p in self.people.values()}
 
+    def group_of(self) -> dict[str, str | None]:
+        """Each person's group (the leader's tag; None for a solo person), by tag."""
+        return {p.tag: p.group for p in self.people.values()}
+
     def level(self) -> int:
         """People in the room who are not on their way out (what the crowd level counts)."""
         return sum(1 for p in self.people.values() if p.phase not in ("leave", "gather"))
