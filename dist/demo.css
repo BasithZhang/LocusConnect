@@ -369,3 +369,16 @@ html.demo-presenting .noise-switch button,html.demo-presenting .noise-switch-lab
 .is-pitch{--ic:#7C3AED}.is-talker{--ic:#D97706}.is-browser{--ic:#0891B2}.is-goal{--ic:#DC2626}.is-social{--ic:#16A34A}
 .dm-intent.is-pitch,.dm-intent.is-talker,.dm-intent.is-browser,.dm-intent.is-goal,.dm-intent.is-social{stroke:var(--ic)}
 .lg-intent.is-pitch,.lg-intent.is-talker,.lg-intent.is-browser,.lg-intent.is-goal,.lg-intent.is-social{color:var(--ic)}
+
+/* booth card, and the phone-as-visitor buttons */
+[data-booth]{cursor:pointer}
+.demo-booth-card{border:1px solid var(--border,#D5DEE9);border-radius:10px;padding:10px 12px;margin:0 0 10px;background:#fff}
+.demo-card-head{display:flex;align-items:center;gap:8px}
+.demo-card-head .demo-card-close{margin-left:auto}
+.demo-card-name{font-size:16px;color:var(--navy)}
+.demo-card-desc{margin:4px 0 0}
+.demo-card-live{margin:6px 0 0;font-weight:600}
+.demo-booth-hint{margin:0 0 8px}
+#demo-booth-rows tr[data-booth-row]{cursor:pointer}
+.demo-visitor-btns{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.demo-visitor-btns button:disabled{opacity:.5;cursor:not-allowed}

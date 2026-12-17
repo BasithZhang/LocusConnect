@@ -34,6 +34,8 @@
       tile('ex-dwell', 'Average dwell time', 'Average time a visitor stayed in front of your booth.') +
       tile('ex-rating', 'Rating', 'Average stars from visitors\' reviews, with the number of reviews.') +
     '</section>' +
+    '<section class="ex-panel ex-card" aria-labelledby="ex-card-h"><h2 id="ex-card-h">Your booth card</h2>' +
+      '<p class="ex-purpose" id="ex-card-note">What visitors read about your booth on their phones.</p><div id="ex-binfo"></div></section>' +
     '<div class="ex-cols">' +
       '<section class="ex-panel" aria-labelledby="ex-reviews-h"><h2 id="ex-reviews-h">Reviews</h2><ul class="ex-list" id="ex-reviews"></ul></section>' +
       '<section class="ex-panel" aria-labelledby="ex-photos-h"><h2 id="ex-photos-h">Photos</h2><ul class="ex-photos" id="ex-photos"></ul></section>' +
@@ -48,6 +50,16 @@
   const $ = id => document.getElementById(id);
   if (window.LocusHelp && window.LocusHelp.hint) window.LocusHelp.hint(app, 'exhibitor-app');
 
+  // ------------------------------------------------------------ booth card (details, talks and demo captions)
+  let binfo = null, venueBooth = null;
+  fetch('/api/demo/venue').then(r => r.ok ? r.json() : null).then(v => {
+    venueBooth = v && (v.booths || []).find(b => b.id === booth) || null;
+    if (venueBooth && window.LocusBooth) {
+      binfo = window.LocusBooth.mount($('ex-binfo'), venueBooth, { clock: lastFrame && lastFrame.clock });
+      $('ex-card-note').textContent = venueBooth.description + ' Visitors read this on their phones.';
+    }
+  }).catch(() => { /* the live numbers still work without the card */ });
+
   // ------------------------------------------------------------ render
   const firstSeen = new Map();   // review id -> when this page first showed it
   let started = false, lastEnded = undefined, convKey = '', reviewsKey = null, photosKey = null, lastFrame = null;
@@ -55,6 +67,7 @@
   function render(f) {
     if (!f || f.role !== 'exhibitor') return;
     lastFrame = f;
+    if (binfo) binfo.update(f.clock || null);
     const name = (f.booth && f.booth.name) || booth;
     setText('ex-name', name);
     if (document.title !== 'LocusConnect · ' + name) document.title = 'LocusConnect · ' + name;
