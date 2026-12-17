@@ -3,7 +3,7 @@
 People come in at the door, visit 2-5 booths (popularity x a random interest), stand 20-120 s inside each booth's
 presence strip, sometimes browse in between, and leave by the door; arrivals keep the count near `people`.
 
-JuPedSim (CollisionFreeSpeedModel) does the walking on the room minus tables/desk. Each agent sits in one
+JuPedSim (CollisionFreeSpeedModel) does the walking on the room minus tables/stage. Each agent sits in one
 direct-steering journey; this class routes on the walkable area (kept 0.3 m off walls and tables) and sets the
 agent's target to the next waypoint. Never imported by the fog node (backend/app.py): JuPedSim is optional.
 Frozen baseline (the crowd before 2026-12-17-natural-crowd); used only by scripts/crowd_realism.py.

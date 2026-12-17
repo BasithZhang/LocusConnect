@@ -28,14 +28,12 @@
 
   // ------------------------------------------------------------ the bar: speed and Stop & analyse
   function build() {
-    if (built || !$('demo-end-event') || !$('demo-srclist')) return;
+    if (built || !$('demo-end-event') || !$('demo-analysis-tab')) return;
     built = true;
-    // The run controls share the "Source status" line under the bar, so the bar keeps one row on a 1920 screen.
-    const src = $('demo-srclist');
+    // The run controls live in the side panel's Analysis tab (demo.js builds it), so the bar keeps one row.
     const row = document.createElement('div');
     row.className = 'demo-runrow';
-    src.before(row);
-    row.append(src);
+    ($('demo-analysis-tab') || $('demo-srclist')).append(row);
     const wrap = document.createElement('span');
     wrap.className = 'demo-ffwd';
     wrap.id = 'demo-ffwd';
@@ -88,7 +86,7 @@
     }
   }
   function pressSpeed(n) {
-    $('demo-speed').querySelectorAll('[data-speed]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.speed) === n)));
+    $('demo-speed').querySelectorAll('[data-speed]').forEach(b => { const v = String(Number(b.dataset.speed) === n); if (b.getAttribute('aria-pressed') !== v) b.setAttribute('aria-pressed', v); });
   }
 
   function render(s) {

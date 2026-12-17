@@ -19,7 +19,7 @@ def classroom_plan() -> dict:
     """The read-only classroom as a planner payload (what the browser sends)."""
     room = json.loads((VENUES_DIR / "classroom_9x7" / "room.json").read_text(encoding="utf-8"))
     booths = json.loads((VENUES_DIR / "classroom_9x7" / "booths.json").read_text(encoding="utf-8"))["booths"]
-    return {"base": "classroom_9x7", "door": room["door"], "desk": room["desk"],
+    return {"base": "classroom_9x7", "door": room["door"], "stage": room["stage"],
             "booths": [{"id": k, "name": b["name"], "table": b["table"], "area": b["area"]} for k, b in booths.items()]}
 
 
@@ -51,15 +51,15 @@ def test_area_overlapping_other_booth_refused():
     assert any("overlap" in e for e in check(p)["errors"])
 
 
-def test_desk_overlap_refused():
+def test_stage_overlap_refused():
     p = classroom_plan()
-    p["desk"] = [3.5, 3.0, 5.5, 3.8]                              # on Startup Alley's table
+    p["stage"] = [3.5, 3.0, 5.5, 3.8]                              # on Startup Alley's table
     assert any("overlap" in e for e in check(p)["errors"])
 
 
 def test_door_blocked_refused():
     p = classroom_plan()
-    p["desk"] = [7.0, 0.2, 9.0, 0.8]                              # right in front of the door
+    p["stage"] = [7.0, 0.2, 9.0, 0.8]                              # right in front of the door
     res = check(p)
     assert any("door" in e.lower() and "blocked" in e.lower() for e in res["errors"])
 
@@ -94,7 +94,7 @@ def test_pocket_behind_a_table_is_not_an_aisle():
 
 
 def test_slit_too_thin_to_walk_is_not_an_aisle():
-    # The desk stands 0.3 m off the wall: nobody walks there, so it is not warned as an aisle.
+    # The stage stands 0.3 m off the wall: nobody walks there, so it is not warned as an aisle.
     assert check(classroom_plan())["narrow"] == []
 
 
@@ -153,6 +153,38 @@ def test_save_list_read_round_trip(store):
     ed = next(b for b in v.booths if b.id == "edgemind")
     assert ed.team and ed.highlights                                    # content kept from the base layout
     assert next(b for b in v.booths if b.id == "startup").schedule      # Startup Alley keeps its talks
+
+
+def legacy_layout(root: Path, name: str = "old-desk") -> Path:
+    """A layout saved before the rename: its room.json has the "desk" key and no "stage"."""
+    import shutil
+    folder = root / name
+    shutil.copytree(VENUES_DIR / "classroom_9x7", folder)
+    room = json.loads((folder / "room.json").read_text(encoding="utf-8"))
+    room["desk"] = room.pop("stage")
+    (folder / "room.json").write_text(json.dumps(room), encoding="utf-8")
+    return folder
+
+
+def test_legacy_desk_layout_loads_as_the_stage(store):
+    folder = legacy_layout(store.root)
+    assert "desk" in json.loads((folder / "room.json").read_text(encoding="utf-8"))
+    assert store.read("old-desk")["stage"] == [3.5, 0.3, 5.5, 1.1]      # read back as the stage
+    v = load_venue(folder=folder)
+    assert any((o.x0, o.y0, o.x1, o.y1) == (3.5, 0.3, 5.5, 1.1) for o in v.obstacles)   # and still an obstacle
+    p = classroom_plan()
+    p["desk"] = p.pop("stage")                                           # a browser payload with the old key
+    assert lp.Plan.from_payload(p, 9.0, 7.0).stage == (3.5, 0.3, 5.5, 1.1)
+
+
+def test_saving_a_legacy_layout_writes_the_stage_key(store):
+    legacy_layout(store.root)
+    p = store.read("old-desk")
+    p["base"] = "old-desk"
+    res = store.save("new-stage", p)
+    assert res["errors"] == []
+    room = json.loads((store.folder("new-stage") / "room.json").read_text(encoding="utf-8"))
+    assert room["stage"] == [3.5, 0.3, 5.5, 1.1] and "desk" not in room
 
 
 def test_original_is_read_only(store):
@@ -240,7 +272,7 @@ def test_api_refusals(client):
     assert client.post("/api/layouts/switch", json={"name": "nope"}).status_code == 404
     assert client.get("/api/layouts/..%2F..%2Fbackend").status_code in (404, 422)
     blocked = classroom_plan()
-    blocked["desk"] = [7.0, 0.2, 9.0, 0.8]
+    blocked["stage"] = [7.0, 0.2, 9.0, 0.8]
     r = client.post("/api/layouts/save", json=dict(blocked, name="blocked"))
     assert r.status_code == 422 and "door" in r.json()["detail"].lower()
     big = dict(ok, name="big", booths=ok["booths"] * 5)

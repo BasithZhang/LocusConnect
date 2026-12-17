@@ -57,7 +57,7 @@ def _dur(s: float) -> str:
 # ------------------------------------------------------------------ geometry
 
 def _blocker(venue, x: float, y: float) -> str | None:
-    """What stands at (x, y): a wall, a table, the desk or a booth's visitor area (by booth name); None if walkway."""
+    """What stands at (x, y): a wall, a table, the stage or a booth's visitor area (by booth name); None if walkway."""
     if not (0.0 <= x <= venue.width and 0.0 <= y <= venue.depth):
         return "the wall"
     for b in venue.booths:
@@ -66,7 +66,7 @@ def _blocker(venue, x: float, y: float) -> str | None:
             return b.name
     for o in venue.obstacles:
         if o.x0 < x < o.x1 and o.y0 < y < o.y1:
-            return "the desk"
+            return "the stage"
     for b in venue.booths:
         if b.area.contains(x, y):
             return b.name
@@ -74,7 +74,7 @@ def _blocker(venue, x: float, y: float) -> str | None:
 
 
 def aisle_width(venue, x: float, y: float) -> dict:
-    """The walkway through (x, y): its narrower span (left-right or front-back) to the nearest wall, table, desk or
+    """The walkway through (x, y): its narrower span (left-right or front-back) to the nearest wall, table, stage or
     booth visitor area (where a booth's crowd stands), and what is on each side."""
     best = None
     for dx, dy in ((1.0, 0.0), (0.0, 1.0)):

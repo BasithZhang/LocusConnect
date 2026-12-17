@@ -115,6 +115,7 @@ def test_live_demo_booth_card_and_open_as_visitor(server, page):
     # nobody simulated yet or followed: the buttons say why through their state
     page.wait_for_function("document.querySelectorAll('#demo-l-tags .dm-tag').length >= 1 || !document.querySelector('#demo-visitor-random').disabled",
                            timeout=10000)
+    page.click("#demo-tab-booths")
     page.locator('#demo-l-furniture [data-booth="edgemind"]').click()
     page.locator("#demo-booth-card .lb-team").wait_for(state="visible", timeout=5000)
     assert "EdgeMind AI" in page.locator("#demo-booth-card").inner_text()
@@ -123,6 +124,7 @@ def test_live_demo_booth_card_and_open_as_visitor(server, page):
     assert "Demo captions" in page.locator("#demo-booth-card").inner_text()
     page.locator("#demo-booth-card .demo-card-close").click()
     assert page.locator("#demo-booth-card").is_hidden()
+    page.click("#demo-tab-overview")                     # follow and the visitor buttons are on the Overview tab
     page.wait_for_function("!document.querySelector('#demo-visitor-random').disabled", timeout=10000)
     page.locator("#demo-follow").select_option("S9")
     page.wait_for_function("!document.querySelector('#demo-visitor-this').disabled", timeout=10000)

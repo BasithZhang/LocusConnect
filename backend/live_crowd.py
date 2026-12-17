@@ -6,7 +6,7 @@ goal-directed, social) that sets which booths they visit (popularity x a random 
 just passed, and group members drifting off and regrouping. They stand close (bodies ~0.4 m apart) and leave by the
 door; arrivals keep the count near `people`, and a changed target is reached gradually (set_people).
 
-JuPedSim (model chosen by `model=`, see crowd_models.py) does the walking on the room minus tables/desk. Each agent sits in one
+JuPedSim (model chosen by `model=`, see crowd_models.py) does the walking on the room minus tables/stage. Each agent sits in one
 direct-steering journey; this class routes on the walkable area (kept 0.3 m off walls and tables) and sets the
 agent's target to the next waypoint. Never imported by the fog node (backend/app.py): JuPedSim is optional.
 """

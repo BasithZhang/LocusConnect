@@ -42,6 +42,7 @@ def open_demo(server, page):
     page.goto(f"{server}/#demo")
     page.locator("#demo-method").wait_for(state="attached", timeout=20000)
     page.wait_for_function("document.querySelectorAll('#demo-method [data-method]').length === 7", timeout=10000)
+    page.click("#demo-tab-density")                       # the method buttons live in the side panel's Density tab
 
 
 PRESSED = "#demo-method [data-method][aria-pressed=true]"
@@ -73,13 +74,13 @@ def test_method_buttons_list_seven_methods_by_the_map(server, page):
     assert page.locator(PRESSED).get_attribute("data-method") == "grid"
     assert page.locator("#demo-method").get_attribute("aria-label") == "Density method"
     assert page.locator("#demo-method .demo-label").text_content() == "Density"
-    # by the map: the row sits in the map panel, above the map, and every button is visible
-    assert page.locator(".demo-map-panel .demo-map-strip #demo-method").count() == 1
+    # in the side panel's Density tab, and every button is visible
+    assert page.locator("#demo-density-tab #demo-method").count() == 1
     assert all(b.is_visible() for b in page.locator("#demo-method [data-method]").all())
     assert all(b.get_attribute("title") for b in page.locator("#demo-method [data-method]").all())
     thr = page.locator("#demo-threshold")
     assert (thr.input_value(), thr.get_attribute("min"), thr.get_attribute("max")) == ("2", "1", "6")
-    assert page.locator(".demo-map-strip label[for=demo-threshold] .demo-label").text_content() == "Alert at"
+    assert page.locator("#demo-density-tab label[for=demo-threshold] .demo-label").text_content() == "Alert at"
     offenders = page.evaluate("LocusHelp.untitledControls()")
     assert not [o for o in offenders if "demo-method" in o or "demo-threshold" in o], offenders
 
@@ -159,7 +160,7 @@ def test_lab_grid_fixes_its_own_level(server, page):
     open_demo(server, page)
     page.click("#demo-method [data-method=lab_grid]")
     page.wait_for_function("document.querySelector('#demo-threshold').disabled", timeout=3000)
-    assert "fixed 5" in page.locator(".demo-map-strip label[for=demo-threshold]").get_attribute("title")
+    assert "fixed 5" in page.locator("#demo-density-tab label[for=demo-threshold]").get_attribute("title")
     page.click("#demo-method [data-method=grid_1m]")
     page.wait_for_function("!document.querySelector('#demo-threshold').disabled", timeout=3000)
     assert control(server, action="follow", tag=None)["density"]["method"] == "grid_1m"

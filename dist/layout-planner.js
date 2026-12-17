@@ -13,10 +13,10 @@
   const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const HINT_KEY = 'locus.hint.layout';
   const HINT = 'Drag a table to move its booth, drag a visitor area (dashed) to move only where visitors stand, and ' +
-    'drag a corner square to resize. Drag the door along the wall and drag the desk. Arrow keys nudge the selected ' +
+    'drag a corner square to resize. Drag the door along the wall and drag the stage. Arrow keys nudge the selected ' +
     'booth by 0.1 m. Red bands mark aisles narrower than 0.9 m. Save under a new name, then press Use this layout.';
 
-  let plan = null;           // {base, name, title, readonly, width, depth, door, desk, booths: [{id, name, table, area}]}
+  let plan = null;           // {base, name, title, readonly, width, depth, door, stage, booths: [{id, name, table, area}]}
   let result = null;         // the fog node's latest check
   let layouts = [], active = '';
   let selected = null, drag = null, checkTimer = null, checkSeq = 0, editing = false;
@@ -34,7 +34,7 @@
     return data;
   };
   const payload = () => ({
-    base: plan.base, door: plan.door, desk: plan.desk,
+    base: plan.base, door: plan.door, stage: plan.stage,
     booths: plan.booths.map(b => ({ id: b.id, name: b.name, table: b.table, area: b.area })),
   });
 
@@ -99,7 +99,7 @@
     try {
       const l = await req('GET', '/api/layouts/' + encodeURIComponent(name));
       plan = { base: l.name, name: l.name, title: l.title, readonly: l.readonly, width: l.width, depth: l.depth,
-        door: l.door.slice(), desk: l.desk ? l.desk.slice() : null, anchors: l.anchors || [],
+        door: l.door.slice(), stage: (l.stage || l.desk) ? (l.stage || l.desk).slice() : null, anchors: l.anchors || [],
         booths: l.booths.map(b => ({ id: b.id, name: b.name, table: b.table.slice(), area: b.area.slice() })) };
       selected = null;
       $('lp-save-name').value = l.readonly ? l.name.replace(/_/g, '-') + '-plan' : l.name;
@@ -139,10 +139,10 @@
     if (plan.booths.length >= 16) { say('A layout has at most 16 booths.', true); return; }
     let n = plan.booths.length + 1;
     while (booth('booth-' + n)) n++;
-    // a free spot: the visitor area clear of everything, the table 0.9 m (an aisle) from other tables and the desk
+    // a free spot: the visitor area clear of everything, the table 0.9 m (an aisle) from other tables and the stage
     const grow = (r, m) => [r[0] - m, r[1] - m, r[2] + m, r[3] + m];
-    const solid = plan.booths.map(b => b.table).concat(plan.desk ? [plan.desk] : []);
-    const taken = plan.booths.flatMap(b => [b.table, b.area]).concat(plan.desk ? [plan.desk] : [],
+    const solid = plan.booths.map(b => b.table).concat(plan.stage ? [plan.stage] : []);
+    const taken = plan.booths.flatMap(b => [b.table, b.area]).concat(plan.stage ? [plan.stage] : [],
       [[plan.door[0], 0, plan.door[1], 1.0]]);
     const fits = (t, a, gap) => !taken.some(r => overlaps(r, t) || overlaps(r, a)) && !solid.some(r => overlaps(grow(r, gap), t));
     let spot = null;
@@ -256,10 +256,10 @@
         handle(b.area, 'area-size', b.id) + handle(b.table, 'table-size', b.id) +
         '<title>' + esc(b.name) + ': drag the table to move the booth, the dashed area to move where visitors stand</title></g>';
     }
-    if (plan.desk) {
-      h += '<g class="lp-desk-g">' + rect(plan.desk, 'lp-desk', ' data-part="desk"') +
-        label(plan.desk, 'Desk') +
-        handle(plan.desk, 'desk-size') + '<title>Desk: drag to move</title></g>';
+    if (plan.stage) {
+      h += '<g class="lp-stage-g">' + rect(plan.stage, 'lp-stage', ' data-part="stage"') +
+        label(plan.stage, 'Stage') +
+        handle(plan.stage, 'stage-size') + '<title>Stage: drag to move</title></g>';
     }
     for (const n of (result ? result.narrow : [])) {
       h += rect(n, 'lp-narrow').replace('/>', '><title>Aisle narrower than 0.9 m: at least 0.9 m is recommended</title></rect>');
@@ -306,7 +306,7 @@
       if (id) { selected = id; syncSelection(); }
       const b = booth(id);
       drag = { part, id, start: p, pointerId: e.pointerId,
-        table: b && b.table.slice(), area: b && b.area.slice(), desk: plan.desk && plan.desk.slice(), door: plan.door.slice() };
+        table: b && b.table.slice(), area: b && b.area.slice(), stage: plan.stage && plan.stage.slice(), door: plan.door.slice() };
       try { svg.setPointerCapture(e.pointerId); } catch (_) { /* gone */ }
       e.preventDefault();
       e.stopPropagation();
@@ -326,8 +326,8 @@
       } else if (drag.part === 'area' && b) b.area = clampMove(drag.area, dx, dy);
       else if (drag.part === 'table-size' && b) b.table = resize(drag.table, p[0], p[1], 0.3);
       else if (drag.part === 'area-size' && b) b.area = resize(drag.area, p[0], p[1], 0.4);
-      else if (drag.part === 'desk' && plan.desk) plan.desk = clampMove(drag.desk, dx, dy);
-      else if (drag.part === 'desk-size' && plan.desk) plan.desk = resize(drag.desk, p[0], p[1], 0.3);
+      else if (drag.part === 'stage' && plan.stage) plan.stage = clampMove(drag.stage, dx, dy);
+      else if (drag.part === 'stage-size' && plan.stage) plan.stage = resize(drag.stage, p[0], p[1], 0.3);
       else if (drag.part === 'door') {
         const w = drag.door[1] - drag.door[0];
         const x0 = Math.max(0, Math.min(plan.width - w, snap(drag.door[0] + dx)));

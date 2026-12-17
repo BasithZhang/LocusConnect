@@ -22,8 +22,21 @@
   const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const S = 100;                          // SVG user units per metre
   const u = m => Math.round(m * S * 10) / 10;
+  // Set markup only when it changed: the map re-renders several times a second, most layers rarely change.
+  const setHtml = (el, html) => { if (el && el.__html !== html) { el.__html = html; el.innerHTML = html; } };
   const fin = v => typeof v === 'number' && Number.isFinite(v);
-  const clock = t => fin(t) ? new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—';
+  const clockCache = new Map();
+  const clock = t => {
+    if (!fin(t)) return '—';
+    const k = Math.floor(t);
+    let v = clockCache.get(k);
+    if (v === undefined) {
+      v = new Date(k * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      if (clockCache.size > 400) clockCache.clear();
+      clockCache.set(k, v);
+    }
+    return v;
+  };
   const MAX_EVENTS = 60;
   const PLACE_EVERY_MS = 100;             // ~10 Hz while dragging
   const FEED_EMPTY = 'Nothing yet. Visits, crowding alerts, reviews and photos appear here as they happen.';
@@ -52,11 +65,10 @@
     showTruth: false,
     showIntent: true,
     ramp: null,          // {from, to}: the crowd level the presenter picked, until the room gets there
-    tab: 'booths',                        // lower-row tab when the layout uses tabs
+    tab: 'overview',                      // the side panel's tab (remembered)
     events: [],                           // accumulated arrive events (client-side), newest first
     followed: { tag: null, grid: null, path: null, cell: 0.25 },
     smooth: stored('locus.demo.smooth', '1') !== '0',   // Smooth display (dist/live-motion.js); Off: raw points
-    mapSize: stored('locus.demo.map', 'l'),             // map height: l | m | s | hide
   };
   function stored(key, dflt) { try { return localStorage.getItem(key) || dflt; } catch (_) { return dflt; } }
   function store(key, v) { try { localStorage.setItem(key, v); } catch (_) { /* session only */ } }
@@ -160,6 +172,31 @@
   }
 
   // ------------------------------------------------------------ frames
+  // A frame's data work (motion, events, caches) runs at once; the DOM work is drawn at most once per animation frame
+  // and the whole monitor at most 5 times a second (the dots keep moving every frame in animate()). Crowding alert
+  // outlines are the exception: they are redrawn at once when their set changes.
+  const RENDER_MS = 200;
+  let rafPending = 0, renderCost = 20, lastFull = 0, forceFull = false, trailTimer = 0, lastRenderMode = null;
+  function scheduleRender(force) {
+    if (force) forceFull = true;
+    if (!rafPending) rafPending = requestAnimationFrame(flushRender);
+  }
+  function flushRender() {
+    rafPending = 0;
+    const s = state.snapshot;
+    if (page.hidden || !built || !s) return;
+    const now = performance.now();
+    if (forceFull || now - lastFull >= Math.max(RENDER_MS, 3 * renderCost)) {
+      forceFull = false;
+      lastFull = now;
+      clearTimeout(trailTimer); trailTimer = 0;
+      render();
+      renderCost = renderCost * 0.7 + (performance.now() - now) * 0.3;
+    } else {
+      if (state.venue) renderAlerts(s);
+      if (!trailTimer) trailTimer = setTimeout(() => { trailTimer = 0; scheduleRender(false); }, Math.max(RENDER_MS, 3 * renderCost) - (now - lastFull) + 5);
+    }
+  }
   let lastMode = null, followPendingUntil = 0;
   function onFrame(snap) {
     if (lastMode !== null && snap.mode !== lastMode) {   // the other mode keeps separate data: start the view afresh
@@ -200,7 +237,7 @@
     for (const fn of listeners) {
       try { fn(snap); } catch (err) { console.error(err); }   // a faulty listener must not stop the monitor
     }
-    if (!page.hidden) render();
+    if (!page.hidden) scheduleRender(snap.mode !== lastRenderMode);
   }
   function clearFollowedCache() {
     state.followed.tag = null; state.followed.grid = null; state.followed.path = null; state.followed.pathSmooth = null;
@@ -243,39 +280,25 @@
           '<label><input type="checkbox" id="demo-src-actual"> Actual</label>' +
           '<label title="Add simulated people on top of your real tag(s); turn off to show only real tags"><input type="checkbox" id="demo-src-sim"> Simulated crowd</label></div>' +
         '<span class="demo-chip" id="demo-src-status" title="">Sources: —</span>' +
-        '<span class="demo-sim"><span class="demo-chip" id="demo-sim-chip">Simulator —</span>' +
-          '<button type="button" class="button demo-small" id="demo-sim-restart">Restart</button></span>' +
-        '<div class="demo-seg demo-seg-sm demo-levels" role="group" aria-label="Crowd level" id="demo-levels" title="Pick how busy the room gets (a share of Max people). It changes gradually: people stream in at the door (or drift home) over about half a minute to a minute.">' +
-          LEVELS.map(l => '<button type="button" data-level="' + l.id + '" aria-pressed="false" title="About ' + crowdLevels[l.id] + ' people">' + l.name + ' <span class="lv-n">' + crowdLevels[l.id] + '</span></button>').join('') + '</div>' +
-        '<span class="demo-chip demo-ramp-chip" id="demo-level-status" hidden></span>' +
-        '<span class="demo-people"><label for="demo-people" title="People: a custom crowd size, up to Max people"><span class="demo-label">Ppl</span>' +
-          '<input type="number" id="demo-people" min="1" max="100" step="1" value="25" inputmode="numeric"></label>' +
-          '<label class="demo-max" for="demo-max-people" title="' + MAX_TIP + '"><span class="demo-label">Max</span>' +
-          '<input type="number" id="demo-max-people" min="10" max="300" step="1" value="100" inputmode="numeric"></label></span>' +
-        '<span class="demo-rate-note" id="demo-rate-note" hidden></span>' +
         '<div class="noise-switch" role="group" aria-label="UWB noise" id="demo-noise" title="On: simulated UWB error (jitter, blocked links, dropouts, delay). Off: exact positions.">' +
           '<span class="noise-switch-label">UWB noise</span>' +
           '<button type="button" data-noise="on" aria-pressed="true">On</button>' +
           '<button type="button" data-noise="off" aria-pressed="false">Off</button>' +
           '<select id="demo-uwb-rate" class="demo-uwb-rate" aria-label="UWB update rate" title="' + UWB_RATE_TIP + '">' +
             '<option value="10">10 Hz</option><option value="20">20 Hz</option></select></div>' +
-        '<span class="demo-test" id="demo-test"><button type="button" class="button demo-small" id="demo-add-test" title="Add test tag">+ Test tag</button>' +
+        '<span class="demo-test" id="demo-test"><button type="button" class="button demo-small" id="demo-add-test" >Add test tag</button>' +
           '<span class="demo-test-list" id="demo-test-list" aria-label="Test tags"></span></span>' +
         '<span class="demo-bar-end">' +
           '<span class="demo-plink"><button type="button" class="button demo-small" id="demo-phone-link" aria-expanded="false" aria-controls="demo-qr-pop">Phone link</button>' +
             '<div class="demo-qr-pop" id="demo-qr-pop" role="dialog" aria-label="Open the phone view on a phone" hidden></div></span>' +
-          '<button type="button" class="button demo-small" id="demo-clear">Clear trails</button>' +
           '<button type="button" class="button demo-small demo-present-btn" id="demo-present" aria-pressed="false" title="Hide the sidebar and top bar and go full screen (Esc to leave)">' +
             '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
             '<span id="demo-present-text">Presentation</span></button>' +
-          '<label class="demo-auto" title="Reset the mode you switch to, on every mode switch"><input type="checkbox" id="demo-auto-reset"> Auto-reset</label>' +
           '<button type="button" class="button demo-small" id="demo-end-event" title="Freeze this mode\'s stats and build the event, booth and personal reports (asks first).">End event</button>' +
           '<button type="button" class="button demo-small demo-danger" id="demo-reset">Reset</button>' +
           '<span class="demo-conn" id="demo-conn" role="status">Connecting…</span>' +
         '</span>' +
       '</div>' +
-      '<details class="demo-srclist" id="demo-srclist"><summary>Source status</summary>' +
-        '<ul id="demo-srclist-rows" aria-label="Sources heard from in the last 30 seconds"></ul></details>' +
       '<p class="demo-feedback" id="demo-feedback" role="status" aria-live="polite"></p>' +
       '<p class="demo-ended" id="demo-ended" role="status" hidden>Event ended. <a id="demo-ended-link" href="#" target="_blank" rel="noopener" title="Open this event\'s report in a new tab.">See report</a></p>' +
       '<div class="demo-body">' +
@@ -285,32 +308,16 @@
           '<article class="panel demo-map-panel">' +
             '<div class="demo-map-head"><div><h2>Organizer monitor</h2><p id="demo-map-sub">Classroom · 9 m × 7 m</p></div>' +
               '<div class="demo-map-tools">' +
-                '<button type="button" class="button demo-small" id="demo-edit-layout" aria-pressed="false" title="Plan the room: drag and resize booths, move the door and desk, add or remove booths, then save a named layout and run the crowd on it.">Edit layout</button>' +
+                '<button type="button" class="button demo-small" id="demo-edit-layout" aria-pressed="false" title="Plan the room: drag and resize booths, move the door and stage, add or remove booths, then save a named layout and run the crowd on it.">Edit layout</button>' +
                 '<button type="button" class="button demo-small" id="demo-uwb" aria-pressed="false" aria-controls="uwb-panel" title="Real UWB data: play a LEAPS recording as a tag in Real-time, and line the kit\'s own frame up with the room (origin, turn, flips, shift, scale).">UWB data</button>' +
                 '<div class="demo-seg demo-seg-sm" role="group" aria-label="Heatmap" id="demo-heat">' +
                   '<span class="demo-label">Heatmap</span>' +
                   '<button type="button" data-heat="followed" aria-pressed="true">Followed person</button>' +
                   '<button type="button" data-heat="crowd" aria-pressed="false">Crowd</button>' +
                   '<button type="button" data-heat="off" aria-pressed="false">Off</button></div>' +
-                '<label class="demo-follow" for="demo-follow"><span class="demo-label">Follow</span><select id="demo-follow"><option value="">Nobody</option></select></label>' +
-                '<label class="demo-truth"><input type="checkbox" id="demo-truth"> Truth</label>' +
-                '<label class="demo-truth" title="Colour ring per simulated person: what they came for"><input type="checkbox" id="demo-intent" checked> Intentions</label>' +
+                '<button type="button" class="button demo-small" id="demo-clear" title="Clear the drawn trails.">Clear trails</button>' +
               '</div></div>' +
-            '<div class="demo-map-strip" role="group" aria-label="Crowd density and map display">' +
-              '<div class="demo-seg demo-seg-sm demo-methods" role="group" aria-label="Density method" id="demo-method" title="How the fog node measures crowd density for the heatmap and the alerts. Hover a method for what it does.">' +
-                '<span class="demo-label">Density</span><button type="button" data-method="grid" aria-pressed="true">Grid</button></div>' +
-              '<label class="demo-follow demo-thr" for="demo-threshold"><span class="demo-label">Alert at</span><input type="number" id="demo-threshold" min="1" max="6" step="0.5" value="2" title="Density in people per m² at which a crowded spot alerts after 2 s; it clears after 3 s below. 1 to 6, default 2."> /m²</label>' +
-              '<span class="demo-strip-end">' +
-                '<label class="demo-truth" title="On: with UWB noise On (or a real kit) each dot follows the fog node&#39;s tracker, like a real UWB system: readings that would need an impossible speed or stand out from the recent ones are dropped, a Kalman filter smooths the rest, and a dropout is bridged by prediction for up to 0.6 s (the dot slows to a stop, then catches up smoothly). With noise Off a dot glides between the exact samples. Trails get a light 3-point smoothing. Off: every dot and trail point exactly as received."><input type="checkbox" id="demo-smooth"> Smooth display</label>' +
-                '<div class="demo-seg demo-seg-sm" role="group" aria-label="Map height" id="demo-mapsize" title="Make the map smaller (or hide it) to see the booths, live feed and trends below it.">' +
-                  '<span class="demo-label">Map size</span>' +
-                  '<button type="button" data-map="l" aria-pressed="true" title="Large map (the default)" aria-label="Large">L</button>' +
-                  '<button type="button" data-map="m" aria-pressed="false" title="Medium map: more room for the panels below (or beside) it" aria-label="Medium">M</button>' +
-                  '<button type="button" data-map="s" aria-pressed="false" title="Small map: the most room for the panels below (or beside) it" aria-label="Small">S</button>' +
-                  '<button type="button" data-map="hide" aria-pressed="false" title="Hide the map; its tools stay, the panels take its place">Hide</button></div>' +
-              '</span></div>' +
             '<div class="lp-panel" id="lp-panel" hidden></div>' +
-            '<div class="lp-panel uwb-panel" id="uwb-panel" hidden></div>' +
             '<div class="demo-map-body">' +
               '<div class="demo-map-wrap"><svg id="demo-map" class="demo-map" viewBox="-30 -42 960 784" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Classroom map with booths, tags and heatmap">' +
                 '<defs><filter id="demo-blur-crowd" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="9"/></filter>' +
@@ -318,7 +325,45 @@
                 '<g id="demo-l-base"></g><g id="demo-l-booths"></g><g id="demo-l-heat"></g><g id="demo-l-furniture"></g><g id="demo-l-alerts"></g>' +
                 '<g id="demo-l-counts"></g><g id="demo-l-path"></g><g id="demo-l-truth"></g><g id="demo-l-test"></g><g id="demo-l-raw"></g><g id="demo-l-tags"></g><g id="demo-l-align"></g><g id="demo-l-plan"></g>' +
               '</svg><span class="demo-offline" id="demo-offline" hidden>Disconnected · reconnecting…</span></div>' +
-              '<aside class="demo-map-side" aria-label="Map legend and followed person">' +
+            '</div>' +
+          '</article>' +
+            '<aside class="demo-lower demo-side" id="demo-lower" data-tab="overview" aria-label="Organizer panel">' +
+              '<div class="demo-side-status" id="demo-side-status">' +
+        '<span class="demo-chip demo-ramp-chip" id="demo-level-status" hidden></span>' +
+        '<span class="demo-rate-note" id="demo-rate-note" hidden></span>' +
+              '</div>' +
+              '<div class="demo-tabs" role="tablist" aria-label="Organizer panel">' +
+                '<button type="button" role="tab" id="demo-tab-overview" data-tab="overview" aria-selected="true" tabindex="0" aria-controls="demo-overview" title="The followed person, the legend, crowd level, safety and air.">Overview</button>' +
+                '<button type="button" role="tab" id="demo-tab-booths" data-tab="booths" aria-selected="false" tabindex="-1" aria-controls="demo-booths" title="Per-booth counts, queue, visits and dwell; click a booth for its card.">Booths</button>' +
+                '<button type="button" role="tab" id="demo-tab-feed" data-tab="feed" aria-selected="false" tabindex="-1" aria-controls="demo-feed-panel" title="The live feed of visits, alerts, reviews and photos.">Feed <span class="demo-count" id="demo-feed-count"></span></button>' +
+                '<button type="button" role="tab" id="demo-tab-density" data-tab="density" aria-selected="false" tabindex="-1" aria-controls="demo-density-tab" title="How crowd density is measured, and the alert level.">Density</button>' +
+                '<button type="button" role="tab" id="demo-tab-trends" data-tab="trends" aria-selected="false" tabindex="-1" aria-controls="demo-trends" title="Attendance, flows and the estimated air over time.">Trends</button>' +
+                '<button type="button" role="tab" id="demo-tab-reports" data-tab="reports" aria-selected="false" tabindex="-1" aria-controls="demo-reports" title="Reports of this and past events, and each booth\'s exhibitor link.">Reports</button>' +
+                '<button type="button" role="tab" id="demo-tab-uwb" data-tab="uwb" aria-selected="false" tabindex="-1" aria-controls="demo-uwb-tab" title="Real UWB data: play a LEAPS recording and line the kit up with the room.">UWB data</button>' +
+                '<button type="button" role="tab" id="demo-tab-analysis" data-tab="analysis" aria-selected="false" tabindex="-1" aria-controls="demo-analysis-tab" title="Fast-forward the Simulation, record it, stop and analyse the layout.">Analysis</button>' +
+              '</div>' +
+              '<section class="demo-tabpanel" id="demo-overview" role="tabpanel" aria-labelledby="demo-tab-overview">' +
+                '<div class="demo-side-block demo-crowd-block"><span class="mini-label">CROWD</span>' +
+        '<div class="demo-seg demo-seg-sm demo-levels" role="group" aria-label="Crowd level" id="demo-levels" title="Pick how busy the room gets (a share of Max people). It changes gradually: people stream in at the door (or drift home) over about half a minute to a minute.">' +
+          LEVELS.map(l => '<button type="button" data-level="' + l.id + '" aria-pressed="false" title="About ' + crowdLevels[l.id] + ' people">' + l.name + ' <span class="lv-n">' + crowdLevels[l.id] + '</span></button>').join('') + '</div>' +
+                  '<div class="demo-people-row">' +
+        '<span class="demo-people"><label for="demo-people" title="People: a custom crowd size, up to Max people"><span class="demo-label">People</span>' +
+          '<input type="number" id="demo-people" min="1" max="100" step="1" value="25" inputmode="numeric"></label>' +
+          '<label class="demo-max" for="demo-max-people" title="' + MAX_TIP + '"><span class="demo-label">Max people</span>' +
+          '<input type="number" id="demo-max-people" min="10" max="300" step="1" value="100" inputmode="numeric"></label></span>' +
+                  '</div></div>' +
+    '<div class="demo-side-block demo-display-block"><span class="mini-label">MAP DISPLAY</span><div class="demo-display-row">' +
+                '<label class="demo-follow" for="demo-follow"><span class="demo-label">Follow</span><select id="demo-follow"><option value="">Nobody</option></select></label>' +
+                '<label class="demo-truth"><input type="checkbox" id="demo-truth"> Truth</label>' +
+                '<label class="demo-truth" title="Colour ring per simulated person: what they came for"><input type="checkbox" id="demo-intent" checked> Intentions</label>' +
+                '<label class="demo-truth" title="On: with UWB noise On (or a real kit) each dot follows the fog node&#39;s tracker, like a real UWB system: readings that would need an impossible speed or stand out from the recent ones are dropped, a Kalman filter smooths the rest, and a dropout is bridged by prediction for up to 0.6 s (the dot slows to a stop, then catches up smoothly). With noise Off a dot glides between the exact samples. Trails get a light 3-point smoothing. Off: every dot and trail point exactly as received."><input type="checkbox" id="demo-smooth"> Smooth display</label>' +
+    '</div></div>' +
+    '<div class="demo-side-block demo-session-block"><span class="mini-label">SIMULATOR</span>' +
+      '<span class="demo-sim"><span class="demo-chip" id="demo-sim-chip">Simulator —</span>' +
+        '<button type="button" class="button demo-small" id="demo-sim-restart">Restart</button></span>' +
+      '<div class="demo-session-row">' +
+'<label class="demo-auto" title="Reset the mode you switch to, on every mode switch"><input type="checkbox" id="demo-auto-reset"> Auto-reset</label>' +
+      '</div></div>' +
                 '<div class="demo-side-block"><span class="mini-label">FOLLOWED</span><div id="demo-followed">Nobody yet</div></div>' +
                 '<div class="demo-side-block" id="demo-visitor-block"><span class="mini-label">PHONE AS A VISITOR</span>' +
                   '<p class="demo-muted" id="demo-visitor-hint">Phones never list other people. Open one phone as a simulated visitor.</p>' +
@@ -343,17 +388,10 @@
                   '<label class="demo-ach" for="demo-ach"><span class="demo-label">Ventilation</span><input type="number" id="demo-ach" min="0.5" max="12" step="0.5" value="3" title="Air changes per hour used by the estimate; 3 is typical for a classroom. Kept across Reset."> air changes per hour</label>' +
                   '<details class="demo-assume"><summary title="Show how the air values are estimated.">How is this estimated?</summary><ul id="demo-assume-list"></ul></details></div>' +
                 '<div class="demo-side-block" id="demo-nofix-block" hidden><span class="mini-label">NO FIX</span><div id="demo-nofix"></div></div>' +
-              '</aside>' +
-            '</div>' +
-          '</article>' +
-          '<div class="demo-lower" id="demo-lower" data-tab="booths">' +
-            '<div class="demo-tabs" role="tablist" aria-label="Booths and live feed">' +
-              '<button type="button" role="tab" id="demo-tab-booths" data-tab="booths" aria-selected="true" aria-controls="demo-booths">Booths</button>' +
-              '<button type="button" role="tab" id="demo-tab-feed" data-tab="feed" aria-selected="false" aria-controls="demo-feed-panel">Live feed <span class="demo-count" id="demo-feed-count"></span></button>' +
-              '<button type="button" role="tab" id="demo-tab-trends" data-tab="trends" aria-selected="false" aria-controls="demo-trends" title="Attendance, flows and the estimated air over time.">Trends</button>' +
-              '<button type="button" role="tab" id="demo-tab-reports" data-tab="reports" aria-selected="false" aria-controls="demo-reports" title="Reports of this and past events, and each booth\'s exhibitor link.">Reports &amp; links</button>' +
-            '</div>' +
-            '<section class="panel demo-booths" id="demo-booths" aria-labelledby="demo-booths-title">' +
+      '<details class="demo-srclist" id="demo-srclist"><summary>Source status</summary>' +
+        '<ul id="demo-srclist-rows" aria-label="Sources heard from in the last 30 seconds"></ul></details>' +
+              '</section>' +
+            '<section class="panel demo-booths demo-tabpanel" id="demo-booths" role="tabpanel" aria-labelledby="demo-tab-booths">' +
               '<div class="demo-panel-head"><h2 id="demo-booths-title">Booths</h2><span class="mini-label" id="demo-booths-sub">NOW · QUEUE · VISITS · STOPPED/PASSED · DWELL · ★</span></div>' +
               '<div class="demo-scroll"><div class="demo-booth-card" id="demo-booth-card" hidden></div>' +
               '<p class="demo-muted demo-booth-hint" id="demo-booth-hint">Click a booth on the map or in the table to see its details, and the talks at Startup Alley.</p>' +
@@ -365,17 +403,70 @@
                 '<th title="Average dwell time: how long a visit lasted, on average.">Avg dwell</th>' +
                 '<th title="Average star rating from reviews, with the number of reviews.">★ Avg</th></tr></thead><tbody id="demo-booth-rows"></tbody></table></div>' +
             '</section>' +
-            '<section class="panel demo-feed-panel" id="demo-feed-panel" aria-labelledby="demo-feed-title">' +
+            '<section class="panel demo-feed-panel demo-tabpanel" id="demo-feed-panel" role="tabpanel" aria-labelledby="demo-tab-feed">' +
               '<div class="demo-panel-head"><h2 id="demo-feed-title">Live feed</h2><span class="mini-label">VISITS · ALERTS · REVIEWS · PHOTOS</span></div>' +
               '<div class="demo-scroll"><ul class="demo-feed" id="demo-feed"><li class="demo-empty">' + FEED_EMPTY + '</li></ul></div>' +
             '</section>' +
-            '<section class="panel demo-trends" id="demo-trends" role="tabpanel" aria-labelledby="demo-tab-trends"></section>' +
-            '<section class="panel demo-reports" id="demo-reports" role="tabpanel" aria-labelledby="demo-tab-reports"></section>' +
+              '<section class="demo-tabpanel" id="demo-density-tab" role="tabpanel" aria-labelledby="demo-tab-density">' +
+                '<div class="demo-side-block"><span class="mini-label">CROWD DENSITY</span><div class="demo-density-controls">' +
+              '<div class="demo-seg demo-seg-sm demo-methods" role="group" aria-label="Density method" id="demo-method" title="How the fog node measures crowd density for the heatmap and the alerts. Hover a method for what it does.">' +
+                '<span class="demo-label">Density</span><button type="button" data-method="grid" aria-pressed="true">Grid</button></div>' +
+              '<label class="demo-follow demo-thr" for="demo-threshold"><span class="demo-label">Alert at</span><input type="number" id="demo-threshold" min="1" max="6" step="0.5" value="2" title="Density in people per m² at which a crowded spot alerts after 2 s; it clears after 3 s below. 1 to 6, default 2."> /m²</label>' +
+                '</div></div>' +
+              '</section>' +
+              '<section class="panel demo-trends demo-tabpanel" id="demo-trends" role="tabpanel" aria-labelledby="demo-tab-trends"></section>' +
+              '<section class="panel demo-reports demo-tabpanel" id="demo-reports" role="tabpanel" aria-labelledby="demo-tab-reports"></section>' +
+              '<section class="demo-tabpanel" id="demo-uwb-tab" role="tabpanel" aria-labelledby="demo-tab-uwb">' +
+            '<div class="lp-panel uwb-panel" id="uwb-panel" hidden></div>' +
+                '<p class="demo-muted demo-uwb-empty">Press <strong>UWB data</strong> above the map to load a LEAPS recording and line the kit up with the room.</p>' +
+              '</section>' +
+              '<section class="demo-tabpanel" id="demo-analysis-tab" role="tabpanel" aria-labelledby="demo-tab-analysis">' +
+                '<p class="demo-muted demo-analysis-hint">Simulation only: fast-forward the crowd, then stop the run to see what to change in the layout.</p>' +
+              '</section>' +
+            '</aside>' +
           '</div>' +
         '</div>' +
       '</div>';
     wire();
     if (typeof window.mountPhone === 'function') window.mountPhone($('demo-phone'), { standalone: false, source: api });
+  }
+
+  // ------------------------------------------------------------ side panel tabs
+  const TAB_KEY = 'locus.demo.panel.tab';
+  function tabButtons() { return Array.from(root.querySelectorAll('.demo-tabs [data-tab]')); }
+  function setTab(name) {
+    const btns = tabButtons();
+    if (!btns.some(b => b.dataset.tab === name)) name = 'overview';
+    state.tab = name;
+    const lower = $('demo-lower');
+    if (lower) lower.dataset.tab = name;
+    btns.forEach(b => {
+      const on = b.dataset.tab === name;
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+    });
+    store(TAB_KEY, name);
+  }
+  function wireTabs() {
+    const btns = tabButtons();
+    btns.forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
+    $('demo-lower').querySelector('.demo-tabs').addEventListener('keydown', e => {
+      const list = tabButtons();
+      const i = list.indexOf(document.activeElement);
+      if (i < 0) return;
+      let j = null;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') j = (i + 1) % list.length;
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') j = (i - 1 + list.length) % list.length;
+      else if (e.key === 'Home') j = 0;
+      else if (e.key === 'End') j = list.length - 1;
+      if (j === null) return;
+      e.preventDefault();
+      list[j].focus();
+      list[j].click();
+    });
+    setTab(stored(TAB_KEY, 'overview'));
+    const first = $('demo-lower').dataset.tab;
+    if (first === 'reports' || first === 'trends') tabButtons().find(b => b.dataset.tab === first).click();
   }
 
   function wire() {
@@ -478,11 +569,6 @@
       say(state.smooth ? 'Smooth display on: dots follow the fog node\'s tracker (outliers dropped, dropouts bridged up to 0.6 s).' : 'Smooth display off: raw points, exactly as received.');
       render();
     });
-    setMapSize(state.mapSize);
-    $('demo-mapsize').addEventListener('click', e => {
-      const b = e.target.closest('[data-map]');
-      if (b) setMapSize(b.dataset.map);
-    });
     $('demo-l-furniture').addEventListener('click', e => { const g = e.target.closest('[data-booth]'); if (g) showBoothCard(g.getAttribute('data-booth')); });
     $('demo-booth-card').addEventListener('click', e => { if (e.target.closest('.demo-card-close')) closeBoothCard(); });
     $('demo-booth-rows').addEventListener('click', e => { const r = e.target.closest('[data-booth-row]'); if (r) showBoothCard(r.dataset.boothRow); });
@@ -508,11 +594,7 @@
       manualFollow = e.target.value || null;
       act('follow', { tag: e.target.value || null });
     });
-    root.querySelectorAll('.demo-tabs [data-tab]').forEach(b => b.addEventListener('click', () => {
-      state.tab = b.dataset.tab;
-      $('demo-lower').dataset.tab = state.tab;
-      root.querySelectorAll('.demo-tabs [data-tab]').forEach(x => x.setAttribute('aria-selected', String(x === b)));
-    }));
+    wireTabs();
     $('demo-feed').addEventListener('click', e => {
       const b = e.target.closest('[data-hide]');
       if (!b) return;
@@ -584,8 +666,11 @@
     for (const o of v.obstacles) {
       if (tables.has(o.join(','))) continue;
       const [x0, y0, x1, y1] = o;
-      fur += '<rect x="' + u(x0) + '" y="' + u(y0) + '" width="' + u(x1 - x0) + '" height="' + u(y1 - y0) + '" rx="4" class="dm-desk"/>' +
-        '<text x="' + u((x0 + x1) / 2) + '" y="' + (u((y0 + y1) / 2) + 6) + '" text-anchor="middle" class="dm-desk-label">Desk</text>';
+      // the stage: a raised platform, a solid darker block with a heavier front edge (the side facing the room)
+      fur += '<g class="dm-stage-g"><title>Stage</title>' +
+        '<rect x="' + u(x0) + '" y="' + u(y0) + '" width="' + u(x1 - x0) + '" height="' + u(y1 - y0) + '" rx="4" class="dm-stage"/>' +
+        '<line x1="' + u(x0) + '" y1="' + u(y1) + '" x2="' + u(x1) + '" y2="' + u(y1) + '" class="dm-stage-front"/>' +
+        '<text x="' + u((x0 + x1) / 2) + '" y="' + (u((y0 + y1) / 2) + 6) + '" text-anchor="middle" class="dm-stage-label">STAGE</text></g>';
     }
     for (const b of v.booths) {
       const [x0, y0, x1, y1] = b.table;
@@ -642,21 +727,14 @@
   };
   const glossary = label => (window.LocusHelp && window.LocusHelp.GLOSSARY[label]) || '';
   const methodSentence = label => label === 'Grid' ? 'Counts people in each 0.5 m square of the floor.' : glossary(label);
-  const pressMethod = id => $('demo-method').querySelectorAll('[data-method]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.method === id)));
+  const setPressed = (b, on) => { const v = String(on); if (b.getAttribute('aria-pressed') !== v) b.setAttribute('aria-pressed', v); };
+  const pressMethod = id => $('demo-method').querySelectorAll('[data-method]').forEach(b => setPressed(b, b.dataset.method === id));
   const currentMethod = () => { const b = $('demo-method').querySelector('[aria-pressed=true]'); return b ? b.dataset.method : 'grid'; };
   function restoreDensity() {
     const d = state.snapshot && state.snapshot.density;
     if (!d) return;
     pressMethod(d.method);
     $('demo-threshold').value = fmtNum(d.threshold);
-  }
-  function setMapSize(v) {
-    if (!['l', 'm', 's', 'hide'].includes(v)) v = 'l';
-    state.mapSize = v;
-    store('locus.demo.map', v);
-    const mon = root.querySelector('.demo-monitor');
-    if (mon) mon.dataset.map = v;
-    $('demo-mapsize').querySelectorAll('[data-map]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.map === v)));
   }
   async function sendDensity(picked) {
     const method = picked || currentMethod();
@@ -719,7 +797,7 @@
         '<polygon points="' + pts.map(p => u(p[0]) + ',' + u(p[1])).join(' ') + '"/>' +
         '<text class="dm-alert-label" x="' + u(cx) + '" y="' + (u(top) - 8) + '" text-anchor="middle">' + esc(label) + '</text></g>';
     }
-    $('demo-l-alerts').innerHTML = out;
+    setHtml($('demo-l-alerts'), out);
   }
   function setNoiseButtons(on) {
     $('demo-noise').querySelectorAll('[data-noise]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.noise === 'on') === on)));
@@ -768,6 +846,7 @@
     if (!built || !s) return;
     renderConnection();
     renderBar(s);
+    lastRenderMode = s.mode;
     renderMap(s);
     fitLabels();
     renderBooths(s);
@@ -824,7 +903,7 @@
     const simChip = $('demo-sim-chip');
     const reason = sim.reason ? ': ' + sim.reason : '';
     if (sim.status === 'running') {
-      simChip.textContent = 'Sim' + (fin(sim.people) ? ' · ' + sim.people : ' on');
+      simChip.textContent = 'Simulator running' + (fin(sim.people) ? ' · ' + sim.people + ' people' : '');
       simChip.className = 'demo-chip is-ok';
     } else if (sim.status === 'missing') {
       simChip.textContent = 'Simulator missing' + reason;
@@ -925,19 +1004,32 @@
 
   // Every animation frame: move each dot (and the true-position marks) to where it is drawn now, and end the trail at it.
   let animating = false;
-  function animate() {
+  const setT = (g, p) => {
+    const t = 'translate(' + u(p[0]) + ' ' + u(p[1]) + ')';
+    if (g.__t !== t) { g.__t = t; g.setAttribute('transform', t); }
+  };
+  // Load governor: a dot update costs layout and paint of the whole map. Measure how long the page took to come back
+  // after the last one (the next frame's time) and leave about twice that before the next, so a slow computer keeps
+  // answering clicks and scrolling at a steady frame rate while the dots move a little less often.
+  let lastUpdateTs = 0, updateCost = 16.7, afterUpdate = false;
+  function animate(ts) {
     requestAnimationFrame(animate);
-    if (page.hidden || !built || !motion || !state.snapshot) return;
+    if (afterUpdate) { updateCost = updateCost * 0.7 + Math.min(400, ts - lastUpdateTs) * 0.3; afterUpdate = false; }
+    if (document.hidden || page.hidden || !built || !motion || !state.snapshot) return;
+    // With a big crowd every move re-lays-out and repaints the map: draw the dots at ~30 per second (positions come
+    // from the clock, so the motion stays smooth) and keep the main thread free for the rest of the page.
+    if (tagEls.size > 30 && ts - lastUpdateTs < Math.min(300, 2.2 * updateCost)) return;
+    lastUpdateTs = ts; afterUpdate = true;
     const now = nowS();
     for (const g of $('demo-l-tags').children) {
       const tag = g.getAttribute('data-tag');
       if (heldPos(tag)) continue;
       const p = motion.pos(tag, now);
-      if (p) g.setAttribute('transform', 'translate(' + u(p[0]) + ' ' + u(p[1]) + ')');
+      if (p) setT(g, p);
     }
     for (const g of $('demo-l-truth').children) {
       const p = truthMotion.pos(g.getAttribute('data-truth'), now);
-      if (p) g.setAttribute('transform', 'translate(' + u(p[0]) + ' ' + u(p[1]) + ')');
+      if (p) setT(g, p);
     }
     const tail = $('demo-path-tail');
     if (tail) {
@@ -951,6 +1043,18 @@
     if (animating) return;
     animating = true;
     requestAnimationFrame(animate);
+  }
+
+  // Keep one SVG element per key under `layer`: create new ones, drop the gone ones, call fill(key, el, isNew) for each.
+  const tagEls = new Map(), truthEls = new Map(), rawEls = new Map();
+  function syncKeyed(layer, store, keys, fill, tagName) {
+    const want = new Set(keys);
+    for (const [k, el] of store) if (!want.has(k)) { el.remove(); store.delete(k); }
+    for (const k of keys) {
+      let el = store.get(k), isNew = false;
+      if (!el) { el = document.createElementNS('http://www.w3.org/2000/svg', tagName || 'g'); store.set(k, el); layer.appendChild(el); isNew = true; }
+      fill(k, el, isNew);
+    }
   }
 
   function renderMap(s) {
@@ -979,8 +1083,8 @@
       hl += '<rect x="' + u(x0) + '" y="' + u(y0) + '" width="' + u(x1 - x0) + '" height="' + u(y1 - y0) + '" rx="6" class="dm-area-on"/>';
       counts += '<g transform="translate(' + (u(x0) + 19) + ' ' + (u(y0) + 19) + ')"><circle r="15" class="dm-count"/><text y="5" text-anchor="middle" class="dm-count-text">' + n + '</text><title>' + esc(b.name) + ': ' + n + ' at the booth now</title></g>';
     }
-    $('demo-l-booths').innerHTML = hl;
-    $('demo-l-counts').innerHTML = counts;
+    setHtml($('demo-l-booths'), hl);
+    setHtml($('demo-l-counts'), counts);
 
     // heatmap, then the crowding alert outlines (shown in every heatmap mode: they are a safety signal)
     renderHeat(s);
@@ -998,68 +1102,91 @@
       const end = tp.end, ft = tags.find(t => t.tag === followTag);
       if (end && ft && fin(ft.x)) pathSvg += '<path id="demo-path-tail" class="dm-path" d="" data-tag="' + esc(followTag) + '" data-x="' + u(end[0]) + '" data-y="' + u(end[1]) + '"/>';
     }
-    $('demo-l-path').innerHTML = pathSvg;
+    setHtml($('demo-l-path'), pathSvg);
 
-    // truth overlay
-    let tr = '';
-    if (state.showTruth) {
-      const now = nowS();
-      for (const t of s.truth || []) {
-        if (!fin(t.x) || !fin(t.y)) continue;
-        const p = (truthMotion && truthMotion.pos(t.tag, now)) || [t.x, t.y];
-        tr += '<g data-truth="' + esc(t.tag) + '" transform="translate(' + u(p[0]) + ' ' + u(p[1]) + ')"><path d="M-7 -7L7 7M7 -7L-7 7" class="dm-truth"/></g>';
-      }
-    }
-    $('demo-l-truth').innerHTML = tr;
+    // truth overlay: one element per person, kept between frames (animate() moves them)
+    const truthLayer = $('demo-l-truth');
+    const truthNow = state.showTruth ? (s.truth || []).filter(t => fin(t.x) && fin(t.y)) : [];
+    const truthByTag = new Map(truthNow.map(t => [t.tag, t]));
+    syncKeyed(truthLayer, truthEls, truthNow.map(t => t.tag), (tag, g, isNew) => {
+      if (!isNew) return;
+      const t = truthByTag.get(tag);
+      const p = (truthMotion && truthMotion.pos(tag, nowS())) || [t.x, t.y];
+      g.setAttribute('data-truth', tag);
+      g.setAttribute('transform', 'translate(' + u(p[0]) + ' ' + u(p[1]) + ')');
+      g.innerHTML = '<path d="M-7 -7L7 7M7 -7L-7 7" class="dm-truth"/>';
+    });
 
     // intentions of the simulated people (from the simulator's truth), shown as a coloured ring
     const intentOf = new Map();
     for (const t of s.truth || []) if (t.intent && INTENTS[t.intent]) intentOf.set(t.tag, t.intent);
     renderIntentLegend(intentOf);
 
-    // tags (followed one last, so it is on top)
+    // tags (followed one last, so it is on top): one <g> per person, kept between frames. Only a new person gets a
+    // position here (animate() moves them every frame); the markup is rebuilt only when what it shows changes.
     const ordered = tags.slice().sort((a, b) => (a.tag === followTag) - (b.tag === followTag));
-    let tg = '', raw = '';
     const noFix = [];
     const showRaw = s.noise !== false && !!motion;
+    const seenTags = [], rawNow = [];
     for (const t of ordered) {
-      if (showRaw && fin(t.x) && fin(t.y) && !heldPos(t.tag)) raw += '<circle cx="' + u(t.x) + '" cy="' + u(t.y) + '" r="4" class="dm-raw"/>';
+      if (showRaw && fin(t.x) && fin(t.y) && !heldPos(t.tag)) rawNow.push(t);
       const p = tagPos(t);
       if (!p) { noFix.push(t); continue; }
-      const x = u(p[0]), y = u(p[1]);
       const isF = t.tag === followTag;
       const isT = isTestOwned(t.tag);
       const cls = 'dm-tag ' + (t.kind === 'simulated' ? 'is-sim' : 'is-actual') + (isF ? ' is-followed' : '') + (isT ? ' is-test' : '');
       const intent = t.kind === 'simulated' ? intentOf.get(t.tag) : null;
       const label = esc(t.tag) + ' · ' + (t.kind === 'simulated' ? 'simulated' : 'actual') + (intent ? ' · ' + esc(INTENTS[intent].name) : '') + (t.booth ? ' · at ' + esc(boothName(t.booth)) : '') + (isT ? ' · test tag (drag, or arrow keys)' : isF ? ' · followed (drag to move)' : ' · click to follow');
-      tg += '<g class="' + cls + '" data-tag="' + esc(t.tag) + '" transform="translate(' + x + ' ' + y + ')"><title>' + label + '</title>' +
+      const inner = '<title>' + label + '</title>' +
         '<circle r="' + (isF ? 32 : 24) + '" class="dm-hit"/>' +
         (isF ? '<circle r="25" class="dm-ring"/>' : '') +
         (intent && state.showIntent ? '<circle r="17" class="dm-intent is-' + intent + '"/>' : '') +
         '<circle r="12" class="dm-dot"/>' +
-        (isF ? '<text y="-34" text-anchor="middle" class="dm-tag-label">' + esc(t.tag) + '</text>' : '') + '</g>';
+        (isF ? '<text y="-34" text-anchor="middle" class="dm-tag-label">' + esc(t.tag) + '</text>' : '');
+      seenTags.push([t.tag, cls, inner, p, isF]);
     }
-    $('demo-l-tags').innerHTML = tg;
-    $('demo-l-raw').innerHTML = raw;
+    const seenByTag = new Map(seenTags.map(r => [r[0], r]));
+    syncKeyed($('demo-l-tags'), tagEls, seenTags.map(x => x[0]), (tag, g, isNew) => {
+      const x = seenByTag.get(tag);
+      if (isNew) {
+        g.setAttribute('data-tag', tag);
+        g.setAttribute('transform', 'translate(' + u(x[3][0]) + ' ' + u(x[3][1]) + ')');
+      }
+      if (g.__cls !== x[1]) { g.__cls = x[1]; g.setAttribute('class', x[1]); }
+      if (g.__inner !== x[2]) {
+        g.__inner = x[2];
+        g.innerHTML = x[2];
+        if (x[4] && g.nextSibling) g.parentNode.appendChild(g);     // the followed one goes on top
+      }
+    });
+    const rawLayer = $('demo-l-raw');
+    const rawByTag = new Map(rawNow.map(t => [t.tag, t]));
+    syncKeyed(rawLayer, rawEls, rawNow.map(t => t.tag), (tag, c, isNew) => {
+      if (isNew) { c.setAttribute('r', '4'); c.setAttribute('class', 'dm-raw'); }
+      const t = rawByTag.get(tag);
+      const cx = String(u(t.x)), cy = String(u(t.y));
+      if (c.__cx !== cx) { c.__cx = cx; c.setAttribute('cx', cx); }
+      if (c.__cy !== cy) { c.__cy = cy; c.setAttribute('cy', cy); }
+    }, 'circle');
     renderTestTrue();
 
     // side panel
     const ft = tags.find(t => t.tag === followTag);
     const fEl = $('demo-followed');
-    if (!followTag) fEl.innerHTML = '<span class="demo-muted">Nobody. Click a tag on the map.</span>';
-    else if (!ft) fEl.innerHTML = '<strong>' + esc(followTag) + '</strong><span class="demo-muted">Not seen right now</span>';
+    if (!followTag) setHtml(fEl, '<span class="demo-muted">Nobody. Click a tag on the map.</span>');
+    else if (!ft) setHtml(fEl, '<strong>' + esc(followTag) + '</strong><span class="demo-muted">Not seen right now</span>');
     else {
-      fEl.innerHTML = '<strong>' + esc(ft.tag) + '</strong><span class="demo-muted">' + (ft.kind === 'simulated' ? 'Simulated person' : 'Actual tag') + '</span>' +
-        '<span>' + (tagPos(ft) ? (ft.booth ? 'At ' + esc(boothName(ft.booth)) : 'Walking') : 'No fix') + '</span>';
+      setHtml(fEl, '<strong>' + esc(ft.tag) + '</strong><span class="demo-muted">' + (ft.kind === 'simulated' ? 'Simulated person' : 'Actual tag') + '</span>' +
+        '<span>' + (tagPos(ft) ? (ft.booth ? 'At ' + esc(boothName(ft.booth)) : 'Walking') : 'No fix') + '</span>');
     }
     renderVisitorButtons();
     $('demo-nofix-block').hidden = !noFix.length;
-    $('demo-nofix').innerHTML = noFix.map(t => '<span class="demo-nofix-item">' + esc(t.tag) + ' <small>no fix · ' + (fin(t.age) ? t.age.toFixed(1) + ' s' : '—') + '</small></span>').join('');
+    setHtml($('demo-nofix'), noFix.map(t => '<span class="demo-nofix-item">' + esc(t.tag) + ' <small>no fix · ' + (fin(t.age) ? t.age.toFixed(1) + ' s' : '—') + '</small></span>').join(''));
 
     const key = $('demo-heat-key');
-    if (state.heatMode === 'followed') key.innerHTML = '<span class="demo-ramp is-follow"></span><span class="demo-ramp-label"><span>brief</span><span>long stay</span></span>';
-    else if (state.heatMode === 'crowd') key.innerHTML = '<span class="demo-ramp is-crowd"></span><span class="demo-ramp-label"><span>few</span><span>crowded</span></span>';
-    else key.innerHTML = '';
+    if (state.heatMode === 'followed') setHtml(key, '<span class="demo-ramp is-follow"></span><span class="demo-ramp-label"><span>brief</span><span>long stay</span></span>');
+    else if (state.heatMode === 'crowd') setHtml(key, '<span class="demo-ramp is-crowd"></span><span class="demo-ramp-label"><span>few</span><span>crowded</span></span>');
+    else setHtml(key, '');
   }
 
   function renderIntentLegend(intentOf) {
@@ -1076,7 +1203,10 @@
       esc(INTENTS[k].name) + ' <span class="demo-muted">' + (n[k] || 0) + '</span></li>').join('');
   }
 
-  let heatKey = '';
+  // The heat grid is painted into a tiny canvas (one pixel per cell), smoothed up once and shown as ONE <image>: no
+  // hundreds of <rect>s under a map-wide SVG blur. Repainted at most 4 times a second.
+  let heatKey = '', heatAt = 0, heatCanvas = null, heatBig = null;
+  const HEAT_RGB = { crowd: [37, 99, 235], followed: [220, 90, 64] };
   function renderHeat(s) {
     const layer = $('demo-l-heat');
     let grid = null, cell = 0.25, kind = state.heatMode;
@@ -1086,28 +1216,54 @@
     // repaint only when the grid object changed (the followed grid arrives at most once per second)
     const k = kind + '|' + (grid ? '' : 'none');
     if (grid && grid === renderHeat.lastGrid && k === heatKey) return;
+    const now = performance.now();
+    if (grid && k === heatKey && now - heatAt < 250) return;     // at most 4 repaints a second
+    heatAt = now;
     renderHeat.lastGrid = grid;
     heatKey = k;
-    if (!grid || kind === 'off') { layer.innerHTML = ''; return; }
+    if (!grid || kind === 'off') { setHtml(layer, ''); return; }
     let max = 0;
     for (const row of grid) for (const val of row) if (fin(val) && val > max) max = val;
-    if (max <= 0) { layer.innerHTML = ''; return; }
+    if (max <= 0) { setHtml(layer, ''); return; }
     // Grid keeps today's colour scale; the smooth methods scale to twice the alert level
     const d = s.density;
     const smooth = d && d.field && d.method !== 'grid';
     const scale = kind === 'crowd' ? Math.max(max, smooth ? 2 * (d.threshold || 2) : 8) : max;
-    const w = u(cell);
-    let out = '<g filter="url(#' + (kind === 'crowd' ? 'demo-blur-crowd' : 'demo-blur-follow') + ')" class="' + (kind === 'crowd' ? 'dm-heat-crowd' : 'dm-heat-follow') + '">';
-    for (let r = 0; r < grid.length; r++) {
+    const rows = grid.length, cols = Math.max(...grid.map(r => r.length));
+    if (!heatCanvas) { heatCanvas = document.createElement('canvas'); heatBig = document.createElement('canvas'); }
+    heatCanvas.width = cols; heatCanvas.height = rows;
+    const ctx = heatCanvas.getContext('2d');
+    const img = ctx.createImageData(cols, rows);
+    const rgb = HEAT_RGB[kind === 'crowd' ? 'crowd' : 'followed'];
+    for (let r = 0; r < rows; r++) {
       const row = grid[r];
       for (let c = 0; c < row.length; c++) {
         const val = row[c];
         if (!fin(val) || val <= 0) continue;
         const o = kind === 'crowd' ? Math.min(0.7, 0.12 + 0.6 * (val / scale)) : 0.1 + 0.72 * Math.sqrt(val / scale);
-        out += '<rect x="' + u(c * cell) + '" y="' + u(r * cell) + '" width="' + w + '" height="' + w + '" fill-opacity="' + o.toFixed(2) + '"/>';
+        const i = (r * cols + c) * 4;
+        img.data[i] = rgb[0]; img.data[i + 1] = rgb[1]; img.data[i + 2] = rgb[2]; img.data[i + 3] = Math.round(o * 255);
       }
     }
-    layer.innerHTML = out + '</g>';
+    ctx.putImageData(img, 0, 0);
+    const K = 6;                                              // smooth the cells up (bilinear) into a soft picture
+    heatBig.width = cols * K; heatBig.height = rows * K;
+    const bg = heatBig.getContext('2d');
+    bg.imageSmoothingEnabled = true; bg.imageSmoothingQuality = 'high';
+    bg.drawImage(heatCanvas, 0, 0, cols * K, rows * K);
+    const w = u(cols * cell), h = u(rows * cell);
+    let image = layer.firstChild;
+    if (!image || image.tagName !== 'image') {
+      layer.innerHTML = '';
+      layer.__html = null;
+      image = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+      image.setAttribute('preserveAspectRatio', 'none');
+      image.setAttribute('class', 'dm-heat-img');
+      layer.appendChild(image);
+    }
+    image.setAttribute('width', w); image.setAttribute('height', h);
+    image.setAttribute('x', 0); image.setAttribute('y', 0);
+    image.setAttribute('href', heatBig.toDataURL('image/png'));
   }
 
   // ------------------------------------------------------------ phone as a simulated visitor (organizer pages only)
@@ -1168,9 +1324,7 @@
       '<button type="button" class="button demo-small demo-card-close" title="Close this booth card.">Close</button></div>' +
       '<p class="demo-card-desc">' + esc(b.description) + '</p><p class="demo-card-live" aria-live="off"></p><div class="demo-card-body"></div>';
     cardMount = window.LocusBooth.mount(host.querySelector('.demo-card-body'), b, { clock: state.snapshot && state.snapshot.clock });
-    state.tab = 'booths';
-    $('demo-lower').dataset.tab = 'booths';
-    root.querySelectorAll('.demo-tabs [data-tab]').forEach(x => x.setAttribute('aria-selected', String(x.dataset.tab === 'booths')));
+    setTab('booths');
     renderBoothCard(state.snapshot);
   }
   function renderBoothCard(s) {
@@ -1396,10 +1550,10 @@
   function renderTestTrue() {
     const layer = $('demo-l-test');
     if (!layer) return;
-    layer.innerHTML = testNames().map(n => {
+    setHtml(layer, testNames().map(n => {
       const p = window.LocusTestTag.get(n);
       return p ? '<circle class="dm-testtrue" cx="' + u(p[0]) + '" cy="' + u(p[1]) + '" r="20"><title>' + esc(n) + ' true position</title></circle>' : '';
-    }).join('');
+    }).join(''));
   }
   function typingTarget(el) {
     if (!el || !el.tagName) return false;
@@ -1563,6 +1717,7 @@
     withToken,
     say,
     render: () => { if (state.snapshot) renderFeed(state.snapshot); },
+    setTab,
     lanUrl,
     openRandomVisitor() { const t = randomSim(); openVisitor(t); return t; },   // organizer.js: Reports & links
     simVisitors: () => simTags().map(t => t.tag),

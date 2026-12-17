@@ -1,14 +1,14 @@
 """Layout planner for the Live demo ("Edit layout", lively-crowd design §4): checks and named layouts.
 
 A layout is a folder venues/<name>/ with room.json and booths.json, the same schema demo_venue.load_venue reads.
-The planner edits only geometry: the door (along the door wall y = 0), the desk, and each booth's table, visitor area
+The planner edits only geometry: the door (along the door wall y = 0), the stage, and each booth's table, visitor area
 and name. Room size, anchors, presence rules and booth content (team, highlights, Startup Alley schedule) come from
 the layout it started from (`base`); a booth new to that layout gets plain defaults.
 
 `check(plan)` is the single source of truth, used both live (while dragging) and on save:
   errors   - refused: a rectangle outside the room or too small, two booths (table or visitor area) or a booth and
-             the desk overlapping, a door off the wall, or a table/desk within DOOR_CLEAR_M of the door;
-  warnings - an aisle narrower than AISLE_MIN_M between tables, the desk and walls (a red band each, `narrow`; a gap
+             the stage overlapping, a door off the wall, or a table/stage within DOOR_CLEAR_M of the door;
+  warnings - an aisle narrower than AISLE_MIN_M between tables, the stage and walls (a red band each, `narrow`; a gap
              narrower than a body, or closed at one end like a pocket behind a table, is no walkway), and
              a booth whose visitor area cannot be reached from the door (`unreachable`, BFS over a 0.1 m grid).
 """
@@ -23,7 +23,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 
-from backend.demo_venue import VENUES_DIR
+from backend.demo_venue import VENUES_DIR, room_stage
 
 NAME_RE = re.compile(r"^[a-z0-9_-]{1,40}$")
 BOOTH_ID_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
@@ -83,18 +83,19 @@ class Plan:
     width: float
     depth: float
     door: tuple[float, float]
-    desk: tuple[float, float, float, float] | None
+    stage: tuple[float, float, float, float] | None
     booths: tuple[PlanBooth, ...]
 
     @staticmethod
     def from_payload(p: dict, width: float, depth: float) -> "Plan":
-        """Shape-check a browser payload ({door, desk, booths: [{id, name, table, area}]}); ValueError if malformed."""
+        """Shape-check a browser payload ({door, stage, booths: [{id, name, table, area}]}; the old key "desk" is read as "stage"); ValueError if malformed."""
         if not isinstance(p, dict):
             raise ValueError("layout must be an object")
         door = p.get("door")
         if not isinstance(door, (list, tuple)) or len(door) != 2:
             raise ValueError("door must be [x0, x1]")
-        desk = None if p.get("desk") is None else _rect(p["desk"], "desk")
+        raw_stage = p["stage"] if p.get("stage") is not None else p.get("desk")      # "desk": layouts from before the rename
+        stage = None if raw_stage is None else _rect(raw_stage, "stage")
         raw = p.get("booths")
         if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_BOOTHS:
             raise ValueError(f"a layout has 1 to {MAX_BOOTHS} booths")
@@ -110,15 +111,15 @@ class Plan:
             seen.add(bid)
             booths.append(PlanBooth(bid, _text(b.get("name"), "booth name"), _rect(b.get("table"), "table"),
                                     _rect(b.get("area"), "visitor area")))
-        return Plan(float(width), float(depth), (_num(door[0], "door"), _num(door[1], "door")), desk, tuple(booths))
+        return Plan(float(width), float(depth), (_num(door[0], "door"), _num(door[1], "door")), stage, tuple(booths))
 
 
 def plan_of(venue) -> Plan:
     """The running layout (a DemoVenue) as a Plan, so its aisles can be checked like an edited one (Stop & analyse)."""
     rect = lambda r: (r.x0, r.y0, r.x1, r.y1)  # noqa: E731
     tables = {rect(b.table) for b in venue.booths}
-    desk = next((rect(o) for o in venue.obstacles if rect(o) not in tables), None)
-    return Plan(float(venue.width), float(venue.depth), (float(venue.door[0]), float(venue.door[1])), desk,
+    stage = next((rect(o) for o in venue.obstacles if rect(o) not in tables), None)
+    return Plan(float(venue.width), float(venue.depth), (float(venue.door[0]), float(venue.door[1])), stage,
                 tuple(PlanBooth(b.id, b.name, rect(b.table), rect(b.area)) for b in venue.booths))
 
 
@@ -151,7 +152,7 @@ def _gap_band(a, b):
 
 
 def _niche(band, axis, rects) -> bool:
-    """True when the gap is closed at either end (by a wall, a table or the desk), so it is no walkway."""
+    """True when the gap is closed at either end (by a wall, a table or the stage), so it is no walkway."""
     x0, y0, x1, y1 = band
     p = 0.05
     ends = ([(x0 - p, y0, x0, y1), (x1, y0, x1 + p, y1)] if axis == "x"
@@ -160,7 +161,7 @@ def _niche(band, axis, rects) -> bool:
 
 
 def _label(plan: Plan, i: int) -> str:
-    return "the desk" if i < 0 else plan.booths[i].name
+    return "the stage" if i < 0 else plan.booths[i].name
 
 
 def check(plan: Plan) -> dict:
@@ -173,20 +174,20 @@ def check(plan: Plan) -> dict:
                 errors.append(f"{b.name}: the {what} must be at least {least:g} m on each side.")
             elif not _inside_room(r, w, d):
                 errors.append(f"{b.name}: the {what} must stay inside the room.")
-    if plan.desk is not None:
-        r = plan.desk
+    if plan.stage is not None:
+        r = plan.stage
         if r[2] - r[0] < TABLE_MIN - EPS or r[3] - r[1] < TABLE_MIN - EPS or not _inside_room(r, w, d):
-            errors.append("The desk must stay inside the room and be at least 0.3 m on each side.")
+            errors.append("The stage must stay inside the room and be at least 0.3 m on each side.")
     d0, d1 = plan.door
     if not (0 <= d0 < d1 <= w) or not DOOR_WIDTH[0] - EPS <= d1 - d0 <= DOOR_WIDTH[1] + EPS:
         errors.append(f"The door must lie on the door wall (0 to {w:g} m) and be {DOOR_WIDTH[0]:g} to "
                       f"{DOOR_WIDTH[1]:g} m wide.")
 
-    # solid things: (index or -1 for the desk, rect); index None for walls
+    # solid things: (index or -1 for the stage, rect); index None for walls
     solids = [(i, b.table) for i, b in enumerate(plan.booths)]
-    if plan.desk is not None:
-        solids.append((-1, plan.desk))
-    # overlaps: tables and the desk with each other and with every other booth's visitor area; areas with each other
+    if plan.stage is not None:
+        solids.append((-1, plan.stage))
+    # overlaps: tables and the stage with each other and with every other booth's visitor area; areas with each other
     things = solids + [(i, b.area) for i, b in enumerate(plan.booths)]
     said = set()
     for x in range(len(things)):
@@ -349,7 +350,7 @@ class LayoutStore:
         room, booths = self.raw(name)
         return {"name": name, "title": str(room.get("name") or name), "readonly": name in READ_ONLY,
                 "width": float(room["width"]), "depth": float(room["depth"]), "door": list(room["door"]),
-                "desk": list(room["desk"]) if room.get("desk") else None,
+                "stage": list(room_stage(room)) if room_stage(room) else None,
                 "anchors": room.get("anchors", []),
                 "booths": [{"id": k, "name": b["name"], "table": list(b["table"]), "area": list(b["area"])}
                            for k, b in booths.get("booths", {}).items()]}
@@ -395,10 +396,11 @@ class LayoutStore:
             raise ValueError(f"At most {MAX_LAYOUTS} layouts can be saved. Delete one in venues/ first.")
         room = deepcopy(room)
         room["door"] = list(plan.door)
-        if plan.desk is not None:
-            room["desk"] = list(plan.desk)
+        room.pop("desk", None)                       # layouts saved before the rename: written as "stage" now
+        if plan.stage is not None:
+            room["stage"] = list(plan.stage)
         else:
-            room.pop("desk", None)
+            room.pop("stage", None)
         if title is not None:
             room["name"] = _text(title, "layout title")
         old = booths.get("booths", {})

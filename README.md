@@ -64,7 +64,7 @@ Immersa XR, ChipCraft Labs, NestSense IoT, GreenCompute and Startup Alley. The v
   browser and sent as base64 JPEG, at most 2 MB.
 - **Edit layout** (organizer only) plans the room on the monitor's map. Drag a table to move its booth, drag the dashed
   visitor area to move only where visitors stand, drag a corner square to resize, drag the door along its wall and drag
-  the desk (snap 0.1 m; arrow keys nudge the selected booth). **Add booth**, **Remove booth** and **Booth name** edit the
+  the stage (snap 0.1 m; arrow keys nudge the selected booth). **Add booth**, **Remove booth** and **Booth name** edit the
   booths. The fog node checks every change: an overlap, something outside the room or a table within 1 m of the door is
   refused (red, Save is disabled); an aisle narrower than 0.9 m (a red band) and a booth visitors cannot reach from the
   door are warned. **Save as** writes `venues/<name>/` (room.json and booths.json, the same schema; names are a-z, 0-9,

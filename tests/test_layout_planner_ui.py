@@ -1,10 +1,12 @@
 """Edit layout in a real browser: drag a booth, see the check, save under a name, switch the live crowd to it."""
 import json
 import os
+import shutil
 import socket
 import threading
 import time
 import urllib.request
+from pathlib import Path
 
 import pytest
 import uvicorn
@@ -102,3 +104,27 @@ def test_drag_save_and_switch(server, page):
     page.wait_for_function("document.getElementById('demo-map-sub').textContent.includes('Plan ui-plan')", timeout=5000)
     assert page.locator("#lp-panel").is_hidden()
     assert page.locator('#demo-l-furniture [data-booth]').count() == 8
+
+
+def test_legacy_desk_layout_renders_the_stage(server, page):
+    """A layout saved before the rename (room.json with "desk", no "stage") opens, and the map draws it as the Stage."""
+    base, layouts = server
+    folder = layouts / "old-desk"
+    shutil.copytree(Path(__file__).resolve().parents[1] / "venues" / "classroom_9x7", folder)
+    room = json.loads((folder / "room.json").read_text(encoding="utf-8"))
+    room["desk"] = room.pop("stage")
+    (folder / "room.json").write_text(json.dumps(room), encoding="utf-8")
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    page.goto(f"{base}/#demo")
+    page.locator("#demo-edit-layout").click()
+    page.locator("#lp-layout").wait_for(state="visible", timeout=10000)
+    page.locator("#lp-layout").select_option("old-desk")
+    page.locator('#demo-l-plan [data-part="stage"]').wait_for(state="visible", timeout=10000)     # the planner shows it
+    assert "Stage" in page.locator("#demo-l-plan .lp-stage-g").text_content()
+    page.locator("#lp-layout").select_option("old-desk")
+    page.locator("#lp-switch").click()                                          # run on it: the live map draws it
+    page.wait_for_function("document.getElementById('demo-feedback').textContent.includes('now uses old-desk')", timeout=5000)
+    assert page.locator("#lp-panel").is_hidden()
+    label = page.locator("#demo-l-furniture .dm-stage-label")
+    label.wait_for(state="attached", timeout=5000)
+    assert label.text_content() == "STAGE" and page.locator("#demo-l-furniture .dm-stage").count() == 1

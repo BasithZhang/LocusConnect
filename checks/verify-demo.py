@@ -642,7 +642,8 @@ def run(base_url, output):
                 wait_for(page, lambda: page.locator('#demo-map .dm-tag.is-sim').count() >= 5, '>= 5 simulated people', 60)
                 try:
                     for m in DENSITY_METHODS:
-                        page.click('#demo-method [data-method=%s]' % m)   # a segmented button row by the map
+                        page.click('#demo-tab-density')                   # the method row is in the side panel's Density tab
+                        page.click('#demo-method [data-method=%s]' % m)   # a segmented button row in that tab
                         wait_for(page, lambda m=m: ws_snapshot(base, 'simulation')['density']['method'] == m,
                                  'the hub using method ' + m, 10)
                         if m == 'kde':
@@ -799,10 +800,12 @@ def run(base_url, output):
                 ph = browser.new_page(viewport={'width': 390, 'height': 844})
                 try:
                     wait_for(page, lambda: page.locator('#demo-visitor-random').is_enabled(), 'Open as a random visitor enabled', 15)
+                    page.click('#demo-tab-booths')
                     page.locator('#demo-booth-rows tr[data-booth-row="startup"]').click()
                     page.wait_for_selector('#demo-booth-card .lb-now', state='visible', timeout=5000)
                     assert 'Demo captions' in page.locator('#demo-booth-card').inner_text()
                     shot(page, 'booth-card.png')
+                    page.click('#demo-tab-overview')                 # the visitor buttons are on the Overview tab
                     with page.expect_popup() as pop:
                         page.locator('#demo-visitor-random').click()
                     assert '/phone.html?tag=' in pop.value.url, pop.value.url

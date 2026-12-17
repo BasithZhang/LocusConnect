@@ -12,7 +12,7 @@ which is why it keeps sending. In the dashboard, switch to Real-time and turn Ac
 
 --walk: door, then the middle of each booth's presence strip in booths.json order, then the door again, at 1.2 m/s
 with 8 s standing at each booth (presence needs 4 s inside). Where a straight line would pass within 0.25 m of a table
-(or the desk), the route bends around the corners of that table instead, so the path never enters a table. The
+(or the stage), the route bends around the corners of that table instead, so the path never enters a table. The
 presence-strip centre of an island booth would fall on its table, so a point in the strip in front of it is used. It
 repeats until Ctrl+C (--once: one round).
 
@@ -98,8 +98,8 @@ def load_layout(venue_dir: Path = DEFAULT_VENUE) -> Layout:
     room = json.loads((Path(venue_dir) / "room.json").read_text(encoding="utf-8"))
     booths = json.loads((Path(venue_dir) / "booths.json").read_text(encoding="utf-8"))["booths"]
     obstacles: list[Rect] = []
-    if "desk" in room:
-        obstacles.append(tuple(float(v) for v in room["desk"]))
+    if room.get("stage") or room.get("desk"):          # "desk": layouts from before the rename
+        obstacles.append(tuple(float(v) for v in (room.get("stage") or room["desk"])))
     stops = []
     for bid, b in booths.items():
         table = tuple(float(v) for v in b["table"])
