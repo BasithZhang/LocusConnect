@@ -261,6 +261,16 @@
     });
   }
 
+  // The same, for one freshly added element and what is inside it (the live pages add a few nodes many times a second).
+  function applyTooltipsTo(node) {
+    Object.entries(TOOLTIPS).forEach(([selector, tip]) => {
+      try {
+        if (node.matches(selector) && !node.getAttribute('title')) node.title = tip;
+        node.querySelectorAll(selector).forEach(el => { if (!el.getAttribute('title')) el.title = tip; });
+      } catch (_) { /* a selector this browser does not know */ }
+    });
+  }
+
   // The control-title rule: every visible control in the top bar and on the current page has a title on
   // itself, on its <label>, or on its nearest [role=group].
   function untitledControls(asElements) {
@@ -304,7 +314,17 @@
     window.addEventListener('hashchange', refresh);
     const main = helpRoot();
     // Titles go on at once (live pages rebuild their controls several times a second); the glossary is debounced.
-    const onChange = () => { applyTooltips(document); later(); };
+    // The live map (an <svg>) and text-only changes add no controls, so they cost nothing here.
+    const inSvg = n => { const e = n.nodeType === 1 ? n : n.parentElement; return !!(e && e.closest && e.closest('svg')); };
+    const onChange = records => {
+      const real = records.filter(r => !inSvg(r.target));
+      if (!real.length) return;
+      const added = [];
+      for (const r of real) for (const n of r.addedNodes) if (n.nodeType === 1) added.push(n);
+      if (added.length > 12) applyTooltips(document);
+      else for (const n of added) applyTooltipsTo(n);
+      later();
+    };
     if (main) new MutationObserver(onChange).observe(main, { childList: true, subtree: true, characterData: true });
     const bar = document.querySelector('.topbar');
     if (bar) new MutationObserver(onChange).observe(bar, { childList: true, subtree: true });

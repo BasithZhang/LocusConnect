@@ -88,7 +88,7 @@
     }
   }
   function pressSpeed(n) {
-    $('demo-speed').querySelectorAll('[data-speed]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.speed) === n)));
+    $('demo-speed').querySelectorAll('[data-speed]').forEach(b => { const v = String(Number(b.dataset.speed) === n); if (b.getAttribute('aria-pressed') !== v) b.setAttribute('aria-pressed', v); });
   }
 
   function render(s) {

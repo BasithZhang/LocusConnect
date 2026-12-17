@@ -22,8 +22,21 @@
   const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const S = 100;                          // SVG user units per metre
   const u = m => Math.round(m * S * 10) / 10;
+  // Set markup only when it changed: the map re-renders several times a second, most layers rarely change.
+  const setHtml = (el, html) => { if (el && el.__html !== html) { el.__html = html; el.innerHTML = html; } };
   const fin = v => typeof v === 'number' && Number.isFinite(v);
-  const clock = t => fin(t) ? new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—';
+  const clockCache = new Map();
+  const clock = t => {
+    if (!fin(t)) return '—';
+    const k = Math.floor(t);
+    let v = clockCache.get(k);
+    if (v === undefined) {
+      v = new Date(k * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      if (clockCache.size > 400) clockCache.clear();
+      clockCache.set(k, v);
+    }
+    return v;
+  };
   const MAX_EVENTS = 60;
   const PLACE_EVERY_MS = 100;             // ~10 Hz while dragging
   const FEED_EMPTY = 'Nothing yet. Visits, crowding alerts, reviews and photos appear here as they happen.';
@@ -160,6 +173,31 @@
   }
 
   // ------------------------------------------------------------ frames
+  // A frame's data work (motion, events, caches) runs at once; the DOM work is drawn at most once per animation frame
+  // and the whole monitor at most 5 times a second (the dots keep moving every frame in animate()). Crowding alert
+  // outlines are the exception: they are redrawn at once when their set changes.
+  const RENDER_MS = 200;
+  let rafPending = 0, renderCost = 20, lastFull = 0, forceFull = false, trailTimer = 0, lastRenderMode = null;
+  function scheduleRender(force) {
+    if (force) forceFull = true;
+    if (!rafPending) rafPending = requestAnimationFrame(flushRender);
+  }
+  function flushRender() {
+    rafPending = 0;
+    const s = state.snapshot;
+    if (page.hidden || !built || !s) return;
+    const now = performance.now();
+    if (forceFull || now - lastFull >= Math.max(RENDER_MS, 3 * renderCost)) {
+      forceFull = false;
+      lastFull = now;
+      clearTimeout(trailTimer); trailTimer = 0;
+      render();
+      renderCost = renderCost * 0.7 + (performance.now() - now) * 0.3;
+    } else {
+      if (state.venue) renderAlerts(s);
+      if (!trailTimer) trailTimer = setTimeout(() => { trailTimer = 0; scheduleRender(false); }, Math.max(RENDER_MS, 3 * renderCost) - (now - lastFull) + 5);
+    }
+  }
   let lastMode = null, followPendingUntil = 0;
   function onFrame(snap) {
     if (lastMode !== null && snap.mode !== lastMode) {   // the other mode keeps separate data: start the view afresh
@@ -200,7 +238,7 @@
     for (const fn of listeners) {
       try { fn(snap); } catch (err) { console.error(err); }   // a faulty listener must not stop the monitor
     }
-    if (!page.hidden) render();
+    if (!page.hidden) scheduleRender(snap.mode !== lastRenderMode);
   }
   function clearFollowedCache() {
     state.followed.tag = null; state.followed.grid = null; state.followed.path = null; state.followed.pathSmooth = null;
@@ -642,7 +680,8 @@
   };
   const glossary = label => (window.LocusHelp && window.LocusHelp.GLOSSARY[label]) || '';
   const methodSentence = label => label === 'Grid' ? 'Counts people in each 0.5 m square of the floor.' : glossary(label);
-  const pressMethod = id => $('demo-method').querySelectorAll('[data-method]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.method === id)));
+  const setPressed = (b, on) => { const v = String(on); if (b.getAttribute('aria-pressed') !== v) b.setAttribute('aria-pressed', v); };
+  const pressMethod = id => $('demo-method').querySelectorAll('[data-method]').forEach(b => setPressed(b, b.dataset.method === id));
   const currentMethod = () => { const b = $('demo-method').querySelector('[aria-pressed=true]'); return b ? b.dataset.method : 'grid'; };
   function restoreDensity() {
     const d = state.snapshot && state.snapshot.density;
@@ -719,7 +758,7 @@
         '<polygon points="' + pts.map(p => u(p[0]) + ',' + u(p[1])).join(' ') + '"/>' +
         '<text class="dm-alert-label" x="' + u(cx) + '" y="' + (u(top) - 8) + '" text-anchor="middle">' + esc(label) + '</text></g>';
     }
-    $('demo-l-alerts').innerHTML = out;
+    setHtml($('demo-l-alerts'), out);
   }
   function setNoiseButtons(on) {
     $('demo-noise').querySelectorAll('[data-noise]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.noise === 'on') === on)));
@@ -768,6 +807,7 @@
     if (!built || !s) return;
     renderConnection();
     renderBar(s);
+    lastRenderMode = s.mode;
     renderMap(s);
     fitLabels();
     renderBooths(s);
@@ -925,19 +965,32 @@
 
   // Every animation frame: move each dot (and the true-position marks) to where it is drawn now, and end the trail at it.
   let animating = false;
-  function animate() {
+  const setT = (g, p) => {
+    const t = 'translate(' + u(p[0]) + ' ' + u(p[1]) + ')';
+    if (g.__t !== t) { g.__t = t; g.setAttribute('transform', t); }
+  };
+  // Load governor: a dot update costs layout and paint of the whole map. Measure how long the page took to come back
+  // after the last one (the next frame's time) and leave about twice that before the next, so a slow computer keeps
+  // answering clicks and scrolling at a steady frame rate while the dots move a little less often.
+  let lastUpdateTs = 0, updateCost = 16.7, afterUpdate = false;
+  function animate(ts) {
     requestAnimationFrame(animate);
-    if (page.hidden || !built || !motion || !state.snapshot) return;
+    if (afterUpdate) { updateCost = updateCost * 0.7 + Math.min(400, ts - lastUpdateTs) * 0.3; afterUpdate = false; }
+    if (document.hidden || page.hidden || !built || !motion || !state.snapshot) return;
+    // With a big crowd every move re-lays-out and repaints the map: draw the dots at ~30 per second (positions come
+    // from the clock, so the motion stays smooth) and keep the main thread free for the rest of the page.
+    if (tagEls.size > 30 && ts - lastUpdateTs < Math.min(300, 2.2 * updateCost)) return;
+    lastUpdateTs = ts; afterUpdate = true;
     const now = nowS();
     for (const g of $('demo-l-tags').children) {
       const tag = g.getAttribute('data-tag');
       if (heldPos(tag)) continue;
       const p = motion.pos(tag, now);
-      if (p) g.setAttribute('transform', 'translate(' + u(p[0]) + ' ' + u(p[1]) + ')');
+      if (p) setT(g, p);
     }
     for (const g of $('demo-l-truth').children) {
       const p = truthMotion.pos(g.getAttribute('data-truth'), now);
-      if (p) g.setAttribute('transform', 'translate(' + u(p[0]) + ' ' + u(p[1]) + ')');
+      if (p) setT(g, p);
     }
     const tail = $('demo-path-tail');
     if (tail) {
@@ -951,6 +1004,18 @@
     if (animating) return;
     animating = true;
     requestAnimationFrame(animate);
+  }
+
+  // Keep one SVG element per key under `layer`: create new ones, drop the gone ones, call fill(key, el, isNew) for each.
+  const tagEls = new Map(), truthEls = new Map(), rawEls = new Map();
+  function syncKeyed(layer, store, keys, fill, tagName) {
+    const want = new Set(keys);
+    for (const [k, el] of store) if (!want.has(k)) { el.remove(); store.delete(k); }
+    for (const k of keys) {
+      let el = store.get(k), isNew = false;
+      if (!el) { el = document.createElementNS('http://www.w3.org/2000/svg', tagName || 'g'); store.set(k, el); layer.appendChild(el); isNew = true; }
+      fill(k, el, isNew);
+    }
   }
 
   function renderMap(s) {
@@ -979,8 +1044,8 @@
       hl += '<rect x="' + u(x0) + '" y="' + u(y0) + '" width="' + u(x1 - x0) + '" height="' + u(y1 - y0) + '" rx="6" class="dm-area-on"/>';
       counts += '<g transform="translate(' + (u(x0) + 19) + ' ' + (u(y0) + 19) + ')"><circle r="15" class="dm-count"/><text y="5" text-anchor="middle" class="dm-count-text">' + n + '</text><title>' + esc(b.name) + ': ' + n + ' at the booth now</title></g>';
     }
-    $('demo-l-booths').innerHTML = hl;
-    $('demo-l-counts').innerHTML = counts;
+    setHtml($('demo-l-booths'), hl);
+    setHtml($('demo-l-counts'), counts);
 
     // heatmap, then the crowding alert outlines (shown in every heatmap mode: they are a safety signal)
     renderHeat(s);
@@ -998,68 +1063,91 @@
       const end = tp.end, ft = tags.find(t => t.tag === followTag);
       if (end && ft && fin(ft.x)) pathSvg += '<path id="demo-path-tail" class="dm-path" d="" data-tag="' + esc(followTag) + '" data-x="' + u(end[0]) + '" data-y="' + u(end[1]) + '"/>';
     }
-    $('demo-l-path').innerHTML = pathSvg;
+    setHtml($('demo-l-path'), pathSvg);
 
-    // truth overlay
-    let tr = '';
-    if (state.showTruth) {
-      const now = nowS();
-      for (const t of s.truth || []) {
-        if (!fin(t.x) || !fin(t.y)) continue;
-        const p = (truthMotion && truthMotion.pos(t.tag, now)) || [t.x, t.y];
-        tr += '<g data-truth="' + esc(t.tag) + '" transform="translate(' + u(p[0]) + ' ' + u(p[1]) + ')"><path d="M-7 -7L7 7M7 -7L-7 7" class="dm-truth"/></g>';
-      }
-    }
-    $('demo-l-truth').innerHTML = tr;
+    // truth overlay: one element per person, kept between frames (animate() moves them)
+    const truthLayer = $('demo-l-truth');
+    const truthNow = state.showTruth ? (s.truth || []).filter(t => fin(t.x) && fin(t.y)) : [];
+    const truthByTag = new Map(truthNow.map(t => [t.tag, t]));
+    syncKeyed(truthLayer, truthEls, truthNow.map(t => t.tag), (tag, g, isNew) => {
+      if (!isNew) return;
+      const t = truthByTag.get(tag);
+      const p = (truthMotion && truthMotion.pos(tag, nowS())) || [t.x, t.y];
+      g.setAttribute('data-truth', tag);
+      g.setAttribute('transform', 'translate(' + u(p[0]) + ' ' + u(p[1]) + ')');
+      g.innerHTML = '<path d="M-7 -7L7 7M7 -7L-7 7" class="dm-truth"/>';
+    });
 
     // intentions of the simulated people (from the simulator's truth), shown as a coloured ring
     const intentOf = new Map();
     for (const t of s.truth || []) if (t.intent && INTENTS[t.intent]) intentOf.set(t.tag, t.intent);
     renderIntentLegend(intentOf);
 
-    // tags (followed one last, so it is on top)
+    // tags (followed one last, so it is on top): one <g> per person, kept between frames. Only a new person gets a
+    // position here (animate() moves them every frame); the markup is rebuilt only when what it shows changes.
     const ordered = tags.slice().sort((a, b) => (a.tag === followTag) - (b.tag === followTag));
-    let tg = '', raw = '';
     const noFix = [];
     const showRaw = s.noise !== false && !!motion;
+    const seenTags = [], rawNow = [];
     for (const t of ordered) {
-      if (showRaw && fin(t.x) && fin(t.y) && !heldPos(t.tag)) raw += '<circle cx="' + u(t.x) + '" cy="' + u(t.y) + '" r="4" class="dm-raw"/>';
+      if (showRaw && fin(t.x) && fin(t.y) && !heldPos(t.tag)) rawNow.push(t);
       const p = tagPos(t);
       if (!p) { noFix.push(t); continue; }
-      const x = u(p[0]), y = u(p[1]);
       const isF = t.tag === followTag;
       const isT = isTestOwned(t.tag);
       const cls = 'dm-tag ' + (t.kind === 'simulated' ? 'is-sim' : 'is-actual') + (isF ? ' is-followed' : '') + (isT ? ' is-test' : '');
       const intent = t.kind === 'simulated' ? intentOf.get(t.tag) : null;
       const label = esc(t.tag) + ' · ' + (t.kind === 'simulated' ? 'simulated' : 'actual') + (intent ? ' · ' + esc(INTENTS[intent].name) : '') + (t.booth ? ' · at ' + esc(boothName(t.booth)) : '') + (isT ? ' · test tag (drag, or arrow keys)' : isF ? ' · followed (drag to move)' : ' · click to follow');
-      tg += '<g class="' + cls + '" data-tag="' + esc(t.tag) + '" transform="translate(' + x + ' ' + y + ')"><title>' + label + '</title>' +
+      const inner = '<title>' + label + '</title>' +
         '<circle r="' + (isF ? 32 : 24) + '" class="dm-hit"/>' +
         (isF ? '<circle r="25" class="dm-ring"/>' : '') +
         (intent && state.showIntent ? '<circle r="17" class="dm-intent is-' + intent + '"/>' : '') +
         '<circle r="12" class="dm-dot"/>' +
-        (isF ? '<text y="-34" text-anchor="middle" class="dm-tag-label">' + esc(t.tag) + '</text>' : '') + '</g>';
+        (isF ? '<text y="-34" text-anchor="middle" class="dm-tag-label">' + esc(t.tag) + '</text>' : '');
+      seenTags.push([t.tag, cls, inner, p, isF]);
     }
-    $('demo-l-tags').innerHTML = tg;
-    $('demo-l-raw').innerHTML = raw;
+    const seenByTag = new Map(seenTags.map(r => [r[0], r]));
+    syncKeyed($('demo-l-tags'), tagEls, seenTags.map(x => x[0]), (tag, g, isNew) => {
+      const x = seenByTag.get(tag);
+      if (isNew) {
+        g.setAttribute('data-tag', tag);
+        g.setAttribute('transform', 'translate(' + u(x[3][0]) + ' ' + u(x[3][1]) + ')');
+      }
+      if (g.__cls !== x[1]) { g.__cls = x[1]; g.setAttribute('class', x[1]); }
+      if (g.__inner !== x[2]) {
+        g.__inner = x[2];
+        g.innerHTML = x[2];
+        if (x[4] && g.nextSibling) g.parentNode.appendChild(g);     // the followed one goes on top
+      }
+    });
+    const rawLayer = $('demo-l-raw');
+    const rawByTag = new Map(rawNow.map(t => [t.tag, t]));
+    syncKeyed(rawLayer, rawEls, rawNow.map(t => t.tag), (tag, c, isNew) => {
+      if (isNew) { c.setAttribute('r', '4'); c.setAttribute('class', 'dm-raw'); }
+      const t = rawByTag.get(tag);
+      const cx = String(u(t.x)), cy = String(u(t.y));
+      if (c.__cx !== cx) { c.__cx = cx; c.setAttribute('cx', cx); }
+      if (c.__cy !== cy) { c.__cy = cy; c.setAttribute('cy', cy); }
+    }, 'circle');
     renderTestTrue();
 
     // side panel
     const ft = tags.find(t => t.tag === followTag);
     const fEl = $('demo-followed');
-    if (!followTag) fEl.innerHTML = '<span class="demo-muted">Nobody. Click a tag on the map.</span>';
-    else if (!ft) fEl.innerHTML = '<strong>' + esc(followTag) + '</strong><span class="demo-muted">Not seen right now</span>';
+    if (!followTag) setHtml(fEl, '<span class="demo-muted">Nobody. Click a tag on the map.</span>');
+    else if (!ft) setHtml(fEl, '<strong>' + esc(followTag) + '</strong><span class="demo-muted">Not seen right now</span>');
     else {
-      fEl.innerHTML = '<strong>' + esc(ft.tag) + '</strong><span class="demo-muted">' + (ft.kind === 'simulated' ? 'Simulated person' : 'Actual tag') + '</span>' +
-        '<span>' + (tagPos(ft) ? (ft.booth ? 'At ' + esc(boothName(ft.booth)) : 'Walking') : 'No fix') + '</span>';
+      setHtml(fEl, '<strong>' + esc(ft.tag) + '</strong><span class="demo-muted">' + (ft.kind === 'simulated' ? 'Simulated person' : 'Actual tag') + '</span>' +
+        '<span>' + (tagPos(ft) ? (ft.booth ? 'At ' + esc(boothName(ft.booth)) : 'Walking') : 'No fix') + '</span>');
     }
     renderVisitorButtons();
     $('demo-nofix-block').hidden = !noFix.length;
-    $('demo-nofix').innerHTML = noFix.map(t => '<span class="demo-nofix-item">' + esc(t.tag) + ' <small>no fix · ' + (fin(t.age) ? t.age.toFixed(1) + ' s' : '—') + '</small></span>').join('');
+    setHtml($('demo-nofix'), noFix.map(t => '<span class="demo-nofix-item">' + esc(t.tag) + ' <small>no fix · ' + (fin(t.age) ? t.age.toFixed(1) + ' s' : '—') + '</small></span>').join(''));
 
     const key = $('demo-heat-key');
-    if (state.heatMode === 'followed') key.innerHTML = '<span class="demo-ramp is-follow"></span><span class="demo-ramp-label"><span>brief</span><span>long stay</span></span>';
-    else if (state.heatMode === 'crowd') key.innerHTML = '<span class="demo-ramp is-crowd"></span><span class="demo-ramp-label"><span>few</span><span>crowded</span></span>';
-    else key.innerHTML = '';
+    if (state.heatMode === 'followed') setHtml(key, '<span class="demo-ramp is-follow"></span><span class="demo-ramp-label"><span>brief</span><span>long stay</span></span>');
+    else if (state.heatMode === 'crowd') setHtml(key, '<span class="demo-ramp is-crowd"></span><span class="demo-ramp-label"><span>few</span><span>crowded</span></span>');
+    else setHtml(key, '');
   }
 
   function renderIntentLegend(intentOf) {
@@ -1076,7 +1164,10 @@
       esc(INTENTS[k].name) + ' <span class="demo-muted">' + (n[k] || 0) + '</span></li>').join('');
   }
 
-  let heatKey = '';
+  // The heat grid is painted into a tiny canvas (one pixel per cell), smoothed up once and shown as ONE <image>: no
+  // hundreds of <rect>s under a map-wide SVG blur. Repainted at most 4 times a second.
+  let heatKey = '', heatAt = 0, heatCanvas = null, heatBig = null;
+  const HEAT_RGB = { crowd: [37, 99, 235], followed: [220, 90, 64] };
   function renderHeat(s) {
     const layer = $('demo-l-heat');
     let grid = null, cell = 0.25, kind = state.heatMode;
@@ -1086,28 +1177,54 @@
     // repaint only when the grid object changed (the followed grid arrives at most once per second)
     const k = kind + '|' + (grid ? '' : 'none');
     if (grid && grid === renderHeat.lastGrid && k === heatKey) return;
+    const now = performance.now();
+    if (grid && k === heatKey && now - heatAt < 250) return;     // at most 4 repaints a second
+    heatAt = now;
     renderHeat.lastGrid = grid;
     heatKey = k;
-    if (!grid || kind === 'off') { layer.innerHTML = ''; return; }
+    if (!grid || kind === 'off') { setHtml(layer, ''); return; }
     let max = 0;
     for (const row of grid) for (const val of row) if (fin(val) && val > max) max = val;
-    if (max <= 0) { layer.innerHTML = ''; return; }
+    if (max <= 0) { setHtml(layer, ''); return; }
     // Grid keeps today's colour scale; the smooth methods scale to twice the alert level
     const d = s.density;
     const smooth = d && d.field && d.method !== 'grid';
     const scale = kind === 'crowd' ? Math.max(max, smooth ? 2 * (d.threshold || 2) : 8) : max;
-    const w = u(cell);
-    let out = '<g filter="url(#' + (kind === 'crowd' ? 'demo-blur-crowd' : 'demo-blur-follow') + ')" class="' + (kind === 'crowd' ? 'dm-heat-crowd' : 'dm-heat-follow') + '">';
-    for (let r = 0; r < grid.length; r++) {
+    const rows = grid.length, cols = Math.max(...grid.map(r => r.length));
+    if (!heatCanvas) { heatCanvas = document.createElement('canvas'); heatBig = document.createElement('canvas'); }
+    heatCanvas.width = cols; heatCanvas.height = rows;
+    const ctx = heatCanvas.getContext('2d');
+    const img = ctx.createImageData(cols, rows);
+    const rgb = HEAT_RGB[kind === 'crowd' ? 'crowd' : 'followed'];
+    for (let r = 0; r < rows; r++) {
       const row = grid[r];
       for (let c = 0; c < row.length; c++) {
         const val = row[c];
         if (!fin(val) || val <= 0) continue;
         const o = kind === 'crowd' ? Math.min(0.7, 0.12 + 0.6 * (val / scale)) : 0.1 + 0.72 * Math.sqrt(val / scale);
-        out += '<rect x="' + u(c * cell) + '" y="' + u(r * cell) + '" width="' + w + '" height="' + w + '" fill-opacity="' + o.toFixed(2) + '"/>';
+        const i = (r * cols + c) * 4;
+        img.data[i] = rgb[0]; img.data[i + 1] = rgb[1]; img.data[i + 2] = rgb[2]; img.data[i + 3] = Math.round(o * 255);
       }
     }
-    layer.innerHTML = out + '</g>';
+    ctx.putImageData(img, 0, 0);
+    const K = 6;                                              // smooth the cells up (bilinear) into a soft picture
+    heatBig.width = cols * K; heatBig.height = rows * K;
+    const bg = heatBig.getContext('2d');
+    bg.imageSmoothingEnabled = true; bg.imageSmoothingQuality = 'high';
+    bg.drawImage(heatCanvas, 0, 0, cols * K, rows * K);
+    const w = u(cols * cell), h = u(rows * cell);
+    let image = layer.firstChild;
+    if (!image || image.tagName !== 'image') {
+      layer.innerHTML = '';
+      layer.__html = null;
+      image = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+      image.setAttribute('preserveAspectRatio', 'none');
+      image.setAttribute('class', 'dm-heat-img');
+      layer.appendChild(image);
+    }
+    image.setAttribute('width', w); image.setAttribute('height', h);
+    image.setAttribute('x', 0); image.setAttribute('y', 0);
+    image.setAttribute('href', heatBig.toDataURL('image/png'));
   }
 
   // ------------------------------------------------------------ phone as a simulated visitor (organizer pages only)
@@ -1396,10 +1513,10 @@
   function renderTestTrue() {
     const layer = $('demo-l-test');
     if (!layer) return;
-    layer.innerHTML = testNames().map(n => {
+    setHtml(layer, testNames().map(n => {
       const p = window.LocusTestTag.get(n);
       return p ? '<circle class="dm-testtrue" cx="' + u(p[0]) + '" cy="' + u(p[1]) + '" r="20"><title>' + esc(n) + ' true position</title></circle>' : '';
-    }).join('');
+    }).join(''));
   }
   function typingTarget(el) {
     if (!el || !el.tagName) return false;

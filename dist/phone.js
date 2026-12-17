@@ -340,6 +340,14 @@
     }
 
     // ------------------------------------------------ frames
+    // Embedded in the organizer page the phone is a side view of a 20 Hz stream: redraw it at most 5 times a second.
+    let lastDraw = 0, drawTimer = 0;
+    function renderSoon() {
+      if (standalone) { render(); return; }
+      const now = performance.now();
+      if (now - lastDraw >= 200) { lastDraw = now; clearTimeout(drawTimer); drawTimer = 0; render(); return; }
+      if (!drawTimer) drawTimer = setTimeout(() => { drawTimer = 0; lastDraw = performance.now(); render(); }, 200 - (now - lastDraw) + 5);
+    }
     function onFrame(snap) {
       if (st.mode !== null && snap.mode !== st.mode) { resetSession(); toast('Switched to ' + (MODE_LABEL[snap.mode] || snap.mode) + '.'); }
       st.mode = snap.mode;
@@ -391,7 +399,7 @@
         }
         if (t) st.firstFrame = false;
       }
-      render();
+      renderSoon();
     }
 
     // ------------------------------------------------ render
