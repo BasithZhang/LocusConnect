@@ -354,3 +354,11 @@ def test_sixty_people_no_overlaps(sixty_people_frames):
                    "JuPedSim model (controller ruling, natural-crowd T7); Task 9 adds a hard bound for the chosen model")
 def test_sixty_people_no_stuck(sixty_people_frames):
     assert cm.stuck_agents(sixty_people_frames) == 0
+
+
+def test_sixty_people_stuck_bound(sixty_people_frames):
+    """Regression bound on DEFAULT_MODEL (cfsm) at 60 people, seed 37, 180 s. Measured stuck on seeds 37-42:
+    12, 25, 15, 16, 11, 15 (worst 25). Bound = worst + 2 (controller ruling T9)."""
+    from backend.live_crowd import DEFAULT_MODEL
+    assert DEFAULT_MODEL == "cfsm"
+    assert cm.stuck_agents(sixty_people_frames) <= 27

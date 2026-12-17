@@ -313,27 +313,32 @@ deployment, authentication, cloud database, or tracking of real participants.
 ## Crowd realism (live simulator)
 
 <!-- crowd-realism:start -->
-Model: **sfm** (fallback: no). lowest accel p95 (1.90 vs cfsm 6.72) among clean models.
+Model: **cfsm** (fallback: yes). no model beat cfsm cleanly (avm: overlaps 2; sfm: excluded (standing people pushed 0.4-0.8 m by passers-by; spec says shuffle within 0.3 m); cfsm_v3: overlaps 705, stuck 95 above cfsm 53).
 
-| Measure | Old crowd | New crowd (sfm) | Target | Met |
+| Measure | Old crowd | New crowd (cfsm) | Target | Met |
 |---|---|---|---|---|
-| Walking speed sd (m/s) | 0.17 | 0.24 | >= 0.15 | yes |
-| Acceleration p95 (m/s^2) | 9.29 | 1.90 | below old crowd | yes |
-| Sharp turns per min | 48.98 | 5.46 | - | - |
+| Walking speed sd (m/s) | 0.22 | 0.21 | >= 0.15 | yes |
+| Acceleration p95 (m/s^2) | 8.81 | 8.47 | below old crowd | yes |
+| Sharp turns per min | 77.68 | 21.99 | - | - |
 | Overlaps | 0 | 0 | 0 | yes |
-| Stuck people | 0 | 0 | 0 | yes |
-| Share in groups | 0.00 | 0.80 | about 0.4 | - |
-| Dwell median (s) | 25.15 | 23.07 | 45 +/- 9 | no |
-| Dwell KS distance | 0.80 | 0.85 | <= 0.15 | no |
-| Sim ms per step | 0.28 | 2.76 | <= 15 | yes |
+| Stuck people | 94 | 53 | below old crowd | yes |
+| Stuck agents (spec target 0) | 94 | 53 | 0 | no |
+| Share in groups | 0.00 | 0.64 | about 0.4 | - |
+| Dwell median (s) | 65.47 | 43.06 | 45 +/- 9 | yes |
+| Dwell KS distance | 0.26 | 0.13 | <= 0.15 | yes |
+| Sim ms per step | 1.01 | 10.55 | <= 15 | yes |
+
+Excluded: sfm (standing people pushed 0.4-0.8 m by passers-by; spec says shuffle within 0.3 m).
+
+Ruling: the spec's 0 stuck is not reachable in this venue by any JuPedSim model, so the model is chosen on stuck no worse than cfsm and judged on stuck below the old crowd.
 
 Benchmark per model:
 
-- classic: accel p95 9.29, sharp turns/min 48.98, overlaps 0, stuck 0, ms/step 0.28
-- cfsm: accel p95 6.72, sharp turns/min 10.86, overlaps 0, stuck 0, ms/step 2.64
-- avm: accel p95 2.75, sharp turns/min 6.59, overlaps 0, stuck 0, ms/step 3.68
-- sfm: accel p95 1.90, sharp turns/min 5.46, overlaps 0, stuck 0, ms/step 2.76
-- cfsm_v3: accel p95 6.98, sharp turns/min 8.73, overlaps 0, stuck 0, ms/step 2.73
+- classic: accel p95 8.81, sharp turns/min 77.68, overlaps 0, stuck 94, ms/step 1.01, failed steps 2
+- cfsm: accel p95 8.47, sharp turns/min 21.99, overlaps 0, stuck 53, ms/step 10.55
+- avm: accel p95 5.93, sharp turns/min 6.25, overlaps 2, stuck 52, ms/step 8.62
+- sfm: accel p95 2.79, sharp turns/min 17.97, overlaps 0, stuck 24, ms/step 10.48
+- cfsm_v3: accel p95 5.94, sharp turns/min 3.70, overlaps 705, stuck 95, ms/step 14.99
 
-Regenerate: `.venv/Scripts/python.exe scripts/crowd_realism.py --seeds 1 --seconds 60 --people 10`
+Regenerate: `.venv/Scripts/python.exe scripts/crowd_realism.py --seeds 3 --seconds 420 --people 40`
 <!-- crowd-realism:end -->
