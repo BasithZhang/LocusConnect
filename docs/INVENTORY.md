@@ -155,6 +155,7 @@ design documents are listed once below. Generated evidence folders are one row e
 | `backend/svg_charts.py` | Live demo | Inline SVG charts for `backend/report_html.py` | keep |
 | `backend/roles.py` | Live demo | Exhibitor codes and the attendee and exhibitor frames; `backend/attendee_api.py`, `backend/role_api.py`, `tests/test_roles.py` | keep |
 | `backend/role_api.py` | Live demo | `/ws/attendee`, `/ws/exhibitor`, `/exhibitor`, `/api/exhibitor/*`, `/api/demo/links`, `/api/demo/events`, `/api/attendee/people`, `/reports/*`; registered by `backend/attendee_api.py` | keep |
+| `dist/live-motion.js` | Live demo | Display smoothing of the Live demo map (dots glide between frames, alpha-beta filter with noise On, curved trails); `dist/index.html`, `dist/demo.js`, `tests/test_live_motion_ui.py` | keep |
 | `dist/organizer.js` | Live demo | Organizer app additions on `#demo` (Safety, Air, Trends, Reports & links, End event); `dist/index.html`, `tests/test_organizer_ui.py` | keep |
 | `dist/role-pages.js` | Live demo | The dashboard's Exhibitor and Attendee pages (`#exhibitor`, `#attendee`); `dist/index.html`, `tests/test_role_pages_ui.py` | keep |
 | `dist/exhibitor.html`, `dist/exhibitor.js`, `dist/exhibitor.css` | Live demo | The Exhibitor app, served at `/exhibitor` by `backend/role_api.py`; `tests/test_exhibitor_ui.py`, `checks/verify-demo.py` | keep |

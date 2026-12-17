@@ -40,6 +40,11 @@
     events: [],                           // accumulated arrive events (client-side), newest first
     followed: { tag: null, grid: null, path: null, cell: 0.25 },
   };
+  // Display smoothing (dist/live-motion.js): dots glide between the 10 Hz frames, noisy fixes are filtered. Display only.
+  const Motion = window.LocusMotion;
+  const motion = Motion ? Motion.create() : null;
+  const truthMotion = Motion ? Motion.create() : null;
+  const nowS = () => performance.now() / 1000;
 
   // ------------------------------------------------------------ control API
   async function control(action, body) {
@@ -129,6 +134,7 @@
     buildShell();
     loadVenue();
     connect();
+    startAnimation();
   }
 
   // ------------------------------------------------------------ frames
@@ -138,8 +144,14 @@
       state.events = [];
       clearFollowedCache();
       endDrag(false);
+      if (motion) { motion.clear(); truthMotion.clear(); }
     }
     lastMode = snap.mode;
+    if (motion) {
+      const now = nowS();
+      motion.update(snap.tags, snap.noise !== false, now);
+      truthMotion.update(snap.truth || [], false, now);
+    }
     state.snapshot = snap;
     if (window.LocusTestTag) window.LocusTestTag.setNoise(snap.noise !== false);
     syncModeBadge();
@@ -256,13 +268,14 @@
                 '<defs><filter id="demo-blur-crowd" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="9"/></filter>' +
                 '<filter id="demo-blur-follow" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="4"/></filter></defs>' +
                 '<g id="demo-l-base"></g><g id="demo-l-booths"></g><g id="demo-l-heat"></g><g id="demo-l-furniture"></g><g id="demo-l-alerts"></g>' +
-                '<g id="demo-l-counts"></g><g id="demo-l-path"></g><g id="demo-l-truth"></g><g id="demo-l-test"></g><g id="demo-l-tags"></g>' +
+                '<g id="demo-l-counts"></g><g id="demo-l-path"></g><g id="demo-l-truth"></g><g id="demo-l-test"></g><g id="demo-l-raw"></g><g id="demo-l-tags"></g>' +
               '</svg><span class="demo-offline" id="demo-offline" hidden>Disconnected · reconnecting…</span></div>' +
               '<aside class="demo-map-side" aria-label="Map legend and followed person">' +
                 '<div class="demo-side-block"><span class="mini-label">FOLLOWED</span><div id="demo-followed">Nobody yet</div></div>' +
                 '<div class="demo-side-block"><span class="mini-label">LEGEND</span><ul class="demo-legend">' +
                   '<li><i class="lg-actual"></i>Actual tag</li><li><i class="lg-sim"></i>Simulated person</li>' +
                   '<li><i class="lg-follow"></i>Followed · drag to move</li><li><i class="lg-truth"></i>True position</li>' +
+                  '<li title="With UWB noise On each dot shows a smoothed estimate of where the person is; the faint small dot is the raw, noisy UWB reading. Density, alerts and visits use the readings, not the smoothing."><i class="lg-raw"></i>Raw UWB reading (noise On); the dot is smoothed</li>' +
                   '<li><i class="lg-area"></i>Booth presence area</li><li><i class="lg-anchor"></i>UWB anchor</li></ul>' +
                   '<div class="demo-heat-key" id="demo-heat-key"></div></div>' +
                 '<div class="demo-side-block" id="demo-safety-block"><span class="mini-label">SAFETY</span>' +
@@ -693,10 +706,46 @@
     people.disabled = rt && !s.sources.simulated;
   }
 
+  function heldPos(tag) {     // where the presenter holds (or just dropped) a dragged tag
+    if (drag && drag.tag === tag && drag.moved) return [drag.x, drag.y];
+    if (dropped && dropped.tag === tag && Date.now() < dropped.until) return [dropped.x, dropped.y];
+    return null;
+  }
   function tagPos(t) {
-    if (drag && drag.tag === t.tag && drag.moved) return [drag.x, drag.y];
-    if (dropped && dropped.tag === t.tag && Date.now() < dropped.until) return [dropped.x, dropped.y];
-    return fin(t.x) && fin(t.y) ? [t.x, t.y] : null;
+    const held = heldPos(t.tag);
+    if (held) { if (motion) motion.hold(t.tag, held[0], held[1], nowS()); return held; }
+    if (!fin(t.x) || !fin(t.y)) return null;
+    return (motion && motion.pos(t.tag, nowS())) || [t.x, t.y];
+  }
+
+  // Every animation frame: move each dot (and the true-position marks) to where it is drawn now, and end the trail at it.
+  let animating = false;
+  function animate() {
+    requestAnimationFrame(animate);
+    if (page.hidden || !built || !motion || !state.snapshot) return;
+    const now = nowS();
+    for (const g of $('demo-l-tags').children) {
+      const tag = g.getAttribute('data-tag');
+      if (heldPos(tag)) continue;
+      const p = motion.pos(tag, now);
+      if (p) g.setAttribute('transform', 'translate(' + u(p[0]) + ' ' + u(p[1]) + ')');
+    }
+    for (const g of $('demo-l-truth').children) {
+      const p = truthMotion.pos(g.getAttribute('data-truth'), now);
+      if (p) g.setAttribute('transform', 'translate(' + u(p[0]) + ' ' + u(p[1]) + ')');
+    }
+    const tail = $('demo-path-tail');
+    if (tail) {
+      const tag = tail.getAttribute('data-tag');
+      const p = heldPos(tag) || motion.pos(tag, now);
+      const x0 = Number(tail.getAttribute('data-x')), y0 = Number(tail.getAttribute('data-y'));
+      tail.setAttribute('d', p ? 'M' + x0 + ' ' + y0 + 'L' + u(p[0]) + ' ' + u(p[1]) : '');
+    }
+  }
+  function startAnimation() {
+    if (animating) return;
+    animating = true;
+    requestAnimationFrame(animate);
   }
 
   function renderMap(s) {
@@ -732,35 +781,38 @@
     renderHeat(s);
     renderAlerts(s);
 
-    // followed trail on top
+    // followed trail on top: a smooth curve; with noise On through the same filter as the dot, so it shows the walk
     const path = state.followed.path;
     let pathSvg = '';
     if (followTag && path && path.length > 1 && state.heatMode !== 'off') {
-      const raw = path.filter(p => fin(p[0]) && fin(p[1]));
-      const pts = raw.map((p, i) => {          // 5-point moving average: the line shows the walk, not the UWB noise
-        const w = raw.slice(Math.max(0, i - 2), i + 3);
-        return u(w.reduce((a, q) => a + q[0], 0) / w.length) + ',' + u(w.reduce((a, q) => a + q[1], 0) / w.length);
-      }).join(' ');
-      pathSvg = '<polyline points="' + pts + '" class="dm-path"/>';
+      const noisy = s.noise !== false;
+      const pts = Motion ? Motion.smoothTrail(path, noisy) : path.filter(p => fin(p[0]) && fin(p[1])).map(p => [p[0], p[1]]);
+      const d = Motion ? Motion.curvePath(pts, u) : 'M' + pts.map(p => u(p[0]) + ' ' + u(p[1])).join('L');
+      pathSvg = '<path d="' + d + '" class="dm-path"/>';
+      const end = pts[pts.length - 1];
+      if (end) pathSvg += '<path id="demo-path-tail" class="dm-path" d="" data-tag="' + esc(followTag) + '" data-x="' + u(end[0]) + '" data-y="' + u(end[1]) + '"/>';
     }
     $('demo-l-path').innerHTML = pathSvg;
 
     // truth overlay
     let tr = '';
     if (state.showTruth) {
+      const now = nowS();
       for (const t of s.truth || []) {
         if (!fin(t.x) || !fin(t.y)) continue;
-        const x = u(t.x), y = u(t.y);
-        tr += '<path d="M' + (x - 7) + ' ' + (y - 7) + 'L' + (x + 7) + ' ' + (y + 7) + 'M' + (x + 7) + ' ' + (y - 7) + 'L' + (x - 7) + ' ' + (y + 7) + '" class="dm-truth"/>';
+        const p = (truthMotion && truthMotion.pos(t.tag, now)) || [t.x, t.y];
+        tr += '<g data-truth="' + esc(t.tag) + '" transform="translate(' + u(p[0]) + ' ' + u(p[1]) + ')"><path d="M-7 -7L7 7M7 -7L-7 7" class="dm-truth"/></g>';
       }
     }
     $('demo-l-truth').innerHTML = tr;
 
     // tags (followed one last, so it is on top)
     const ordered = tags.slice().sort((a, b) => (a.tag === followTag) - (b.tag === followTag));
-    let tg = '';
+    let tg = '', raw = '';
     const noFix = [];
+    const showRaw = s.noise !== false && !!motion;
     for (const t of ordered) {
+      if (showRaw && fin(t.x) && fin(t.y) && !heldPos(t.tag)) raw += '<circle cx="' + u(t.x) + '" cy="' + u(t.y) + '" r="4" class="dm-raw"/>';
       const p = tagPos(t);
       if (!p) { noFix.push(t); continue; }
       const x = u(p[0]), y = u(p[1]);
@@ -775,6 +827,7 @@
         (isF ? '<text y="-34" text-anchor="middle" class="dm-tag-label">' + esc(t.tag) + '</text>' : '') + '</g>';
     }
     $('demo-l-tags').innerHTML = tg;
+    $('demo-l-raw').innerHTML = raw;
     renderTestTrue();
 
     // side panel
