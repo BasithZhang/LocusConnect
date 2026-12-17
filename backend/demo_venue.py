@@ -81,6 +81,7 @@ class DemoVenue:
     anchors: list[tuple[float, float, float]]
     alignment: dict[str, Alignment] = field(default_factory=dict)
     presence: PresenceRules = field(default_factory=PresenceRules)
+    height: float = 3.0  # room height in metres (room.json "height", optional): the estimated air's volume
 
 
 def _read(path: Path) -> dict:
@@ -114,6 +115,24 @@ def booth_capacity(b: Booth) -> int:
     return b.capacity if b.capacity is not None else max(1, round(strip_area(b) / CAPACITY_M2))
 
 
+_HEIGHT_ERROR = "room height must be a number of metres above 0 and at most 20"
+
+
+def _height(raw) -> float:
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not math.isfinite(raw) or not 0 < raw <= 20:
+        raise ValueError(_HEIGHT_ERROR)
+    return float(raw)
+
+
+def door_width(venue: DemoVenue) -> float:
+    return venue.door[1] - venue.door[0]
+
+
+def door_distance(venue: DemoVenue, x: float, y: float) -> float:
+    """Distance from (x, y) to the door segment on the wall y = 0."""
+    return Rect(venue.door[0], 0.0, venue.door[1], 0.0).distance_outside(x, y)
+
+
 def load_venue(name: str = "classroom_9x7") -> DemoVenue:
     folder = VENUES_DIR / name
     room = _read(folder / "room.json")
@@ -145,4 +164,5 @@ def load_venue(name: str = "classroom_9x7") -> DemoVenue:
         anchors=[tuple(float(v) for v in a) for a in room["anchors"]],
         alignment={k: Alignment(**v) for k, v in room.get("alignment", {}).items()},
         presence=PresenceRules(**room.get("presence", {})),
+        height=_height(room.get("height", 3.0)),
     )

@@ -96,3 +96,36 @@ def test_capacity_invalid_raises(tmp_path, monkeypatch, bad):
     _copy_venue(tmp_path, monkeypatch, bad)
     with pytest.raises(ValueError, match="edgemind"):
         load_venue()
+
+
+def _copy_room(tmp_path, monkeypatch, height):
+    import json, shutil
+    from backend import demo_venue
+    if not (tmp_path / "classroom_9x7").exists():
+        shutil.copytree(demo_venue.VENUES_DIR / "classroom_9x7", tmp_path / "classroom_9x7")
+        monkeypatch.setattr(demo_venue, "VENUES_DIR", tmp_path)
+    f = tmp_path / "classroom_9x7" / "room.json"
+    data = json.loads(f.read_text(encoding="utf-8"))
+    if height is None:
+        data.pop("height", None)
+    else:
+        data["height"] = height
+    f.write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_room_height_default_and_validation(tmp_path, monkeypatch):
+    assert load_venue().height == 3.0
+    _copy_room(tmp_path, monkeypatch, None)
+    assert load_venue().height == 3.0
+    for bad in ("x", 0, 25, True, float("inf")):
+        _copy_room(tmp_path, monkeypatch, bad)
+        with pytest.raises(ValueError, match="room height"):
+            load_venue()
+
+
+def test_door_helpers():
+    from backend.demo_venue import door_distance, door_width
+    v = load_venue()
+    assert door_width(v) == 1.0
+    assert door_distance(v, 1.0, 0.6) == pytest.approx(0.6)
+    assert door_distance(v, 2.5, 0.0) == pytest.approx(1.0)
