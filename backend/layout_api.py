@@ -153,6 +153,10 @@ def register_layouts(application: FastAPI, hub: DemoHub, stream: DemoStream, sto
         data = await body(request)
         mode = data.get("mode") or hub.mode
         event, report = analysed(mode, data.get("event"))
+        ran_on = (report.get("meta") or {}).get("venue")
+        if ran_on is not None and ran_on != hub.venue.name:
+            raise HTTPException(status_code=409, detail=f"That run was on another layout ({ran_on}); the live demo now "
+                                                        f"runs {hub.venue.name}. Run it and Stop & analyse first.")
         people = level_counts(hub.max_people)[hub.level] if hub.level else hub.people
         try:
             return runner.start(venue=hub.venue, layout=hub.layout, analysis=report["analysis"], people=people,

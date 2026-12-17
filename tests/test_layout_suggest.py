@@ -384,3 +384,16 @@ def test_a_stuck_child_is_stopped_and_reported(app, clock, tmp_path):
         assert c.post("/api/layouts/suggestions", json={}).status_code == 200
         st = wait_done(c)
         assert st["state"] == "error" and "stopped answering" in st["error"]
+
+
+def test_no_suggestions_for_a_run_on_another_layout(app, clock):
+    from test_analysis import crowd
+    from test_layout_planner import classroom_plan
+    with TestClient(app, client=LOCAL) as c:
+        crowd(c, app, clock)
+        eid = c.post("/api/demo/stop-analyse").json()["event_id"]
+        p = classroom_plan()
+        assert c.post("/api/layouts/save", json=dict(p, name="other", title="Another room")).status_code == 200
+        assert c.post("/api/layouts/switch", json={"name": "other"}).status_code == 200
+        r = c.post("/api/layouts/suggestions", json={"event": eid})
+        assert r.status_code == 409 and "layout" in r.json()["detail"]
