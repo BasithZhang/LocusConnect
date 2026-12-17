@@ -33,7 +33,7 @@ MAX_PHOTO_B64 = (MAX_PHOTO_BYTES + 2) // 3 * 4 + 64   # base64 of 2 MB, plus roo
 _NEEDS: dict[str, set[str]] = {
     "mode": {"mode"}, "sources": {"actual", "simulated"}, "follow": {"tag"}, "reset": set(),
     "auto_reset": {"on"}, "people": {"n"}, "place": {"tag", "x", "y", "dragging"}, "clear_trails": set(),
-    "hide": {"id"}, "sim_restart": set(), "noise": {"on"},
+    "hide": {"id"}, "sim_restart": set(), "noise": {"on"}, "density": {"method", "threshold"},
 }
 
 
@@ -41,7 +41,7 @@ class DemoControl(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     action: Literal["mode", "sources", "follow", "reset", "auto_reset", "people", "place", "clear_trails", "hide",
-                    "sim_restart", "noise"]
+                    "sim_restart", "noise", "density"]
     mode: Literal["simulation", "realtime"] | None = None
     actual: bool | None = None
     simulated: bool | None = None
@@ -52,6 +52,8 @@ class DemoControl(BaseModel):
     y: float | None = Field(default=None, ge=-50, le=50, allow_inf_nan=False)
     dragging: bool | None = None
     id: str | None = Field(default=None, min_length=1, max_length=64)
+    method: Literal["grid", "dbscan", "kde", "voronoi", "knn"] | None = None
+    threshold: float | None = Field(default=None, ge=1, le=6, allow_inf_nan=False)
 
     @model_validator(mode="after")
     def valid_payload(self):
@@ -281,7 +283,8 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
 
     def settings() -> dict:
         return {"mode": hub.mode, "sources": dict(hub.sources), "auto_reset": hub.auto_reset,
-                "follow": hub.follow, "people": hub.people, "noise": hub.noise}
+                "follow": hub.follow, "people": hub.people, "noise": hub.noise,
+                "density": {"method": hub.density_method, "threshold": hub.density_threshold}}
 
     @application.get("/api/demo/venue")
     async def demo_venue():
@@ -332,6 +335,8 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
                 hub.clear_trails()
             elif c.action == "noise":
                 hub.set_noise(c.on)
+            elif c.action == "density":
+                hub.set_density(c.method, float(c.threshold))
             elif c.action == "sim_restart":
                 if sim is not None:
                     sim.restart(hub.people, hub.noise)

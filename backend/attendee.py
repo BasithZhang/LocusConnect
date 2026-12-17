@@ -17,6 +17,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.attendee_store import ModeStore
 from backend.demo_venue import ROOT, DemoVenue
+from backend.density import DEFAULT_THRESHOLD, DEMO_METHODS, LABELS, THRESHOLD_RANGE, Result, make_method
+from backend.density_alerts import AlertEvent, AlertTracker
+from backend.density_geom import Room
 from backend.heatmap import TrailMap, crowd_grid
 from backend.presence import PresenceEvent, PresenceTracker, Visit
 
@@ -103,6 +106,14 @@ class _ModeState:
     open: dict[str, Visit] = field(default_factory=dict)
     pending: list[PresenceEvent] = field(default_factory=list)
     dragging: dict[str, float] = field(default_factory=dict)  # tag -> time of its last `place(dragging=True)`
+    alerts: AlertTracker = field(default_factory=AlertTracker)   # crowding alerts of this mode
+    density: Result | None = None                                # the latest density result
+    density_events: list[AlertEvent] = field(default_factory=list)
+
+
+def nearest_booth(venue: DemoVenue, x: float, y: float) -> str:
+    """The booth whose presence strip is nearest to (x, y); ties go to the first booth."""
+    return min(venue.booths, key=lambda b: b.area.distance_outside(x, y)).id
 
 
 class DemoHub:
@@ -121,6 +132,10 @@ class DemoHub:
         # Commands for the live simulator ({"cmd": "place" | "people" | "noise" | "reset", ...}); the API drains this list
         # and sends each one to every open /ws/positions/ingest socket.
         self.commands: list[dict] = []
+        self.density_method: str = "grid"              # crowd density method and alert level: global, like noise
+        self.density_threshold: float = DEFAULT_THRESHOLD
+        self._methods: dict = {}
+        self._room = Room.from_venue(venue)
         self._states = {m: self._new_state(m) for m in MODES}
         self._seen: dict[tuple[str, str], float] = {}  # (source, kind) -> last arrival
 
@@ -174,6 +189,7 @@ class DemoHub:
         st.dragging.clear()
         if not self.noise:
             self.set_noise(True)  # a reset also puts the noise back on
+        self.set_density("grid", DEFAULT_THRESHOLD)  # and the density method and alert level back to Grid / 2
         self.commands.append({"cmd": "reset"})
 
     def set_noise(self, on: bool) -> None:
@@ -183,6 +199,27 @@ class DemoHub:
         self.noise = on
         self.noise_touched = self.noise_touched or not on
         self.commands.append({"cmd": "noise", "on": on})
+
+    def set_density(self, method: str, threshold: float) -> None:
+        """Choose the crowd density method and the alert level (people per m2). Clears the alerts of both modes
+        without emitting any event."""
+        if method not in DEMO_METHODS:
+            raise ValueError(f"unknown density method {method!r}")
+        lo, hi = THRESHOLD_RANGE
+        if (isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not math.isfinite(threshold)
+                or not lo <= threshold <= hi):
+            raise ValueError(f"threshold must be a number from {lo:g} to {hi:g} people per m2")
+        self.density_method, self.density_threshold = method, float(threshold)
+        for st in self._states.values():
+            st.alerts.reset()
+            st.density_events.clear()
+            st.density = None
+
+    def _method(self):
+        m = self._methods.get(self.density_method)
+        if m is None:
+            m = self._methods[self.density_method] = make_method(self.density_method, self._room)
+        return m
 
     def set_people(self, n: int) -> None:
         if type(n) is not int or not PEOPLE_MIN <= n <= PEOPLE_MAX:
@@ -285,6 +322,9 @@ class DemoHub:
             if now - rec.arrival > TAG_FORGET_S and st.tracker.at_booth(tag) is None:
                 del st.latest[tag]
         st.pending += events
+        res = self._method().analyze([(f.x, f.y) for f in fixes.values()], self.density_threshold)
+        st.density = res
+        st.density_events += st.alerts.update(now, res.hotspots)
         return events
 
     def _note_source(self, msg: IngestMessage, arrival: float) -> None:
@@ -382,6 +422,24 @@ class DemoHub:
         return {"followed": followed,
                 "crowd": {"cell": 0.5, "grid": [[round(v, 2) for v in row] for row in crowd]}}
 
+    def _density(self) -> dict:
+        st, v = self._st, self.venue
+        r3 = lambda a: round(a, 3)  # noqa: E731
+        res = st.density
+        alerts = [{"id": tr.id, "x": r3(tr.hotspot.x), "y": r3(tr.hotspot.y), "people": tr.hotspot.people,
+                   "density": round(tr.hotspot.density, 2), "outline": [[r3(x), r3(y)] for x, y in tr.hotspot.outline],
+                   "booth_id": nearest_booth(v, tr.hotspot.x, tr.hotspot.y), "since": tr.episode.start}
+                  for tr in st.alerts.alerting()]
+        events = [{"kind": e.kind, "id": e.id, "t": e.t, "x": r3(e.x), "y": r3(e.y), "people": e.people,
+                   "density": round(e.density, 2), "booth_id": nearest_booth(v, e.x, e.y)}
+                  for e in st.density_events]
+        st.density_events = []
+        return {"method": self.density_method, "threshold": self.density_threshold,
+                "methods": [{"id": m, "label": LABELS[m]} for m in DEMO_METHODS],
+                "field": None if res is None else {"cell": res.cell,
+                                                   "grid": [[round(x, 2) for x in row] for row in res.grid]},
+                "alerts": alerts, "events": events}
+
     def snapshot(self, now: float) -> dict:
         st = self._st
         tags = []
@@ -407,6 +465,7 @@ class DemoHub:
             "events": events,
             "feed": self._feed(),
             "heat": self._heat(now),
+            "density": self._density(),
             "sources_status": self.source_status(now),
             "sim": dict(self.sim),
         }
