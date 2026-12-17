@@ -37,6 +37,7 @@
   };
   const GRID_DESC = 'counts people in each 0.5 m square of the floor. With UWB noise On it can show extra, noise-made outlines in dense crowds.';
 
+  const UWB_RATE_TIP = 'UWB update rate with noise On. 10 Hz: the LEAPS kit, with the dropouts, delays and outliers fitted to its recordings (about 8 readings a second arrive). 20 Hz: twice as many readings with the same per-reading error, dropout and outlier chances. Noise Off sends the exact positions 20 times a second either way. The display smooths either through the fog node\'s tracker.';
   const listeners = new Set();
   const state = {
     venue: null,
@@ -247,7 +248,9 @@
         '<div class="noise-switch" role="group" aria-label="UWB noise" id="demo-noise" title="On: simulated UWB error (jitter, blocked links, dropouts, delay). Off: exact positions.">' +
           '<span class="noise-switch-label">UWB noise</span>' +
           '<button type="button" data-noise="on" aria-pressed="true">On</button>' +
-          '<button type="button" data-noise="off" aria-pressed="false">Off</button></div>' +
+          '<button type="button" data-noise="off" aria-pressed="false">Off</button>' +
+          '<select id="demo-uwb-rate" class="demo-uwb-rate" aria-label="UWB update rate" title="' + UWB_RATE_TIP + '">' +
+            '<option value="10">10 Hz</option><option value="20">20 Hz</option></select></div>' +
         '<span class="demo-test" id="demo-test"><button type="button" class="button demo-small" id="demo-add-test">Add test tag</button>' +
           '<span class="demo-test-list" id="demo-test-list" aria-label="Test tags"></span></span>' +
         '<span class="demo-bar-end">' +
@@ -393,6 +396,11 @@
       noisePendingUntil = Date.now() + 1500;
       setNoiseButtons(on);
       act('noise', { on }, on ? 'Noise on: positions carry simulated UWB error.' : 'Noise off: positions are exact.');
+    });
+    $('demo-uwb-rate').addEventListener('change', e => {
+      const hz = Number(e.target.value);
+      ratePendingUntil = Date.now() + 1500;
+      act('uwb_rate', { hz }, 'UWB update rate: ' + hz + ' Hz' + (hz === 10 ? ' (the LEAPS kit).' : '.'));
     });
     $('demo-present').addEventListener('click', () => setPresenting(!presenting));
     document.addEventListener('keydown', e => {
@@ -601,7 +609,7 @@
     const b = state.venue && state.venue.booths.find(x => x.id === id);
     return b ? b.name : String(id ?? '');
   };
-  let sourcesPendingUntil = 0, autoPendingUntil = 0, noisePendingUntil = 0, densityPendingUntil = 0;
+  let sourcesPendingUntil = 0, autoPendingUntil = 0, noisePendingUntil = 0, densityPendingUntil = 0, ratePendingUntil = 0;
 
   // ------------------------------------------------------------ crowd density: method, alert level, outlines
   const fmtNum = v => String(Math.round(v * 100) / 100);
@@ -772,6 +780,9 @@
     $('demo-sources').hidden = !rt;
     syncSources(false);
     if (Date.now() >= noisePendingUntil) setNoiseButtons(s.noise !== false);
+    const rate = $('demo-uwb-rate');
+    if (Date.now() >= ratePendingUntil && fin(s.uwb_rate) && document.activeElement !== rate) rate.value = String(s.uwb_rate);
+    rate.disabled = s.noise === false;
     syncDensity(s);
     if (Date.now() >= autoPendingUntil) $('demo-auto-reset').checked = !!s.auto_reset;
 

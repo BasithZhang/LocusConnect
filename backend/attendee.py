@@ -13,6 +13,7 @@ import math
 import os
 import secrets
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote
@@ -52,6 +53,9 @@ DWELL_DT_MAX = 1.0     # longest time one tick may add to a dwell cell
 FOLLOW_GRID_EVERY_S = 1.0
 FEED_LEN = 30
 PEOPLE_MIN, PEOPLE_MAX, PEOPLE_DEFAULT = 1, 60, 25
+UWB_RATES = (10, 20)   # the simulated UWB update rate with noise On (Hz): 10 = the LEAPS kit (the fitted model)
+UWB_RATE_DEFAULT = 10
+SIM_RATE_WINDOW_S = 2.0   # the live simulator's update rate is measured over this much wall time
 MAX_STARS = 5
 MAX_TEXT = 280
 MAX_PHOTO_BYTES = 2 * 1024 * 1024
@@ -161,6 +165,8 @@ class DemoHub:
         self.people: int = PEOPLE_DEFAULT  # crowd size asked of the live simulator
         self.noise_touched = False         # noise was turned Off at some point: new ingest sockets are told the state
         self.noise: bool = True            # False: simulated crowd, test tags and Move me send exact positions
+        self.uwb_rate: int = UWB_RATE_DEFAULT   # the simulated UWB update rate with noise On (Hz)
+        self._sim_msgs: deque = deque()         # wall times of the live simulator's truth messages (its update rate)
         # Commands for the live simulator ({"cmd": "place" | "people" | "noise" | "reset", ...}); the API drains this list
         # and sends each one to every open /ws/positions/ingest socket.
         self.commands: list[dict] = []
@@ -202,7 +208,7 @@ class DemoHub:
         return self.sim_clock.status()
 
     def _dt_max(self, base: float) -> float:
-        """The longest one frame may add to a duration: frames are 0.1 wall seconds, so N times that at xN."""
+        """The longest one frame may add to a duration: `base` wall seconds, so N times that at xN."""
         return base * self.speed
 
     def set_venue(self, venue: DemoVenue, layout: str, now: float | None = None) -> None:
@@ -302,6 +308,23 @@ class DemoHub:
         self.noise_touched = self.noise_touched or not on
         self.commands.append({"cmd": "noise", "on": on})
 
+    def set_uwb_rate(self, hz: int) -> None:
+        """The simulated UWB update rate with noise On: 10 Hz (the LEAPS kit; dropouts and outliers as fitted) or
+        20 Hz (the same per-reading statistics, twice as many readings)."""
+        if isinstance(hz, bool) or hz not in UWB_RATES:
+            raise ValueError(f"UWB update rate must be one of {', '.join(map(str, UWB_RATES))} Hz")
+        self.uwb_rate = hz
+        self.commands.append({"cmd": "uwb_rate", "hz": hz})
+
+    def sim_rate(self) -> float | None:
+        """How many updates a second the live simulator sends (wall clock, last SIM_RATE_WINDOW_S); None when idle."""
+        q, now = self._sim_msgs, time.monotonic()
+        while q and now - q[0] > SIM_RATE_WINDOW_S:
+            q.popleft()
+        if len(q) < 3 or q[-1] - q[0] <= 0:
+            return None
+        return (len(q) - 1) / (q[-1] - q[0])
+
     def set_density(self, method: str, threshold: float) -> None:
         """Choose the crowd density method and the alert level (people per m2). Clears the alerts of both modes
         without emitting any event."""
@@ -341,6 +364,9 @@ class DemoHub:
 
     def ingest(self, msg: IngestMessage, arrival: float) -> None:
         self._note_source(msg, arrival)
+        if msg.kind == "truth" and msg.clock is not None:   # the live simulator: one truth message per update
+            if not self._sim_msgs or time.monotonic() - self._sim_msgs[-1] > 1e-3:   # (chunks of one update count once)
+                self._sim_msgs.append(time.monotonic())
         if not self._used(msg.kind):
             return
         if msg.clock is not None and self.mode == "simulation":
@@ -810,6 +836,8 @@ class DemoHub:
             "sources": dict(self.sources),
             "auto_reset": self.auto_reset,
             "noise": self.noise,
+            "uwb_rate": self.uwb_rate,
+            "sim_rate": None if (r := self.sim_rate()) is None else round(r, 1),
             "follow": self.follow,
             "tags": tags,
             "truth": truth,

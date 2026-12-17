@@ -124,3 +124,23 @@ def test_followed_trail_has_a_smooth_version_from_the_tracker(tmp_path):
     hub._grid_sent = None
     f = hub.snapshot(104.0)["heat"]["followed"]
     assert len(f["path_smooth"]) >= 6 and len(f["path"]) >= 6
+
+
+def test_hub_uwb_rate_setting(tmp_path):
+    hub = _hub(tmp_path)
+    assert hub.snapshot(1.0)["uwb_rate"] == 10
+    hub.set_uwb_rate(20)
+    assert hub.commands[-1] == {"cmd": "uwb_rate", "hz": 20} and hub.snapshot(1.0)["uwb_rate"] == 20
+    for bad in (5, 15, True):
+        with pytest.raises(ValueError):
+            hub.set_uwb_rate(bad)
+
+
+def test_live_sim_obeys_the_uwb_rate_command():
+    import importlib
+    ls = importlib.import_module("scripts.live_sim")
+    sim = ls.LiveSim(load_venue(), people=3, seed=4)
+    sim.command({"cmd": "uwb_rate", "hz": 20})
+    assert sim.uwb.period == pytest.approx(0.05)
+    sim.command({"cmd": "uwb_rate", "hz": 7})          # ignored
+    assert sim.uwb.period == pytest.approx(0.05)

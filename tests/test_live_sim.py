@@ -199,10 +199,13 @@ def test_no_noise_flag_starts_exact(capsys):
     assert sims and all(truth[(p["tag"], p["t"])] == (p["x"], p["y"]) for p in sims)
 
 
-def test_jittered_wall_clock_keeps_5hz_per_tag():
-    """Live sends wake up with timer jitter; every tag must still get a reading on every SEND_DT tick."""
+@pytest.mark.parametrize("hz", [10, 20])
+def test_jittered_wall_clock_keeps_the_uwb_rate_per_tag(hz):
+    """Live sends wake up with timer jitter; every tag must still get a reading on every UWB tick (each SEND_DT step
+    at 20 Hz, every other one at 10 Hz). (Was: every 0.1 s step, when the simulator stepped at 10 Hz.)"""
     live_sim = _live_sim_module()
     sim = live_sim.LiveSim(load_venue(), people=8, seed=9)
+    sim.uwb.set_rate(hz)
     sim.uwb.params = dataclasses.replace(sim.uwb.params, p_drop=0.0, burst_per_s=0.0)
     base = 1_000_000.0
     jitter = [0.03, -0.03, 0.02, -0.025, 0.0, 0.029, -0.01, -0.03]  # deterministic, +-30 ms
@@ -212,7 +215,11 @@ def test_jittered_wall_clock_keeps_5hz_per_tag():
             pairs = {(p.tag, p.t) for p in IngestMessage.model_validate(m).positions}
             (measured.update(pairs) if m["kind"] == "simulated" else truth.append(pairs))
     measured |= {(r.tag, round(r.t_measured, 3)) for r in sim.in_flight}
-    expected = set().union(*truth)
+    every = round(1 / (hz * live_sim.SEND_DT))
+    by_tag: dict = {}
+    for tag, t in sorted(set().union(*truth), key=lambda p: p[1]):
+        by_tag.setdefault(tag, []).append((tag, t))
+    expected = {p for ts in by_tag.values() for p in ts[::every]}   # from each tag's first step, every UWB tick
     assert len(expected) > 200
     missing = expected - measured
     assert not missing, sorted(missing)[:5]
@@ -312,7 +319,7 @@ def _run_until_left(sim, limit_s=240):
     base = _t.time()
     msgs = []
     sim.crowd.set_people(4)
-    dt = 0.1   # live_sim.SEND_DT
+    dt = _live_sim_module().SEND_DT
     for i in range(int(limit_s / dt)):
         if i == int(40 / dt):
             sim.crowd.set_people(0)
