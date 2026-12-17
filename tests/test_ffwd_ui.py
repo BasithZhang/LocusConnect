@@ -62,6 +62,7 @@ def test_speed_buttons_then_stop_and_analyse(server, page):
     base = server
     page.set_viewport_size({"width": 1600, "height": 1000})
     page.goto(f"{base}/#demo")
+    page.locator("#demo-tab-analysis").click()           # the run controls live in the side panel's Analysis tab
     page.locator("#demo-speed [data-speed='5']").wait_for(state="visible", timeout=15000)
     assert page.locator("#demo-stop-analyse").is_visible()
     assert page.locator("#demo-speed [data-speed='1']").get_attribute("aria-pressed") == "true"

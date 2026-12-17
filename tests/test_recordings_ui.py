@@ -71,6 +71,7 @@ def crowd(base, seconds):
 def test_record_stop_name_then_replay_analyse_and_delete(server, page):
     base, rec_dir = server
     page.goto(base + "/#demo")
+    page.locator("#demo-tab-analysis").click()           # Record sits with the run controls in the Analysis tab
     page.wait_for_selector("#demo-rec")
     assert page.locator("#demo-rec").inner_text().strip() == "● Record"
     assert not page.locator("#demo-rec-ind").is_visible()

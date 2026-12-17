@@ -41,48 +41,34 @@ def open_demo(server, page):
     page.wait_for_selector("#demo-map .dm-floor", state="attached", timeout=20000)
 
 
-def svg_h(page):
-    return page.evaluate("document.getElementById('demo-map').getBoundingClientRect().height")
-
-
-def test_map_height_and_hide(server, page):
-    open_demo(server, page)
-    seg = page.locator("#demo-mapsize")
-    assert seg.get_attribute("aria-label") == "Map height" and seg.locator(".demo-label").text_content() == "Map size"
-    assert all(b.get_attribute("title") for b in seg.locator("button").all())
-    big = svg_h(page)
-    page.click("#demo-mapsize [data-map=s]")
-    assert page.locator(".demo-monitor").get_attribute("data-map") == "s"
-    page.wait_for_function(f"document.getElementById('demo-map').getBoundingClientRect().height < {big} - 40")
-    page.click("#demo-mapsize [data-map=hide]")
-    assert not page.locator("#demo-map").is_visible()
-    assert page.locator("#demo-method").is_visible() and page.locator("#demo-mapsize").is_visible()  # the tools stay
-    assert page.locator(".demo-lower").is_visible()
-    page.reload()
-    page.wait_for_selector("#demo-mapsize", timeout=20000)
-    assert page.locator(".demo-monitor").get_attribute("data-map") == "hide"        # remembered
-    page.click("#demo-mapsize [data-map=l]")
-    page.wait_for_function(f"document.getElementById('demo-map').getBoundingClientRect().height > {big} - 5")
-
-
-@pytest.mark.parametrize("size", [(1920, 1080), (1280, 800)])
-def test_run_controls_and_strip_tidy(server, browser, size):
+@pytest.mark.parametrize("size", [(1920, 1080), (1280, 800), (1366, 768), (1440, 900)])
+def test_map_left_and_one_tabbed_panel_right(server, browser, size):
     ctx = browser.new_context(viewport={"width": size[0], "height": size[1]})
     page = ctx.new_page()
     try:
         open_demo(server, page)
-        page.wait_for_function("document.querySelectorAll('#demo-method [data-method]').length === 7", timeout=10000)
+        tabs = page.locator("#demo-lower [role=tab]")
+        assert [t.strip() for t in tabs.all_text_contents()][:4] == ["Overview", "Booths", "Feed", "Density"]
+        assert page.locator("#demo-lower [role=tablist]").count() == 1
         info = page.evaluate("""() => {
             const r = s => document.querySelector(s).getBoundingClientRect();
-            const btns = [...document.querySelectorAll('#demo-method [data-method]')].map(b => b.getBoundingClientRect());
-            return {scrollW: document.documentElement.scrollWidth, innerW: innerWidth,
-                    rows: new Set(btns.map(b => Math.round(b.top))).size, strip: r('.demo-map-strip').height,
-                    mapH: r('#demo-map').height, panelW: r('.demo-map-panel').width}; }""")
+            const bar = r('.demo-bar');
+            return {scrollW: document.documentElement.scrollWidth, innerW: innerWidth, barH: bar.height,
+                    map: r('#demo-map'), panel: r('#demo-lower'), mapPanel: r('.demo-map-panel')}; }""")
         assert info["scrollW"] <= info["innerW"] + 1, info          # nothing pokes out sideways
-        assert info["rows"] == 1, info                              # the method buttons on one row
-        # one strip row at 1920, at most two at 1280; the map keeps a usable height (at 1280 x 800 it was about
-        # 160 px tall before Safety and Air moved beside it)
-        assert info["strip"] <= (40 if size[0] == 1920 else 70) and info["mapH"] >= (500 if size[0] == 1920 else 220), info
+        assert info["barH"] <= 52, info                             # the top bar stays on one row
+        assert info["panel"]["left"] >= info["mapPanel"]["right"] - 1, info   # the panel is beside the map
+        assert 300 <= info["panel"]["width"] <= 450, info
+        assert info["map"]["width"] >= 400 and info["map"]["height"] >= 450, info
+        # arrow keys move between the tabs, and the last tab is remembered
+        page.locator("#demo-tab-overview").focus()
+        page.keyboard.press("ArrowRight")
+        assert page.locator("#demo-tab-booths").get_attribute("aria-selected") == "true"
+        assert page.locator("#demo-booths").is_visible() and not page.locator("#demo-overview").is_visible()
+        page.reload()
+        page.wait_for_selector("#demo-tab-booths", timeout=20000)
+        assert page.locator("#demo-tab-booths").get_attribute("aria-selected") == "true"
+        page.click("#demo-tab-overview")
     finally:
         ctx.close()
 

@@ -65,11 +65,10 @@
     showTruth: false,
     showIntent: true,
     ramp: null,          // {from, to}: the crowd level the presenter picked, until the room gets there
-    tab: 'booths',                        // lower-row tab when the layout uses tabs
+    tab: 'overview',                      // the side panel's tab (remembered)
     events: [],                           // accumulated arrive events (client-side), newest first
     followed: { tag: null, grid: null, path: null, cell: 0.25 },
     smooth: stored('locus.demo.smooth', '1') !== '0',   // Smooth display (dist/live-motion.js); Off: raw points
-    mapSize: stored('locus.demo.map', 'l'),             // map height: l | m | s | hide
   };
   function stored(key, dflt) { try { return localStorage.getItem(key) || dflt; } catch (_) { return dflt; } }
   function store(key, v) { try { localStorage.setItem(key, v); } catch (_) { /* session only */ } }
@@ -281,39 +280,25 @@
           '<label><input type="checkbox" id="demo-src-actual"> Actual</label>' +
           '<label title="Add simulated people on top of your real tag(s); turn off to show only real tags"><input type="checkbox" id="demo-src-sim"> Simulated crowd</label></div>' +
         '<span class="demo-chip" id="demo-src-status" title="">Sources: —</span>' +
-        '<span class="demo-sim"><span class="demo-chip" id="demo-sim-chip">Simulator —</span>' +
-          '<button type="button" class="button demo-small" id="demo-sim-restart">Restart</button></span>' +
-        '<div class="demo-seg demo-seg-sm demo-levels" role="group" aria-label="Crowd level" id="demo-levels" title="Pick how busy the room gets (a share of Max people). It changes gradually: people stream in at the door (or drift home) over about half a minute to a minute.">' +
-          LEVELS.map(l => '<button type="button" data-level="' + l.id + '" aria-pressed="false" title="About ' + crowdLevels[l.id] + ' people">' + l.name + ' <span class="lv-n">' + crowdLevels[l.id] + '</span></button>').join('') + '</div>' +
-        '<span class="demo-chip demo-ramp-chip" id="demo-level-status" hidden></span>' +
-        '<span class="demo-people"><label for="demo-people" title="People: a custom crowd size, up to Max people"><span class="demo-label">Ppl</span>' +
-          '<input type="number" id="demo-people" min="1" max="100" step="1" value="25" inputmode="numeric"></label>' +
-          '<label class="demo-max" for="demo-max-people" title="' + MAX_TIP + '"><span class="demo-label">Max</span>' +
-          '<input type="number" id="demo-max-people" min="10" max="300" step="1" value="100" inputmode="numeric"></label></span>' +
-        '<span class="demo-rate-note" id="demo-rate-note" hidden></span>' +
         '<div class="noise-switch" role="group" aria-label="UWB noise" id="demo-noise" title="On: simulated UWB error (jitter, blocked links, dropouts, delay). Off: exact positions.">' +
           '<span class="noise-switch-label">UWB noise</span>' +
           '<button type="button" data-noise="on" aria-pressed="true">On</button>' +
           '<button type="button" data-noise="off" aria-pressed="false">Off</button>' +
           '<select id="demo-uwb-rate" class="demo-uwb-rate" aria-label="UWB update rate" title="' + UWB_RATE_TIP + '">' +
             '<option value="10">10 Hz</option><option value="20">20 Hz</option></select></div>' +
-        '<span class="demo-test" id="demo-test"><button type="button" class="button demo-small" id="demo-add-test" title="Add test tag">+ Test tag</button>' +
+        '<span class="demo-test" id="demo-test"><button type="button" class="button demo-small" id="demo-add-test" >Add test tag</button>' +
           '<span class="demo-test-list" id="demo-test-list" aria-label="Test tags"></span></span>' +
         '<span class="demo-bar-end">' +
           '<span class="demo-plink"><button type="button" class="button demo-small" id="demo-phone-link" aria-expanded="false" aria-controls="demo-qr-pop">Phone link</button>' +
             '<div class="demo-qr-pop" id="demo-qr-pop" role="dialog" aria-label="Open the phone view on a phone" hidden></div></span>' +
-          '<button type="button" class="button demo-small" id="demo-clear">Clear trails</button>' +
           '<button type="button" class="button demo-small demo-present-btn" id="demo-present" aria-pressed="false" title="Hide the sidebar and top bar and go full screen (Esc to leave)">' +
             '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
             '<span id="demo-present-text">Presentation</span></button>' +
-          '<label class="demo-auto" title="Reset the mode you switch to, on every mode switch"><input type="checkbox" id="demo-auto-reset"> Auto-reset</label>' +
           '<button type="button" class="button demo-small" id="demo-end-event" title="Freeze this mode\'s stats and build the event, booth and personal reports (asks first).">End event</button>' +
           '<button type="button" class="button demo-small demo-danger" id="demo-reset">Reset</button>' +
           '<span class="demo-conn" id="demo-conn" role="status">Connecting…</span>' +
         '</span>' +
       '</div>' +
-      '<details class="demo-srclist" id="demo-srclist"><summary>Source status</summary>' +
-        '<ul id="demo-srclist-rows" aria-label="Sources heard from in the last 30 seconds"></ul></details>' +
       '<p class="demo-feedback" id="demo-feedback" role="status" aria-live="polite"></p>' +
       '<p class="demo-ended" id="demo-ended" role="status" hidden>Event ended. <a id="demo-ended-link" href="#" target="_blank" rel="noopener" title="Open this event\'s report in a new tab.">See report</a></p>' +
       '<div class="demo-body">' +
@@ -330,25 +315,9 @@
                   '<button type="button" data-heat="followed" aria-pressed="true">Followed person</button>' +
                   '<button type="button" data-heat="crowd" aria-pressed="false">Crowd</button>' +
                   '<button type="button" data-heat="off" aria-pressed="false">Off</button></div>' +
-                '<label class="demo-follow" for="demo-follow"><span class="demo-label">Follow</span><select id="demo-follow"><option value="">Nobody</option></select></label>' +
-                '<label class="demo-truth"><input type="checkbox" id="demo-truth"> Truth</label>' +
-                '<label class="demo-truth" title="Colour ring per simulated person: what they came for"><input type="checkbox" id="demo-intent" checked> Intentions</label>' +
+                '<button type="button" class="button demo-small" id="demo-clear" title="Clear the drawn trails.">Clear trails</button>' +
               '</div></div>' +
-            '<div class="demo-map-strip" role="group" aria-label="Crowd density and map display">' +
-              '<div class="demo-seg demo-seg-sm demo-methods" role="group" aria-label="Density method" id="demo-method" title="How the fog node measures crowd density for the heatmap and the alerts. Hover a method for what it does.">' +
-                '<span class="demo-label">Density</span><button type="button" data-method="grid" aria-pressed="true">Grid</button></div>' +
-              '<label class="demo-follow demo-thr" for="demo-threshold"><span class="demo-label">Alert at</span><input type="number" id="demo-threshold" min="1" max="6" step="0.5" value="2" title="Density in people per m² at which a crowded spot alerts after 2 s; it clears after 3 s below. 1 to 6, default 2."> /m²</label>' +
-              '<span class="demo-strip-end">' +
-                '<label class="demo-truth" title="On: with UWB noise On (or a real kit) each dot follows the fog node&#39;s tracker, like a real UWB system: readings that would need an impossible speed or stand out from the recent ones are dropped, a Kalman filter smooths the rest, and a dropout is bridged by prediction for up to 0.6 s (the dot slows to a stop, then catches up smoothly). With noise Off a dot glides between the exact samples. Trails get a light 3-point smoothing. Off: every dot and trail point exactly as received."><input type="checkbox" id="demo-smooth"> Smooth display</label>' +
-                '<div class="demo-seg demo-seg-sm" role="group" aria-label="Map height" id="demo-mapsize" title="Make the map smaller (or hide it) to see the booths, live feed and trends below it.">' +
-                  '<span class="demo-label">Map size</span>' +
-                  '<button type="button" data-map="l" aria-pressed="true" title="Large map (the default)" aria-label="Large">L</button>' +
-                  '<button type="button" data-map="m" aria-pressed="false" title="Medium map: more room for the panels below (or beside) it" aria-label="Medium">M</button>' +
-                  '<button type="button" data-map="s" aria-pressed="false" title="Small map: the most room for the panels below (or beside) it" aria-label="Small">S</button>' +
-                  '<button type="button" data-map="hide" aria-pressed="false" title="Hide the map; its tools stay, the panels take its place">Hide</button></div>' +
-              '</span></div>' +
             '<div class="lp-panel" id="lp-panel" hidden></div>' +
-            '<div class="lp-panel uwb-panel" id="uwb-panel" hidden></div>' +
             '<div class="demo-map-body">' +
               '<div class="demo-map-wrap"><svg id="demo-map" class="demo-map" viewBox="-30 -42 960 784" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Classroom map with booths, tags and heatmap">' +
                 '<defs><filter id="demo-blur-crowd" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="9"/></filter>' +
@@ -356,7 +325,45 @@
                 '<g id="demo-l-base"></g><g id="demo-l-booths"></g><g id="demo-l-heat"></g><g id="demo-l-furniture"></g><g id="demo-l-alerts"></g>' +
                 '<g id="demo-l-counts"></g><g id="demo-l-path"></g><g id="demo-l-truth"></g><g id="demo-l-test"></g><g id="demo-l-raw"></g><g id="demo-l-tags"></g><g id="demo-l-align"></g><g id="demo-l-plan"></g>' +
               '</svg><span class="demo-offline" id="demo-offline" hidden>Disconnected · reconnecting…</span></div>' +
-              '<aside class="demo-map-side" aria-label="Map legend and followed person">' +
+            '</div>' +
+          '</article>' +
+            '<aside class="demo-lower demo-side" id="demo-lower" data-tab="overview" aria-label="Organizer panel">' +
+              '<div class="demo-side-status" id="demo-side-status">' +
+        '<span class="demo-chip demo-ramp-chip" id="demo-level-status" hidden></span>' +
+        '<span class="demo-rate-note" id="demo-rate-note" hidden></span>' +
+              '</div>' +
+              '<div class="demo-tabs" role="tablist" aria-label="Organizer panel">' +
+                '<button type="button" role="tab" id="demo-tab-overview" data-tab="overview" aria-selected="true" tabindex="0" aria-controls="demo-overview" title="The followed person, the legend, crowd level, safety and air.">Overview</button>' +
+                '<button type="button" role="tab" id="demo-tab-booths" data-tab="booths" aria-selected="false" tabindex="-1" aria-controls="demo-booths" title="Per-booth counts, queue, visits and dwell; click a booth for its card.">Booths</button>' +
+                '<button type="button" role="tab" id="demo-tab-feed" data-tab="feed" aria-selected="false" tabindex="-1" aria-controls="demo-feed-panel" title="The live feed of visits, alerts, reviews and photos.">Feed <span class="demo-count" id="demo-feed-count"></span></button>' +
+                '<button type="button" role="tab" id="demo-tab-density" data-tab="density" aria-selected="false" tabindex="-1" aria-controls="demo-density-tab" title="How crowd density is measured, and the alert level.">Density</button>' +
+                '<button type="button" role="tab" id="demo-tab-trends" data-tab="trends" aria-selected="false" tabindex="-1" aria-controls="demo-trends" title="Attendance, flows and the estimated air over time.">Trends</button>' +
+                '<button type="button" role="tab" id="demo-tab-reports" data-tab="reports" aria-selected="false" tabindex="-1" aria-controls="demo-reports" title="Reports of this and past events, and each booth\'s exhibitor link.">Reports</button>' +
+                '<button type="button" role="tab" id="demo-tab-uwb" data-tab="uwb" aria-selected="false" tabindex="-1" aria-controls="demo-uwb-tab" title="Real UWB data: play a LEAPS recording and line the kit up with the room.">UWB data</button>' +
+                '<button type="button" role="tab" id="demo-tab-analysis" data-tab="analysis" aria-selected="false" tabindex="-1" aria-controls="demo-analysis-tab" title="Fast-forward the Simulation, record it, stop and analyse the layout.">Analysis</button>' +
+              '</div>' +
+              '<section class="demo-tabpanel" id="demo-overview" role="tabpanel" aria-labelledby="demo-tab-overview">' +
+                '<div class="demo-side-block demo-crowd-block"><span class="mini-label">CROWD</span>' +
+        '<div class="demo-seg demo-seg-sm demo-levels" role="group" aria-label="Crowd level" id="demo-levels" title="Pick how busy the room gets (a share of Max people). It changes gradually: people stream in at the door (or drift home) over about half a minute to a minute.">' +
+          LEVELS.map(l => '<button type="button" data-level="' + l.id + '" aria-pressed="false" title="About ' + crowdLevels[l.id] + ' people">' + l.name + ' <span class="lv-n">' + crowdLevels[l.id] + '</span></button>').join('') + '</div>' +
+                  '<div class="demo-people-row">' +
+        '<span class="demo-people"><label for="demo-people" title="People: a custom crowd size, up to Max people"><span class="demo-label">People</span>' +
+          '<input type="number" id="demo-people" min="1" max="100" step="1" value="25" inputmode="numeric"></label>' +
+          '<label class="demo-max" for="demo-max-people" title="' + MAX_TIP + '"><span class="demo-label">Max people</span>' +
+          '<input type="number" id="demo-max-people" min="10" max="300" step="1" value="100" inputmode="numeric"></label></span>' +
+                  '</div></div>' +
+    '<div class="demo-side-block demo-display-block"><span class="mini-label">MAP DISPLAY</span><div class="demo-display-row">' +
+                '<label class="demo-follow" for="demo-follow"><span class="demo-label">Follow</span><select id="demo-follow"><option value="">Nobody</option></select></label>' +
+                '<label class="demo-truth"><input type="checkbox" id="demo-truth"> Truth</label>' +
+                '<label class="demo-truth" title="Colour ring per simulated person: what they came for"><input type="checkbox" id="demo-intent" checked> Intentions</label>' +
+                '<label class="demo-truth" title="On: with UWB noise On (or a real kit) each dot follows the fog node&#39;s tracker, like a real UWB system: readings that would need an impossible speed or stand out from the recent ones are dropped, a Kalman filter smooths the rest, and a dropout is bridged by prediction for up to 0.6 s (the dot slows to a stop, then catches up smoothly). With noise Off a dot glides between the exact samples. Trails get a light 3-point smoothing. Off: every dot and trail point exactly as received."><input type="checkbox" id="demo-smooth"> Smooth display</label>' +
+    '</div></div>' +
+    '<div class="demo-side-block demo-session-block"><span class="mini-label">SIMULATOR</span>' +
+      '<span class="demo-sim"><span class="demo-chip" id="demo-sim-chip">Simulator —</span>' +
+        '<button type="button" class="button demo-small" id="demo-sim-restart">Restart</button></span>' +
+      '<div class="demo-session-row">' +
+'<label class="demo-auto" title="Reset the mode you switch to, on every mode switch"><input type="checkbox" id="demo-auto-reset"> Auto-reset</label>' +
+      '</div></div>' +
                 '<div class="demo-side-block"><span class="mini-label">FOLLOWED</span><div id="demo-followed">Nobody yet</div></div>' +
                 '<div class="demo-side-block" id="demo-visitor-block"><span class="mini-label">PHONE AS A VISITOR</span>' +
                   '<p class="demo-muted" id="demo-visitor-hint">Phones never list other people. Open one phone as a simulated visitor.</p>' +
@@ -381,17 +388,10 @@
                   '<label class="demo-ach" for="demo-ach"><span class="demo-label">Ventilation</span><input type="number" id="demo-ach" min="0.5" max="12" step="0.5" value="3" title="Air changes per hour used by the estimate; 3 is typical for a classroom. Kept across Reset."> air changes per hour</label>' +
                   '<details class="demo-assume"><summary title="Show how the air values are estimated.">How is this estimated?</summary><ul id="demo-assume-list"></ul></details></div>' +
                 '<div class="demo-side-block" id="demo-nofix-block" hidden><span class="mini-label">NO FIX</span><div id="demo-nofix"></div></div>' +
-              '</aside>' +
-            '</div>' +
-          '</article>' +
-          '<div class="demo-lower" id="demo-lower" data-tab="booths">' +
-            '<div class="demo-tabs" role="tablist" aria-label="Booths and live feed">' +
-              '<button type="button" role="tab" id="demo-tab-booths" data-tab="booths" aria-selected="true" aria-controls="demo-booths">Booths</button>' +
-              '<button type="button" role="tab" id="demo-tab-feed" data-tab="feed" aria-selected="false" aria-controls="demo-feed-panel">Live feed <span class="demo-count" id="demo-feed-count"></span></button>' +
-              '<button type="button" role="tab" id="demo-tab-trends" data-tab="trends" aria-selected="false" aria-controls="demo-trends" title="Attendance, flows and the estimated air over time.">Trends</button>' +
-              '<button type="button" role="tab" id="demo-tab-reports" data-tab="reports" aria-selected="false" aria-controls="demo-reports" title="Reports of this and past events, and each booth\'s exhibitor link.">Reports &amp; links</button>' +
-            '</div>' +
-            '<section class="panel demo-booths" id="demo-booths" aria-labelledby="demo-booths-title">' +
+      '<details class="demo-srclist" id="demo-srclist"><summary>Source status</summary>' +
+        '<ul id="demo-srclist-rows" aria-label="Sources heard from in the last 30 seconds"></ul></details>' +
+              '</section>' +
+            '<section class="panel demo-booths demo-tabpanel" id="demo-booths" role="tabpanel" aria-labelledby="demo-tab-booths">' +
               '<div class="demo-panel-head"><h2 id="demo-booths-title">Booths</h2><span class="mini-label" id="demo-booths-sub">NOW · QUEUE · VISITS · STOPPED/PASSED · DWELL · ★</span></div>' +
               '<div class="demo-scroll"><div class="demo-booth-card" id="demo-booth-card" hidden></div>' +
               '<p class="demo-muted demo-booth-hint" id="demo-booth-hint">Click a booth on the map or in the table to see its details, and the talks at Startup Alley.</p>' +
@@ -403,17 +403,70 @@
                 '<th title="Average dwell time: how long a visit lasted, on average.">Avg dwell</th>' +
                 '<th title="Average star rating from reviews, with the number of reviews.">★ Avg</th></tr></thead><tbody id="demo-booth-rows"></tbody></table></div>' +
             '</section>' +
-            '<section class="panel demo-feed-panel" id="demo-feed-panel" aria-labelledby="demo-feed-title">' +
+            '<section class="panel demo-feed-panel demo-tabpanel" id="demo-feed-panel" role="tabpanel" aria-labelledby="demo-tab-feed">' +
               '<div class="demo-panel-head"><h2 id="demo-feed-title">Live feed</h2><span class="mini-label">VISITS · ALERTS · REVIEWS · PHOTOS</span></div>' +
               '<div class="demo-scroll"><ul class="demo-feed" id="demo-feed"><li class="demo-empty">' + FEED_EMPTY + '</li></ul></div>' +
             '</section>' +
-            '<section class="panel demo-trends" id="demo-trends" role="tabpanel" aria-labelledby="demo-tab-trends"></section>' +
-            '<section class="panel demo-reports" id="demo-reports" role="tabpanel" aria-labelledby="demo-tab-reports"></section>' +
+              '<section class="demo-tabpanel" id="demo-density-tab" role="tabpanel" aria-labelledby="demo-tab-density">' +
+                '<div class="demo-side-block"><span class="mini-label">CROWD DENSITY</span><div class="demo-density-controls">' +
+              '<div class="demo-seg demo-seg-sm demo-methods" role="group" aria-label="Density method" id="demo-method" title="How the fog node measures crowd density for the heatmap and the alerts. Hover a method for what it does.">' +
+                '<span class="demo-label">Density</span><button type="button" data-method="grid" aria-pressed="true">Grid</button></div>' +
+              '<label class="demo-follow demo-thr" for="demo-threshold"><span class="demo-label">Alert at</span><input type="number" id="demo-threshold" min="1" max="6" step="0.5" value="2" title="Density in people per m² at which a crowded spot alerts after 2 s; it clears after 3 s below. 1 to 6, default 2."> /m²</label>' +
+                '</div></div>' +
+              '</section>' +
+              '<section class="panel demo-trends demo-tabpanel" id="demo-trends" role="tabpanel" aria-labelledby="demo-tab-trends"></section>' +
+              '<section class="panel demo-reports demo-tabpanel" id="demo-reports" role="tabpanel" aria-labelledby="demo-tab-reports"></section>' +
+              '<section class="demo-tabpanel" id="demo-uwb-tab" role="tabpanel" aria-labelledby="demo-tab-uwb">' +
+            '<div class="lp-panel uwb-panel" id="uwb-panel" hidden></div>' +
+                '<p class="demo-muted demo-uwb-empty">Press <strong>UWB data</strong> above the map to load a LEAPS recording and line the kit up with the room.</p>' +
+              '</section>' +
+              '<section class="demo-tabpanel" id="demo-analysis-tab" role="tabpanel" aria-labelledby="demo-tab-analysis">' +
+                '<p class="demo-muted demo-analysis-hint">Simulation only: fast-forward the crowd, then stop the run to see what to change in the layout.</p>' +
+              '</section>' +
+            '</aside>' +
           '</div>' +
         '</div>' +
       '</div>';
     wire();
     if (typeof window.mountPhone === 'function') window.mountPhone($('demo-phone'), { standalone: false, source: api });
+  }
+
+  // ------------------------------------------------------------ side panel tabs
+  const TAB_KEY = 'locus.demo.panel.tab';
+  function tabButtons() { return Array.from(root.querySelectorAll('.demo-tabs [data-tab]')); }
+  function setTab(name) {
+    const btns = tabButtons();
+    if (!btns.some(b => b.dataset.tab === name)) name = 'overview';
+    state.tab = name;
+    const lower = $('demo-lower');
+    if (lower) lower.dataset.tab = name;
+    btns.forEach(b => {
+      const on = b.dataset.tab === name;
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+    });
+    store(TAB_KEY, name);
+  }
+  function wireTabs() {
+    const btns = tabButtons();
+    btns.forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
+    $('demo-lower').querySelector('.demo-tabs').addEventListener('keydown', e => {
+      const list = tabButtons();
+      const i = list.indexOf(document.activeElement);
+      if (i < 0) return;
+      let j = null;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') j = (i + 1) % list.length;
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') j = (i - 1 + list.length) % list.length;
+      else if (e.key === 'Home') j = 0;
+      else if (e.key === 'End') j = list.length - 1;
+      if (j === null) return;
+      e.preventDefault();
+      list[j].focus();
+      list[j].click();
+    });
+    setTab(stored(TAB_KEY, 'overview'));
+    const first = $('demo-lower').dataset.tab;
+    if (first === 'reports' || first === 'trends') tabButtons().find(b => b.dataset.tab === first).click();
   }
 
   function wire() {
@@ -516,11 +569,6 @@
       say(state.smooth ? 'Smooth display on: dots follow the fog node\'s tracker (outliers dropped, dropouts bridged up to 0.6 s).' : 'Smooth display off: raw points, exactly as received.');
       render();
     });
-    setMapSize(state.mapSize);
-    $('demo-mapsize').addEventListener('click', e => {
-      const b = e.target.closest('[data-map]');
-      if (b) setMapSize(b.dataset.map);
-    });
     $('demo-l-furniture').addEventListener('click', e => { const g = e.target.closest('[data-booth]'); if (g) showBoothCard(g.getAttribute('data-booth')); });
     $('demo-booth-card').addEventListener('click', e => { if (e.target.closest('.demo-card-close')) closeBoothCard(); });
     $('demo-booth-rows').addEventListener('click', e => { const r = e.target.closest('[data-booth-row]'); if (r) showBoothCard(r.dataset.boothRow); });
@@ -546,11 +594,7 @@
       manualFollow = e.target.value || null;
       act('follow', { tag: e.target.value || null });
     });
-    root.querySelectorAll('.demo-tabs [data-tab]').forEach(b => b.addEventListener('click', () => {
-      state.tab = b.dataset.tab;
-      $('demo-lower').dataset.tab = state.tab;
-      root.querySelectorAll('.demo-tabs [data-tab]').forEach(x => x.setAttribute('aria-selected', String(x === b)));
-    }));
+    wireTabs();
     $('demo-feed').addEventListener('click', e => {
       const b = e.target.closest('[data-hide]');
       if (!b) return;
@@ -688,14 +732,6 @@
     if (!d) return;
     pressMethod(d.method);
     $('demo-threshold').value = fmtNum(d.threshold);
-  }
-  function setMapSize(v) {
-    if (!['l', 'm', 's', 'hide'].includes(v)) v = 'l';
-    state.mapSize = v;
-    store('locus.demo.map', v);
-    const mon = root.querySelector('.demo-monitor');
-    if (mon) mon.dataset.map = v;
-    $('demo-mapsize').querySelectorAll('[data-map]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.map === v)));
   }
   async function sendDensity(picked) {
     const method = picked || currentMethod();
@@ -864,7 +900,7 @@
     const simChip = $('demo-sim-chip');
     const reason = sim.reason ? ': ' + sim.reason : '';
     if (sim.status === 'running') {
-      simChip.textContent = 'Sim' + (fin(sim.people) ? ' · ' + sim.people : ' on');
+      simChip.textContent = 'Simulator running' + (fin(sim.people) ? ' · ' + sim.people + ' people' : '');
       simChip.className = 'demo-chip is-ok';
     } else if (sim.status === 'missing') {
       simChip.textContent = 'Simulator missing' + reason;
@@ -1285,9 +1321,7 @@
       '<button type="button" class="button demo-small demo-card-close" title="Close this booth card.">Close</button></div>' +
       '<p class="demo-card-desc">' + esc(b.description) + '</p><p class="demo-card-live" aria-live="off"></p><div class="demo-card-body"></div>';
     cardMount = window.LocusBooth.mount(host.querySelector('.demo-card-body'), b, { clock: state.snapshot && state.snapshot.clock });
-    state.tab = 'booths';
-    $('demo-lower').dataset.tab = 'booths';
-    root.querySelectorAll('.demo-tabs [data-tab]').forEach(x => x.setAttribute('aria-selected', String(x.dataset.tab === 'booths')));
+    setTab('booths');
     renderBoothCard(state.snapshot);
   }
   function renderBoothCard(s) {
@@ -1680,6 +1714,7 @@
     withToken,
     say,
     render: () => { if (state.snapshot) renderFeed(state.snapshot); },
+    setTab,
     lanUrl,
     openRandomVisitor() { const t = randomSim(); openVisitor(t); return t; },   // organizer.js: Reports & links
     simVisitors: () => simTags().map(t => t.tag),

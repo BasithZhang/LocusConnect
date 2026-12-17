@@ -103,6 +103,7 @@ def test_live_map_raw_holds_then_jumps_and_shows_raw_reading(server, page):
     ingest(server, 2.0, 3.0)
     page.locator(DOT).wait_for(timeout=10000)
     page.wait_for_function("document.querySelectorAll('#demo-l-raw .dm-raw').length >= 1", timeout=5000)
+    page.click("#demo-tab-overview")
     assert "Raw UWB reading" in page.locator(".demo-legend").inner_text()
     page.wait_for_timeout(300)
     page.evaluate("""() => { window.__xs = []; const t0 = performance.now();

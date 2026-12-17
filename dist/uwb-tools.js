@@ -301,6 +301,10 @@
     open = on;
     $('demo-uwb').setAttribute('aria-pressed', String(on));
     $('uwb-panel').hidden = !on;
+    if (window.LocusDemo && window.LocusDemo.setTab) {
+      if (on) window.LocusDemo.setTab('uwb');
+      else if (window.LocusDemo.state.tab === 'uwb') window.LocusDemo.setTab('overview');
+    }
     const mp = document.querySelector('.demo-map-panel');
     if (mp) mp.classList.toggle('is-aligning', on);
     clearInterval(poll);
