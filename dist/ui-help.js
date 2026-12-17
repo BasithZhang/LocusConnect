@@ -27,7 +27,7 @@
   };
 
   const HINTS = {
-    demo: 'Pick a mode, then walk into a booth. Choose a density Method and an Alert at level beside the heatmap; a crowded spot gets a red outline and a Live feed item. Press End event to build the event, booth and personal reports; Reset also ends the event and keeps them.',
+    demo: 'Pick a mode, then walk into a booth. Choose a density Method and an Alert at level beside the heatmap; a crowded spot gets a red outline and a Live feed item. In Simulation, Speed fast-forwards the crowd (×2 to ×10) and Stop & analyse ends the run and shows its bottlenecks and layout suggestions. Press End event to build the event, booth and personal reports; Reset also ends the event and keeps them.',
     exhibitor: 'Pick a booth to preview its exhibitor app, then give the exhibitor its QR code; each booth has its own private code.',
     attendee: 'Pick a person to preview their phone. The UWB noise switch here changes the whole room, as on the Organizer page.',
     phone: 'Pick who you are. The map shows only you; Room tells you how busy and how fresh the room is, and where crowds are.',

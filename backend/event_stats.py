@@ -1,5 +1,6 @@
 """Incremental event statistics for the role apps: attendance, flows, walking speeds, groups, booths, people and
-leaving. Pure Python (no numpy); `observe` runs once per hub frame (10 Hz; every duration uses real dt) and stays cheap.
+leaving. Pure Python (no numpy); `observe` runs once per hub frame (10 Hz; every duration uses the hub clock's dt, which is
+simulated time under fast-forward: the hub raises `dt_max` to match) and stays cheap.
 
 Positions come in as any object with `kind`, `x`, `y` (and optionally `age`, seconds since it arrived), so the
 hub's `Fix` works and tests can pass SimpleNamespace objects.
@@ -40,7 +41,10 @@ LAYOUT_CELL = 0.5   # metres: the layout occupancy grid
 BLOCK_M = 2.0       # booth strips this close can block each other's crowds
 CLEAR_FLOW = 1.3    # people per metre of door per second
 FRESH_S = 1.0       # the hub's FRESH_S: a tag counts as present while its last fix is at most this old
-DT_MAX = 1.0        # longest time one frame may add to a duration
+DT_MAX = 1.0        # longest time one frame may add to a duration (at x1; the hub scales `dt_max` with fast-forward)
+STILL_R_M = 0.6     # staying within this of where one stopped counts as standing still (UWB noise included)
+NEAR_STUCK_S = 8.0  # standing still in an aisle this long: near-stuck
+STUCK_S = 20.0      # ... this long: stuck (an aisle chat counts too)
 
 
 class XY(Protocol):
@@ -113,6 +117,8 @@ class _Track:
     speed: float = 0.0
     heading: float | None = None            # radians
     speed_t: float | None = None            # when speed was measured
+    still: tuple[float, float, float] | None = None   # (t, x, y) where the current still spell began
+    still_last: float | None = None         # last time seen within STILL_R_M of it
 
 
 def _rect_gap(a, b) -> float:
@@ -178,6 +184,12 @@ class EventStats:
         bs = venue.booths
         self._block_pairs = [(a.id, b.id) for i, a in enumerate(bs) for b in bs[i + 1:]
                              if _rect_gap(a.area, b.area) <= BLOCK_M]
+        # Stop & analyse (backend/analysis.py)
+        self.dt_max = DT_MAX
+        self.intents: dict[str, str] = {}          # tag -> the simulated person's intention (truth input only)
+        self.still_occ: list[list[float]] = [[0.0] * self.cols for _ in range(self.rows)]   # person-s standing
+        self.busy: list[list[float]] = [[0.0] * self.cols for _ in range(self.rows)]       # s with anyone there
+        self.still_spells: list[tuple[float, float, float]] = []   # (x, y, seconds) still >= NEAR_STUCK_S in an aisle
 
     # ---------------------------------------------------------------- input
 
@@ -191,7 +203,7 @@ class EventStats:
                 at_booth: Callable[[str], str | None], noise: bool) -> list[str]:
         if self.ended is not None:
             return []
-        dt = 0.0 if self._last is None else min(DT_MAX, max(0.0, now - self._last))
+        dt = 0.0 if self._last is None else min(self.dt_max, max(0.0, now - self._last))
         self._last = now
         for tag, f in fixes.items():
             self._see(tag, f, now)
@@ -231,11 +243,18 @@ class EventStats:
         if dt <= 0:
             return
         c, rows, cols, occ, spd, tracks = self.layout_cell, self.rows, self.cols, self.occ, self.spd, self._tracks
+        busy = set()
         for tag, f in fixes.items():
             iy, ix = int(f.y // c), int(f.x // c)
             if 0 <= iy < rows and 0 <= ix < cols:
                 occ[iy][ix] += dt
-                spd[iy][ix] += tracks[tag].speed * dt
+                v = tracks[tag].speed
+                spd[iy][ix] += v * dt
+                if v < MOVING_MPS:
+                    self.still_occ[iy][ix] += dt
+                busy.add((iy, ix))
+        for iy, ix in busy:
+            self.busy[iy][ix] += dt
         now_n = self._now
         for a, b in self._block_pairs:
             if (now_n[a] and now_n[a] >= booth_capacity(self._booth[a])
@@ -252,7 +271,7 @@ class EventStats:
                    threshold: float) -> None:
         if self.ended is not None:
             return
-        dt = 0.0 if self._density_last is None else min(DT_MAX, max(0.0, now - self._density_last))
+        dt = 0.0 if self._density_last is None else min(self.dt_max, max(0.0, now - self._density_last))
         self._density_last = now
         self.method, self.threshold = method, float(threshold)
         if result is not None:
@@ -302,7 +321,26 @@ class EventStats:
             tr.heading = math.atan2(y - y0, x - x0) if v > 0 else None
             tr.anchor = (now, x, y)
             self._walk_sample(tag, v)
+        self._still_update(tr, x, y, now)
         self._pass_update(tag, x, y)
+
+    def _still_update(self, tr: _Track, x: float, y: float, now: float) -> None:
+        if tr.still is not None and math.hypot(x - tr.still[1], y - tr.still[2]) <= STILL_R_M:
+            tr.still_last = now
+            return
+        self._end_still(tr)
+        tr.still, tr.still_last = (now, x, y), now
+
+    def _end_still(self, tr: _Track) -> None:
+        """Record a still spell of NEAR_STUCK_S or more that happened in an aisle (not in a booth's strip)."""
+        if tr.still is None or tr.still_last is None:
+            return
+        t0, x, y = tr.still
+        secs = tr.still_last - t0
+        tr.still = tr.still_last = None
+        if secs >= NEAR_STUCK_S - 1e-9 and self.room.free(x, y) and not any(b.area.contains(x, y) for b in
+                                                                              self.venue.booths):
+            self.still_spells.append((x, y, secs))
 
     def _walk_sample(self, tag: str, v: float) -> None:
         if v < WALK_MIN_MPS or self._at_booth_now(tag):
@@ -386,6 +424,9 @@ class EventStats:
         self._flow(t, 1)
         self._present.discard(p.tag)
         self._end_passes(p.tag)
+        tr = self._tracks.get(p.tag)
+        if tr is not None:
+            self._end_still(tr)
 
     def mark_left(self, tag: str, now: float) -> bool:
         p = self.people.get(tag)
@@ -422,7 +463,7 @@ class EventStats:
         GROUP_HEADING_DEG) add the elapsed time. A pair that has already moved together for GROUP_SEED_S also keeps
         adding while both stand still side by side (a group waiting at a booth); strangers standing at the same
         booth never moved together, so they add nothing."""
-        el = GROUP_EVERY_S if self._group_last is None else min(DT_MAX * 2, now - self._group_last)
+        el = GROUP_EVERY_S if self._group_last is None else min(self.dt_max * 2, now - self._group_last)
         self._group_last = now
         pts, info = [], []
         for tag, f in fixes.items():
@@ -454,6 +495,8 @@ class EventStats:
             return
         for key in list(self._passes):
             self._end_pass(key)
+        for tr in self._tracks.values():
+            self._end_still(tr)
         for p in self.people.values():
             for v in p.visits:
                 if v[2] is None:

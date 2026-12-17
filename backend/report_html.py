@@ -155,11 +155,73 @@ def _mode_line(meta: dict) -> str:
     return ("Simulation · Positions from the simulated crowd" if sim else "Real-time · Positions from real tags")
 
 
+def _analysis(an: dict | None, T, venue) -> str:
+    """Stop & analyse (backend/analysis.py): suggestions first, then the evidence."""
+    if not an:
+        return ""
+    out = ["<h2>Analysis</h2>", f"<p>{T('What to change in the layout, from where people slowed down, stood still or '
+                                        'crowded.')}</p>"]
+    out.append('<h3>Suggestions</h3><ul class="suggest">' + "".join(f"<li>{escape(x)}</li>" for x in an["suggestions"])
+               + "</ul>")
+    out.append("<h3>Bottlenecks</h3>")
+    if an["bottlenecks"]:
+        out.append(f"<p>{T('Each bottleneck: an aisle spot that was busy and slow (people per m² while in use, and how fast they moved).')}</p>")
+        out.append('<table><thead><tr><th>Where</th><th class="n">Width</th><th class="n">Busy</th>'
+                   '<th class="n">Per m²</th><th class="n">Speed</th></tr></thead><tbody>' + "".join(
+                       f"<tr><td>{escape(b['near'][0].upper() + b['near'][1:])}</td><td class=\"n\">{b['width_m']:.1f} m</td>"
+                       f"<td class=\"n\">{_pct(b['busy_share'])}</td><td class=\"n\">{b['density']}</td>"
+                       f"<td class=\"n\">{b['speed_mps']} m/s</td></tr>" for b in an["bottlenecks"]) + "</tbody></table>")
+    else:
+        out.append('<p class="empty">No bottleneck: the busy aisles kept moving.</p>')
+    d = an["dwell"]
+    out.append("<h3>Dwell heatmap: where people stood</h3>")
+    if venue is not None and any(v for row in d["grid"] for v in row):
+        out.append(ch.floor_map(venue, d["grid"], d["cell"], label="person-minutes standing"))
+    else:
+        out.append('<p class="empty">Nobody stood still long enough to show.</p>')
+    out.append("<h3>Booths that blocked each other</h3>")
+    if an["blocking"]:
+        out.append("<ul>" + "".join(f"<li>{escape(p['a_name'])} and {escape(p['b_name'])}: {_dur(p['seconds'])} "
+                                    f"({_pct(p['share'])} of the event)</li>" for p in an["blocking"]) + "</ul>")
+    else:
+        out.append('<p class="empty">No two full booths stood in each other\'s way.</p>')
+    st = an["stuck"]
+    out.append("<h3>Stuck and near-stuck spots</h3>")
+    out.append(f"<p>Still in an aisle for {int(st['stuck_s'])} s or more (stuck): {st['stuck']} times; for "
+               f"{int(st['near_stuck_s'])}–{int(st['stuck_s'])} s (near-stuck): {st['near_stuck']} times. Aisle chats "
+               f"count too.</p>")
+    if st["spots"]:
+        out.append("<ul>" + "".join(f"<li>{escape(x['near'][0].upper() + x['near'][1:])}: {x['stuck']} stuck, "
+                                    f"{x['near_stuck']} near-stuck, longest {_dur(x['longest_s'])}</li>"
+                                    for x in st["spots"]) + "</ul>")
+    c = an["crowded"]
+    out.append("<h3>Crowded time</h3>")
+    if c["periods"]:
+        out.append(f"<p>{c['level']} or more people in the room (near the peak of {c['peak']}) for "
+                   f"{_dur(c['crowded_s'])}: " + escape(", ".join(f"{_when(p['start'])}–{_when(p['end'])}"
+                                                                    for p in c["periods"])) + ".</p>")
+    else:
+        out.append('<p class="empty">The room never filled up.</p>')
+    out.append(f"<p>At or above 2 people per m² somewhere: {_dur(c['above2_s'])}; at or above 4: "
+               f"{_dur(c['above4_s'])}; crowding alerts: {c['alerts']}.</p>")
+    out.append("<h3>What each kind of visitor got</h3>")
+    if an["intentions"]:
+        out.append('<table><thead><tr><th>Visitors</th><th class="n">People</th><th>Outcome</th>'
+                   '<th class="n">Booths per visit</th><th class="n">Time in the room</th></tr></thead><tbody>' + "".join(
+                       f"<tr><td>{escape(x['label'])}</td><td class=\"n\">{x['people']}</td>"
+                       f"<td>{escape(x['outcome']['text'])}</td><td class=\"n\">{x['booths_per_visit']:g}</td>"
+                       f"<td class=\"n\">{_dur(x['avg_time_s'])}</td></tr>" for x in an["intentions"]) + "</tbody></table>")
+    else:
+        out.append('<p class="empty">Intentions are known only for the simulated crowd.</p>')
+    return "".join(out)
+
+
 def _event(r: dict, T, venue) -> str:
     m, a, c, s, lay, env = r["meta"], r["attendance"], r["crowd"], r["safety"], r["layout"], r["environment"]
     names = {b["id"]: b["name"] for b in r["booths"]}
     out = [f'<p class="sub">{escape(m.get("venue") or "")} · {escape(_mode_line(m))} · {_when(m["started"])}–'
            f'{_when(m.get("ended"))} ({_dur(m.get("duration_s"))})</p>']
+    out.append(_analysis(r.get("analysis"), T, venue))
     out.append("<h2>Attendance</h2>")
     if not a["total_visitors"]:
         out.append('<p class="empty">No visitors were seen during this event.</p>')
