@@ -51,7 +51,7 @@
     return {
       tags: f.me ? [f.me] : [], events: f.events || [], booths: f.booths || [], feed: f.feed || [],
       mode: f.mode, noise: f.noise, sources: f.sources || {}, room: f.room || null, event: f.event || null,
-      summary: f.summary || null,
+      summary: f.summary || null, clock: f.clock || null,
     };
   }
   function ownSource(getTag) {
@@ -316,10 +316,6 @@
         if (b.dataset.tab === current) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
       });
       q('.ph-tabs').hidden = view === 'picker';
-      if (standalone) {
-        clearInterval(peopleTimer); peopleTimer = null;
-        if (view === 'picker') { pollPeople(); peopleTimer = setInterval(pollPeople, 2000); }
-      }
       el.body.scrollTop = 0;
     }
     function openBooth(bid, auto) {
@@ -527,16 +523,13 @@
     }
 
     // booth card: built once per open (so typing is never interrupted), live parts refreshed by key
-    let boothBuiltFor = null, liveKey = '';
+    let boothBuiltFor = null, liveKey = '', binfo = null;
     function buildBooth() {
       const b = booth(st.open);
       if (!b) return;
       boothBuiltFor = st.open;
       liveKey = '';
       const d = st.drafts[b.id] || (st.drafts[b.id] = { stars: 0, text: '' });
-      const demos = Array.isArray(b.demos) && b.demos.length
-        ? '<div class="ph-times">' + b.demos.map(x => '<span>' + esc(x) + '</span>').join('') + '</div>'
-        : '<p class="ph-muted">No fixed demo times.</p>';
       el.vBooth.innerHTML =
         '<button type="button" class="ph-back">‹ Map</button>' +
         '<div class="ph-here" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span>You\'re at <strong>' + esc(b.name) + '</strong></span></div>' +
@@ -554,10 +547,13 @@
           '<p class="ph-msg ph-review-msg" role="status" aria-live="polite"></p>' +
         '</form>' +
         '<p class="ph-desc">' + esc(b.description) + '</p>' +
-        '<dl class="ph-facts"><div><dt>Demo times</dt><dd>' + demos + '</dd></div>' +
-          (b.offer ? '<div><dt>Offer</dt><dd class="ph-offer">' + esc(b.offer) + '</dd></div>' : '') + '</dl>' +
+        '<p class="ph-busy-now" title="How many people are at this booth right now, and how many wait beside it. Only counts, never who."></p>' +
+        '<div class="ph-binfo"></div>' +
+        (b.offer ? '<dl class="ph-facts"><div><dt>Offer</dt><dd class="ph-offer">' + esc(b.offer) + '</dd></div></dl>' : '') +
         '<h4 class="ph-h">Photos</h4><div class="ph-photos"></div>' +
         '<h4 class="ph-h">Reviews</h4><ul class="ph-reviews"></ul>';
+      if (binfo) binfo.destroy();
+      binfo = window.LocusBooth ? window.LocusBooth.mount(el.vBooth.querySelector('.ph-binfo'), b, { clock: st.snap && st.snap.clock }) : null;
       const text = el.vBooth.querySelector('.ph-text');
       text.value = d.text;
       syncForm();
@@ -590,9 +586,12 @@
       const s = st.snap || {};
       const bs = (s.booths || []).find(x => x.id === b.id) || {};
       const items = (s.feed || []).filter(f => f && f.booth_id === b.id);
-      const k = [here, st.visited.has(b.id), bs.stars_avg, bs.stars_n, items.map(f => f.id + (isMine(f) ? 'm' : '')).join(',')].join('|');
+      if (binfo) binfo.update(s.clock || null);   // the countdown, Now speaking and the captions follow the event clock
+      const k = [bs.people, bs.queue, bs.wait_min, here, st.visited.has(b.id), bs.stars_avg, bs.stars_n, items.map(f => f.id + (isMine(f) ? 'm' : '')).join(',')].join('|');
       if (k === liveKey) return;
       liveKey = k;
+      el.vBooth.querySelector('.ph-busy-now').textContent = 'At the booth now: ' + (bs.people | 0) + (bs.people === 1 ? ' person' : ' people') +
+        (bs.queue ? ' · ' + bs.queue + ' waiting' + (bs.wait_min ? ', about ' + bs.wait_min + ' min' : '') : ' · no queue');
       el.vBooth.querySelector('.ph-here').hidden = !here;
       const vb = el.vBooth.querySelector('.ph-vbadge');
       vb.className = 'ph-vbadge ' + (here ? 'is-here' : st.visited.has(b.id) ? 'is-visited' : 'is-not');
@@ -634,48 +633,30 @@
           : '<div class="ph-empty"><strong>No visits yet</strong><span>Stand in front of a booth for a few seconds: its card opens by itself and the visit shows here.</span></div>');
     }
 
-    // Stand-alone, the socket carries no one else's tag, so the picker asks the fog node who is here (tag names only).
-    // In Real-time the fog node lists nobody (`listed: false`): the attendee types the id printed on their own tag.
-    let pickerKey = '', people = null, peopleTimer = null;
-    async function pollPeople() {
-      try {
-        const r = await fetch('/api/attendee/people');
-        if (r.ok) { people = await r.json(); if (st.view === 'picker') render(); }
-      } catch (_) { /* keep the last list */ }
-    }
-    const knownTags = () => standalone ? ((people && people.present) || []).concat(st.tag ? [st.tag] : [])
-      : (st.snap ? st.snap.tags.map(t => t.tag) : []);
-    const pickRow = (tag, left) => '<li><button type="button" class="ph-row" data-pick="' + esc(tag) + '"' + (left ? ' data-left' : '') +
-      ' title="' + (left ? 'Show this person\'s summary.' : 'Watch this person on this phone.') + '"><span class="ph-row-main"><strong>' + esc(tag) + '</strong><small>' +
-      (left ? 'Left · summary ready' : 'In the room') + '</small></span><span class="ph-dist">›</span></button></li>';
+    // The phone never lists other people, in any mode: it asks for the id of your own tag. In Simulation the organizer's
+    // "Open as this visitor" link opens this page with the tag already set.
+    let pickerKey = '';
+    const knownTags = () => (st.snap ? st.snap.tags.map(t => t.tag) : []).concat(st.tag ? [st.tag] : []);
     function renderPicker() {
-      const present = standalone ? ((people && people.present) || [])
-        : (st.snap ? st.snap.tags.map(t => t.tag).sort((a, b) => String(a).localeCompare(String(b))) : []);
-      const left = standalone ? ((people && people.left) || []) : [];
-      const loaded = standalone ? people !== null : !!st.snap;
-      const typed = standalone && loaded && people.listed === false;   // Real-time: enter your own tag id
+      const loaded = !!st.snap;
       const canNew = canMove();
-      const k = present.join(',') + '|' + left.join(',') + (loaded ? 1 : 0) + (canNew ? 'm' : '') + (typed ? 't' : '');
+      const sim = !!(st.snap && st.snap.mode === 'simulation');
+      const k = (loaded ? 1 : 0) + (canNew ? 'm' : '') + (sim ? 's' : '');
       if (k === pickerKey) return;
       pickerKey = k;
       // The picker is rebuilt when Move me becomes available (the first frame); keep a tag id typed before that.
       const oldField = el.vPicker.querySelector('#ph-tag-id');
       const kept = oldField ? { value: oldField.value, focused: document.activeElement === oldField,
         start: oldField.selectionStart, end: oldField.selectionEnd } : null;
-      el.vPicker.innerHTML = '<h3 class="ph-title">Who are you?</h3><p class="ph-muted">' +
-        (typed ? 'Enter the id of the tag you are wearing.' : 'Pick the tag you are wearing.') +
-        ' This phone only watches it; the organizer\'s monitor is not changed.</p>' +
-        (!loaded ? '<p class="ph-muted">Connecting…</p>'
-          : typed ? '<form class="ph-tag-form" novalidate><label class="ph-label" for="ph-tag-id">Your tag id</label>' +
-              '<input id="ph-tag-id" class="ph-input" type="text" maxlength="32" autocomplete="off" autocapitalize="characters" spellcheck="false" ' +
-              'aria-describedby="ph-tag-hint" title="Type the id printed on the tag you are wearing." placeholder="e.g. A1">' +
-              '<p id="ph-tag-hint" class="ph-muted">It is printed on your tag (for example A1). For privacy this phone does not list the people in the room.</p>' +
-              '<p class="ph-tag-err" role="alert" hidden>Enter your tag id (1 to 32 characters).</p>' +
-              '<button type="submit" class="ph-row ph-tag-go" title="Show your own tag on this phone."><span class="ph-row-main"><strong>Show my tag</strong></span><span class="ph-dist">›</span></button></form>'
-          : present.length || left.length
-            ? (present.length ? '<h4 class="ph-h">In the room</h4><ul class="ph-picks">' + present.map(t => pickRow(t, false)).join('') + '</ul>' : '') +
-              (left.length ? '<h4 class="ph-h">Left · summary ready</h4><ul class="ph-picks">' + left.map(t => pickRow(t, true)).join('') + '</ul>' : '')
-            : '<div class="ph-empty"><strong>No tags yet</strong><span>Nothing is sending positions. Start the simulator or a tag, and they appear here.</span></div>') +
+      el.vPicker.innerHTML = '<h3 class="ph-title">Who are you?</h3><p class="ph-muted">Enter the id of the tag you are wearing.' +
+        ' This phone only watches your own tag; the organizer\'s monitor is not changed.</p>' +
+        '<form class="ph-tag-form" novalidate><label class="ph-label" for="ph-tag-id">Your tag id</label>' +
+          '<input id="ph-tag-id" class="ph-input" type="text" maxlength="32" autocomplete="off" autocapitalize="characters" spellcheck="false" ' +
+          'aria-describedby="ph-tag-hint" title="Type the id printed on the tag you are wearing." placeholder="e.g. A1">' +
+          '<p id="ph-tag-hint" class="ph-muted">It is printed on your tag (for example A1). For privacy this phone does not list the people in the room.' +
+          (sim ? ' In the Simulation the organizer opens this page for a simulated visitor with the "Open as this visitor" button.' : '') + '</p>' +
+          '<p class="ph-tag-err" role="alert" hidden>Enter your tag id (1 to 32 characters).</p>' +
+          '<button type="submit" class="ph-row ph-tag-go" title="Show your own tag on this phone."><span class="ph-row-main"><strong>Show my tag</strong></span><span class="ph-dist">›</span></button></form>' +
         (canNew ? '<p class="ph-muted">No tag with you? Use a test tag.</p><button type="button" class="ph-row ph-move-new" data-move-new><span class="ph-row-main"><strong>Move me</strong><small>Drag your own dot on the map</small></span><span class="ph-dist">›</span></button>' : '');
       const field = el.vPicker.querySelector('#ph-tag-id');
       if (field && kept) {
@@ -926,8 +907,6 @@
       }
       const star = t.closest('[data-star]');
       if (star && st.open) { st.drafts[st.open].stars = Number(star.dataset.star); syncForm(); return; }
-      const pick = t.closest('[data-pick]');
-      if (pick) { chooseTag(pick.getAttribute('data-pick')); return; }
       if (t.closest('.ph-change')) { pickerKey = ''; st.open = null; setView('picker'); render(); }
     });
     function chooseTag(tag) {
@@ -985,7 +964,6 @@
         unsubscribe(); offConn();
         if (source.close) source.close();
         clearTimeout(toastTimer);
-        clearInterval(peopleTimer);
         container.innerHTML = '';
         container.classList.remove('ph-host');
       },
