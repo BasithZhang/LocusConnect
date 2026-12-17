@@ -309,3 +309,31 @@ Restart the server with a new empty folder for each run. Then, in another termin
 This is a simulation study with experimental thresholds. It is not a validation of UWB radio accuracy or a crowd-safety
 certification. Environmental values (heat, sound, air) are modelled, not measured. Not included: UWB hardware, public
 deployment, authentication, cloud database, or tracking of real participants.
+
+## Crowd realism (live simulator)
+
+<!-- crowd-realism:start -->
+Model: **sfm** (fallback: no). lowest accel p95 (1.90 vs cfsm 6.72) among clean models.
+
+| Measure | Old crowd | New crowd (sfm) | Target | Met |
+|---|---|---|---|---|
+| Walking speed sd (m/s) | 0.17 | 0.24 | >= 0.15 | yes |
+| Acceleration p95 (m/s^2) | 9.29 | 1.90 | below old crowd | yes |
+| Sharp turns per min | 48.98 | 5.46 | - | - |
+| Overlaps | 0 | 0 | 0 | yes |
+| Stuck people | 0 | 0 | 0 | yes |
+| Share in groups | 0.00 | 0.80 | about 0.4 | - |
+| Dwell median (s) | 25.15 | 23.07 | 45 +/- 9 | no |
+| Dwell KS distance | 0.80 | 0.85 | <= 0.15 | no |
+| Sim ms per step | 0.28 | 2.76 | <= 15 | yes |
+
+Benchmark per model:
+
+- classic: accel p95 9.29, sharp turns/min 48.98, overlaps 0, stuck 0, ms/step 0.28
+- cfsm: accel p95 6.72, sharp turns/min 10.86, overlaps 0, stuck 0, ms/step 2.64
+- avm: accel p95 2.75, sharp turns/min 6.59, overlaps 0, stuck 0, ms/step 3.68
+- sfm: accel p95 1.90, sharp turns/min 5.46, overlaps 0, stuck 0, ms/step 2.76
+- cfsm_v3: accel p95 6.98, sharp turns/min 8.73, overlaps 0, stuck 0, ms/step 2.73
+
+Regenerate: `.venv/Scripts/python.exe scripts/crowd_realism.py --seeds 1 --seconds 60 --people 10`
+<!-- crowd-realism:end -->
