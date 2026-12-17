@@ -96,3 +96,14 @@ def test_suggest_preview_and_use(server, page):
     assert [d.role for d in app.state.attendee.venue.doors] == [d["role"] for d in want]
     page.wait_for_function(f"document.querySelectorAll('#demo-l-base .lx-door-g').length === {len(want)}", timeout=10000)
     assert doors_before >= 1
+
+    # run on it and analyse again: the analysis compares with the run before the change
+    page.wait_for_timeout(500)
+    crowd(base)
+    page.once("dialog", lambda d: d.accept())
+    page.locator("#demo-tab-analysis").click()
+    page.locator("#demo-stop-analyse").click()
+    view.wait_for(state="visible", timeout=10000)
+    page.locator("#sg-compare").wait_for(state="visible", timeout=10000)
+    assert "Against the run before the change" in page.locator("#sg-compare").inner_text()
+    assert "% of the run" in page.locator("#sg-compare").inner_text()

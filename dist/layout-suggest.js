@@ -292,17 +292,27 @@
   }
 
   // ------------------------------------------------------------ after a suggestion was used: this run against the one before
+  // runs differ in length: times are shown as a share of each run, counts per 10 minutes
+  const TIMES = new Set(['door_jam_s', 'bottleneck_s', 'above2_s']);
   function compare() {
     const ap = st && st.applied;
     if (!ap || !data || !data.metrics || !ap.previous || !data.meta || data.event_id === ap.from_event || data.meta.venue !== ap.title) return '';
     const prev = ap.previous, now = data.metrics;
+    const d0 = prev.duration_s, d1 = data.analysis && data.analysis.duration_s;
+    const norm = (m, key, d) => {
+      const v = m[key];
+      if (!fin(v) || !fin(d) || d <= 0) return v;
+      return TIMES.has(key) ? v / d : key === 'stuck' ? v * 600 / d : v;
+    };
+    const show = (key, v, fmt) => !fin(v) ? '—' : TIMES.has(key) ? Math.round(v * 100) + ' % of the run' : key === 'stuck' ? v.toFixed(0) + ' per 10 min' : fmt(v);
     const rows = ROWS.filter(r => r[0] !== 'held').map(row => {
       const [key, label, tip, , fmt] = row;
-      return '<tr><th scope="row" title="' + esc(tip) + '">' + esc(label) + '</th><td>' + (fin(prev[key]) ? fmt(prev[key]) : '—') + '</td><td>' +
-        (fin(now[key]) ? fmt(now[key]) : '—') + '</td>' + change(row, prev[key], now[key]) + '</tr>';
+      const a = norm(prev, key, d0), b = norm(now, key, d1);
+      return '<tr><th scope="row" title="' + esc(tip) + '">' + esc(label) + '</th><td>' + show(key, a, fmt) + '</td><td>' +
+        show(key, b, fmt) + '</td>' + change(row, a, b) + '</tr>';
     }).join('');
-    return '<div class="sg-compare" id="sg-compare"><p><strong>This run used suggestion ' + esc(ap.n) + '</strong> (' + esc(ap.name) + '). Against the run before the change' +
-      (fin(prev.duration_s) && data.analysis ? ' (' + dur(prev.duration_s) + ' then, ' + dur(data.analysis.duration_s) + ' now: times are totals, so compare runs of similar length)' : '') + ':</p>' +
+    return '<div class="sg-compare" id="sg-compare"><p><strong>This run used suggestion ' + esc(ap.n) + '</strong> (' + esc(ap.name) + '). Against the run before the change (' +
+      dur(d0) + ' then, ' + dur(d1) + ' now; times as a share of each run):</p>' +
       '<table class="demo-table an-table sg-table"><thead><tr><th>Measured</th><th>Before</th><th>This run</th><th>Change</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
   }
 
