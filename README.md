@@ -380,44 +380,45 @@ Regenerate: `.venv/Scripts/python.exe scripts/crowd_realism.py --seeds 3 --secon
 ## Crowd density methods
 
 <!-- density-methods:start -->
-Runs: crowd sizes 20, 40, 60; 5 seed(s) each; 10 min of event time each; alert threshold 2 people/m²; reference = people within 1.0 m, self included, / π m² on the true positions (a reference hotspot is a group at or above the threshold for 2 s); noise On and Off share each crowd run. Values are mean ± sd over seeds.
+Runs: crowd sizes 20, 40, 60, 75; 5 seed(s) each; 10 min of event time each; alert threshold 2 people/m²; reference = people within 1.0 m, self included, / π m² on the true positions (a reference hotspot is a group at or above the threshold for 2 s); noise On and Off share each crowd run. Values are mean ± sd over seeds.
 
 Main score, time-F1 (UWB noise On / Off), by crowd size:
 
-| Method | 20 people | 40 people | 60 people |
-|---|---|---|---|
-| Grid | 0.00 / 0.00 | 0.19 / 0.03 | 0.51 / 0.03 |
-| DBSCAN | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.04 |
-| KDE | 0.00 / 0.00 | 0.19 / 0.47 | 0.68 / 0.83 |
-| Voronoi | 0.00 / 0.20 | 0.26 / 0.45 | 0.55 / 0.73 |
-| k-NN | 0.16 / 0.09 | 0.27 / 0.25 | 0.58 / 0.64 |
-| Lab grid | not comparable (vs 5/m²: — / —) | not comparable (vs 5/m²: — / —) | not comparable (vs 5/m²: — / —) |
-| Grid 1 m | 0.02 / 0.02 | 0.14 / 0.17 | 0.41 / 0.46 |
-| *Reference crowded time* | 1 % | 22 % | 76 % |
+| Method | 20 people | 40 people | 60 people | 75 people |
+|---|---|---|---|---|
+| Grid | 0.23 / 0.16 | 0.70 / 0.58 | 0.92 / 0.88 | 0.94 / 0.91 |
+| DBSCAN | 0.37 / 0.39 | 0.77 / 0.79 | 0.92 / 0.91 | 0.94 / 0.93 |
+| KDE | 0.37 / 0.43 | 0.82 / 0.85 | 0.91 / 0.92 | 0.93 / 0.93 |
+| Voronoi | 0.39 / 0.42 | 0.78 / 0.78 | 0.89 / 0.89 | 0.90 / 0.89 |
+| k-NN | 0.46 / 0.57 | 0.83 / 0.83 | 0.92 / 0.92 | 0.93 / 0.93 |
+| Lab grid | not comparable (vs 5/m²: — / —) | not comparable (vs 5/m²: 0.00 / 0.00) | not comparable (vs 5/m²: 0.05 / 0.05) | not comparable (vs 5/m²: 0.27 / 0.27) |
+| Grid 1 m | 0.14 / 0.13 | 0.72 / 0.71 | 0.92 / 0.92 | 0.94 / 0.94 |
+| *Reference crowded time* | 7 % | 83 % | 95 % | 98 % |
 
-Every score at 60 people:
+Every score at 75 people:
 
 | Method | Defaults | Time-F1 (On / Off) | Time precision (On / Off) | Time recall (On / Off) | Per-alert F1 (On / Off) | False alarms/min (On / Off) | Delay median / p95 s (On / Off) | Density MAE /m² (On / Off) | Flicker/min (On / Off) | Robustness (time-F1 On ÷ Off) | ms/frame median / p95 (On / Off) | Verdict |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Grid | cell_m 0.5, min_people 2 | 0.51 ± 0.02 / 0.03 ± 0.03 | 0.36 ± 0.02 / 0.31 ± 0.19 | 0.88 ± 0.03 / 0.02 ± 0.02 | 0.95 ± 0.02 / 0.06 ± 0.06 | 0.02 ± 0.04 / 0.20 ± 0.12 | 0.0 ± 0.0, 0.0 ± 0.0 / 6.9 ± 6.2, 15.9 ± 10.8 | 2.11 ± 0.01 / 2.55 ± 0.02 | 3.76 ± 0.78 / 0.76 ± 0.38 | 19.28 ± 10.30 | 0.2 ± 0.0, 0.4 ± 0.0 / 0.2 ± 0.0, 0.3 ± 0.0 | behind the best on these simulated runs; scores higher with UWB noise On than Off, so part of its On score comes from alerts the noise made |
-| DBSCAN | eps_m 1, min_people 3, buffer_m 0.5 | 0.00 ± 0.00 / 0.04 ± 0.05 | — / 0.95 ± 0.07 | 0.00 ± 0.00 / 0.02 ± 0.03 | 0.00 ± 0.00 / 0.04 ± 0.02 | 0.00 ± 0.00 / 0.00 ± 0.00 | —, — / 28.7 ± 13.2, 38.1 ± 21.0 | 0.47 ± 0.01 / 0.41 ± 0.00 | 0.00 ± 0.00 / 0.32 ± 0.23 | 0.00 ± 0.00 | 7.3 ± 0.7, 10.9 ± 0.2 / 8.0 ± 0.7, 11.4 ± 0.2 | behind the best on these simulated runs |
-| KDE | sigma_m 0.7, cut_sigmas 3 | 0.68 ± 0.02 / 0.83 ± 0.01 | 0.62 ± 0.02 / 0.78 ± 0.02 | 0.75 ± 0.02 / 0.88 ± 0.02 | 0.83 ± 0.02 / 0.79 ± 0.05 | 0.00 ± 0.00 / 0.10 ± 0.12 | 0.0 ± 0.0, 2.6 ± 2.3 / 0.0 ± 0.0, 3.3 ± 0.6 | 0.29 ± 0.00 / 0.22 ± 0.00 | 3.88 ± 0.58 / 2.48 ± 0.51 | 0.82 ± 0.02 | 7.6 ± 0.8, 10.7 ± 0.1 / 7.8 ± 0.8, 10.9 ± 0.1 | best on these simulated runs |
-| Voronoi | max_radius_m 2 | 0.55 ± 0.02 / 0.73 ± 0.02 | 0.42 ± 0.03 / 0.59 ± 0.03 | 0.80 ± 0.02 / 0.94 ± 0.02 | 0.92 ± 0.02 / 0.82 ± 0.04 | 0.02 ± 0.04 / 0.94 ± 0.27 | 0.0 ± 0.0, 1.1 ± 1.7 / 0.0 ± 0.0, 2.3 ± 0.4 | 0.53 ± 0.01 / 0.33 ± 0.01 | 5.42 ± 0.38 / 7.40 ± 1.31 | 0.75 ± 0.03 | 13.9 ± 1.3, 19.5 ± 0.3 / 14.1 ± 1.3, 19.5 ± 0.3 | behind the best on these simulated runs; loses more than 20 % of its time-F1 to UWB noise |
-| k-NN | k 4 | 0.58 ± 0.03 / 0.64 ± 0.01 | 0.44 ± 0.03 / 0.49 ± 0.01 | 0.84 ± 0.02 / 0.92 ± 0.01 | 0.93 ± 0.04 / 0.64 ± 0.06 | 0.10 ± 0.07 / 1.78 ± 0.32 | 0.0 ± 0.0, 1.6 ± 0.5 / 0.0 ± 0.0, 1.1 ± 0.7 | 0.60 ± 0.01 / 0.44 ± 0.01 | 6.32 ± 1.05 / 6.92 ± 0.40 | 0.89 ± 0.04 | 8.0 ± 0.5, 10.0 ± 0.1 / 8.1 ± 0.5, 10.0 ± 0.1 | behind the best on these simulated runs |
-| Lab grid | cell_m 1, threshold 5, min_people 5 | 0.00 ± 0.00 / 0.00 ± 0.00 | — / — | 0.00 ± 0.00 / 0.00 ± 0.00 | 0.00 ± 0.00 / 0.00 ± 0.00 | 0.00 ± 0.00 / 0.00 ± 0.00 | —, — / —, — | 0.81 ± 0.01 / 0.69 ± 0.01 | 0.00 ± 0.00 / 0.00 ± 0.00 | — | 0.2 ± 0.0, 0.3 ± 0.0 / 0.2 ± 0.0, 0.3 ± 0.0 | not comparable at threshold 2 (its rule is a fixed 5 people/m²); the true positions never reach 5 people/m² on these simulated runs, so there is nothing to score it against at its own level either |
-| Grid 1 m | cell_m 1, min_people 2 | 0.41 ± 0.01 / 0.46 ± 0.01 | 0.26 ± 0.01 / 0.30 ± 0.01 | 1.00 ± 0.00 / 1.00 ± 0.00 | 0.98 ± 0.02 / 0.83 ± 0.04 | 0.40 ± 0.29 / 6.58 ± 1.36 | 0.0 ± 0.0, 0.0 ± 0.0 / 0.0 ± 0.0, 0.0 ± 0.0 | 0.81 ± 0.01 / 0.69 ± 0.01 | 15.00 ± 0.51 / 44.10 ± 1.82 | 0.88 ± 0.01 | 0.3 ± 0.0, 0.4 ± 0.0 / 0.3 ± 0.0, 0.4 ± 0.0 | behind the best on these simulated runs |
+| Grid | cell_m 0.5, min_people 2 | 0.94 ± 0.01 / 0.91 ± 0.02 | 0.93 ± 0.02 / 0.95 ± 0.01 | 0.96 ± 0.01 / 0.88 ± 0.03 | 0.88 ± 0.02 / 0.69 ± 0.07 | 1.44 ± 0.36 / 1.98 ± 0.30 | 0.0 ± 0.0, 2.2 ± 1.7 / 0.0 ± 0.0, 8.7 ± 2.2 | 2.22 ± 0.03 / 2.25 ± 0.05 | 16.22 ± 1.08 / 17.70 ± 1.90 | 1.03 ± 0.02 | 0.3 ± 0.1, 0.5 ± 0.1 / 0.2 ± 0.1, 0.4 ± 0.0 | about as good as the best on these simulated runs |
+| DBSCAN | eps_m 0.65, min_people 5, buffer_m 0.25, max_area_m2 4, split_factor 0.8, min_eps_m 0.4 | 0.94 ± 0.02 / 0.93 ± 0.02 | 0.96 ± 0.01 / 0.94 ± 0.02 | 0.92 ± 0.03 / 0.93 ± 0.03 | 0.75 ± 0.05 / 0.76 ± 0.05 | 1.04 ± 0.43 / 1.48 ± 0.42 | 0.0 ± 0.0, 5.9 ± 1.7 / 0.0 ± 0.0, 3.7 ± 1.1 | 1.84 ± 0.07 / 1.82 ± 0.11 | 13.62 ± 2.04 / 16.54 ± 2.24 | 1.01 ± 0.01 | 3.7 ± 0.9, 7.4 ± 1.2 / 4.6 ± 1.1, 8.9 ± 1.3 | about as good as the best on these simulated runs |
+| KDE | sigma_m 0.65, cut_sigmas 2.5 | 0.93 ± 0.01 / 0.93 ± 0.01 | 0.92 ± 0.01 / 0.93 ± 0.02 | 0.93 ± 0.02 / 0.94 ± 0.02 | 0.72 ± 0.07 / 0.77 ± 0.08 | 0.26 ± 0.18 / 0.12 ± 0.08 | 1.1 ± 1.1, 5.5 ± 0.9 / 2.0 ± 0.3, 5.1 ± 1.2 | 0.32 ± 0.00 / 0.29 ± 0.00 | 3.52 ± 0.75 / 3.72 ± 0.65 | 1.00 ± 0.01 | 6.5 ± 1.4, 11.0 ± 1.1 / 6.9 ± 1.6, 11.4 ± 1.0 | about as good as the best on these simulated runs |
+| Voronoi | max_radius_m 2 | 0.90 ± 0.02 / 0.89 ± 0.03 | 0.83 ± 0.03 / 0.83 ± 0.04 | 0.98 ± 0.01 / 0.98 ± 0.01 | 0.76 ± 0.06 / 0.76 ± 0.03 | 1.12 ± 0.30 / 1.20 ± 0.16 | 0.0 ± 0.0, 3.0 ± 0.5 / 0.1 ± 0.3, 3.6 ± 0.9 | 0.64 ± 0.01 / 0.53 ± 0.01 | 7.18 ± 1.09 / 7.08 ± 0.50 | 1.00 ± 0.01 | 16.7 ± 3.9, 27.0 ± 2.7 / 17.5 ± 4.2, 28.2 ± 2.6 | about as good as the best on these simulated runs |
+| k-NN | k 7 | 0.93 ± 0.01 / 0.93 ± 0.01 | 0.90 ± 0.01 / 0.90 ± 0.01 | 0.95 ± 0.01 / 0.96 ± 0.01 | 0.80 ± 0.05 / 0.81 ± 0.04 | 0.20 ± 0.16 / 0.16 ± 0.05 | 0.5 ± 0.7, 4.6 ± 0.9 / 0.4 ± 0.8, 3.7 ± 0.6 | 0.50 ± 0.02 / 0.49 ± 0.02 | 3.88 ± 0.85 / 3.80 ± 0.58 | 1.00 ± 0.01 | 8.9 ± 2.1, 13.4 ± 0.7 / 9.0 ± 2.1, 13.6 ± 0.8 | about as good as the best on these simulated runs |
+| Lab grid | cell_m 1, threshold 5, min_people 5 | 0.80 ± 0.05 / 0.78 ± 0.07 | 1.00 ± 0.00 / 1.00 ± 0.00 | 0.67 ± 0.07 / 0.65 ± 0.09 | 0.19 ± 0.06 / 0.20 ± 0.05 | 0.18 ± 0.16 / 0.60 ± 0.16 | 8.5 ± 6.5, 19.0 ± 10.6 / 3.0 ± 1.5, 24.0 ± 10.5 | 0.88 ± 0.01 / 0.88 ± 0.01 | 7.50 ± 0.73 / 7.52 ± 1.24 | 1.02 ± 0.03 | 0.2 ± 0.0, 0.4 ± 0.0 / 0.2 ± 0.0, 0.4 ± 0.0 | not comparable at threshold 2 (its rule is a fixed 5 people/m²); against a 5 people/m² reference on these simulated runs its time-F1 is 0.27 On, 0.27 Off |
+| Grid 1 m | cell_m 1, min_people 3 | 0.94 ± 0.01 / 0.94 ± 0.01 | 0.90 ± 0.02 / 0.90 ± 0.02 | 0.99 ± 0.01 / 0.99 ± 0.01 | 0.85 ± 0.02 / 0.84 ± 0.05 | 1.82 ± 0.24 / 1.88 ± 0.58 | 0.0 ± 0.0, 0.3 ± 0.4 / 0.0 ± 0.0, 0.4 ± 0.4 | 0.88 ± 0.01 / 0.88 ± 0.01 | 13.48 ± 0.38 / 12.88 ± 0.62 | 1.00 ± 0.00 | 0.2 ± 0.1, 0.4 ± 0.0 / 0.2 ± 0.1, 0.4 ± 0.0 | best on these simulated runs |
 
-Best on these simulated runs: KDE (highest mean time-F1 with UWB noise On at 60 people (0.68; 0.83 with noise Off), 7.55 ms per frame).
+Best on these simulated runs: Grid 1 m (highest mean time-F1 with UWB noise On at 75 people (0.94; 0.94 with noise Off), 0.23 ms per frame).
 
 Notes:
 
-- Time-F1 is the main score. Time precision is the share of alert time spent within 1.5 m of real crowding; time recall is the share of crowded time that has an alert within 1.5 m. Per-alert F1 (shown second) counts an alert as right if it touches real crowding even once, so a few long, wandering alerts score well there.
-- How often the reference finds crowding (2 people/m² or more for 2 s): 1 % of the time at 20 people, 22 % of the time at 40 people, 76 % of the time at 60 people. When crowding is almost always somewhere, an alert anywhere near the crowd is easily "right", so look at time precision too.
-- Grid counts people in 0.5 m squares and needs at least 2 in one square, so it really alerts at about 8 people/m², whatever the Alert at level says. Exact positions rarely put two people in one square; UWB noise pulls positions together, so with noise On Grid shows extra, noise-made outlines in dense crowds. That is why its time-F1 is 0.51 with noise On but 0.03 Off at 60 people; only 36 % of its alert time with noise On is near real crowding.
-- DBSCAN, at its default settings (neighbours within 1 m, at least 3), links people into chains, so most of a busy room becomes a few big groups. Its density is people over the whole group's area, which comes out low, so it rarely reaches 2 people/m².
-- Lab grid alerts at a fixed 5 people/m² in 1 m squares, whatever the Alert at level says, so its score at 2 people/m² is not comparable. It is also scored against its own 5 people/m² reference, which finds crowding 0 % of the time at 20 people, 0 % of the time at 40 people, 0 % of the time at 60 people. The simulated crowd never gets that dense, so there is nothing to score: its 0 says nothing about the rule.
+- Time-F1 is the main score. Time precision is the share of alert time whose alert centre is within 1.5 m of real crowding (the outline of the crowded people); time recall is the share of crowded time that has an alert within 1.5 m. Per-alert F1 (shown second) counts an alert as right if its centre comes within 1.5 m of a crowded spot's centre even once.
+- How often the reference finds crowding (2 people/m² or more for 2 s): 7 % of the time at 20 people, 83 % of the time at 40 people, 95 % of the time at 60 people, 98 % of the time at 75 people. When crowding is almost always somewhere (the 9 x 7 m room holds about 65-75 people), an alert anywhere in the crowd is right, so the bigger crowds separate the methods less: look at the smaller sizes, the area ratio and the false alerts too.
+- The runs follow the Live demo's own pipeline: the live crowd, the LEAPS-fitted UWB model at 10 Hz, and with noise On the fog node's tracker (outliers gated, Kalman-smoothed) before the density method, which runs 5 times a second like the hub; noise Off uses the exact positions.
+- Grid counts people in 0.5 m squares and needs at least 2 in one square, so it really alerts at about 8 people/m², whatever the Alert at level says: small squares that flicker on and off as people move. Time-F1 0.94 with noise On, 0.91 Off at 75 people.
+- DBSCAN groups people with at least 5 within 0.65 m; a group's density is its people over its outline grown by 0.25 m (half a body). A group larger than 4 m² is split at its thinner links (a smaller distance), so a busy room no longer chains into one sprawling, low-density group.
+- Lab grid alerts at a fixed 5 people/m² in 1 m squares, whatever the Alert at level says, so its score at 2 people/m² is not comparable. It is also scored against its own 5 people/m² reference, which finds crowding 0 % of the time at 20 people, 0 % of the time at 40 people, 1 % of the time at 60 people, 12 % of the time at 75 people. Against it, its time-F1 is 0.27 with UWB noise On and 0.27 Off at 75 people.
 
-In the Live demo, pick the density **Method** and the **Alert at** level (people/m²) beside the Crowd heatmap; a crowded spot alerts after 2 s and clears after 3 s below. **Reset** puts them back to Grid / 2.
+In the Live demo, pick the density **Method** and the **Alert at** level (people/m²) beside the Crowd heatmap (Density tab); a crowded spot alerts after 2 s and clears after 3 s below. **Reset** puts them back to k-NN / 2. In the Simulation the Density tab also shows how well the method agrees with the reference, live.
 
 Other crowd sizes, a chart and every score: Research lab → Density methods.
 

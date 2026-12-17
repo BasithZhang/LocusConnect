@@ -33,9 +33,9 @@ def test_density_control_validation(client):
 
 
 def test_reset_action_restores_density(client):
-    assert control(client, action="density", method="knn", threshold=4).status_code == 200
+    assert control(client, action="density", method="kde", threshold=4).status_code == 200
     r = control(client, action="reset")
-    assert r.status_code == 200 and r.json()["density"] == {"method": "grid", "threshold": 2.0}
+    assert r.status_code == 200 and r.json()["density"] == {"method": "knn", "threshold": 2.0}
 
 
 def test_density_methods_route(client, monkeypatch, tmp_path):

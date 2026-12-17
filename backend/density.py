@@ -20,7 +20,7 @@ from backend.model import people_needed
 
 FIELD_CELL = 0.25
 DEFAULT_THRESHOLD = 2.0
-DEFAULT_METHOD = "grid"     # the Live demo's method at start and after Reset (set after tuning)
+DEFAULT_METHOD = "knn"      # the Live demo's method at start and after Reset: the best in the comparison
 THRESHOLD_RANGE = (1.0, 6.0)
 REGION_MIN_PEOPLE = 2
 
@@ -34,15 +34,15 @@ LIVE_METHODS = ("grid", "grid_1m", "lab_grid", "dbscan", "kde", "voronoi", "knn"
 LABELS = {"grid": "Grid", "dbscan": "DBSCAN", "kde": "KDE", "voronoi": "Voronoi", "knn": "k-NN",
           "lab_grid": "Lab grid", "grid_1m": "Grid 1 m"}
 
-DEFAULTS = {
+DEFAULTS = {   # tuned on separate runs (scripts/density_tune.py; evaluation/density_tuning.json)
     "grid": {"cell_m": 0.5, "min_people": 2},
-    "dbscan": {"eps_m": 0.65, "min_people": 3, "buffer_m": 0.25, "max_area_m2": 4.0, "split_factor": 0.8,
+    "dbscan": {"eps_m": 0.65, "min_people": 5, "buffer_m": 0.25, "max_area_m2": 4.0, "split_factor": 0.8,
                "min_eps_m": 0.4},
-    "kde": {"sigma_m": 0.7, "cut_sigmas": 3.0},
+    "kde": {"sigma_m": 0.65, "cut_sigmas": 2.5},
     "voronoi": {"max_radius_m": 2.0},
-    "knn": {"k": 4},
+    "knn": {"k": 7},
     "lab_grid": {"cell_m": 1.0, "threshold": 5.0, "min_people": 5},
-    "grid_1m": {"cell_m": 1.0, "min_people": 2},
+    "grid_1m": {"cell_m": 1.0, "min_people": 3},
 }
 
 

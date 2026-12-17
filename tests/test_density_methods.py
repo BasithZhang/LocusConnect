@@ -143,8 +143,11 @@ def test_voronoi_two_clusters():
 
 
 def test_knn_tight_cluster():
-    (h,) = make_method("knn", room()).analyze(CLUSTER6, 2.0).hotspots
-    assert h.people == 6 and math.dist((h.x, h.y), (6.75, 1.75)) <= 0.1 and h.density >= 2
+    # k = 7 (tuned): a group needs at least 7 people, as the reference does (6 within 1 m read 6 / pi = 1.9 /m2)
+    pts = CLUSTER6 + [(6.6, 1.75), (6.9, 1.75)]
+    (h,) = make_method("knn", room()).analyze(pts, 2.0).hotspots
+    assert h.people == 8 and math.dist((h.x, h.y), (6.75, 1.75)) <= 0.1 and h.density >= 2
+    assert make_method("knn", room()).analyze(CLUSTER6, 2.0).hotspots == []
 
 
 @pytest.mark.parametrize("name", ["knn", "kde"])

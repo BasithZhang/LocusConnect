@@ -22,7 +22,8 @@ def m():
 
 def test_quick_defaults(m):
     a = m.parse_args(["--quick"])
-    assert (a.seeds, a.minutes, a.sizes, a.out, a.readme) == (1, 2.0, [20, 40, 60], None, None)
+    assert (a.seeds, a.minutes, a.sizes, a.out, a.readme) == (1, 2.0, [20, 40, 60, 75], None, None)
+    assert a.first_seed == 11                     # held-out: the tuning used seeds 1-3
     a = m.parse_args([])
     assert (a.seeds, a.minutes) == (5, 10.0) and a.out.name == "density_methods.json" and a.readme.name == "README.md"
 
@@ -130,7 +131,7 @@ def test_readme_block_has_headline_and_notes(m):
     rep = _report(m, {"knn": 0.6})
     block = m.readme_block(rep)
     assert "Main score, time-F1" in block and "| *Reference crowded time* | 88 % |" in block
-    assert "8 people/m²" in block and "chains" in block and "88 % of the time at 60 people" in block
+    assert "8 people/m²" in block and "thinner links" in block and "88 % of the time at 60 people" in block
     assert "Per-alert F1 (On / Off)" in block
 
 
@@ -164,6 +165,7 @@ def test_quick_run_writes_valid_json(m, tmp_path):
     assert set(rep["results"]["lab_grid"]["20"]["own_reference"]) == {"threshold", "reference_crowded_share", "on",
                                                                        "off"}
     assert set(rep["reference_crowded_share"]) == {"20"} and rep["notes"]
+    assert set(rep["situations"]["20"]) == {"on", "off"} and set(rep["compute"]) == set(m.ALL_METHODS)
     text = readme.read_text(encoding="utf-8")
     assert m.MARK_START in text and m.MARK_END in text
     assert all(label in text for label in m.LABELS.values())
@@ -173,14 +175,16 @@ def test_committed_results_are_complete_and_match_readme(m):
     # the m fixture skips without jupedsim (the script imports the simulator)
     rep = json.loads((ROOT / "evaluation" / "density_methods.json").read_text(encoding="utf-8"))
     c = rep["config"]
-    assert (c["sizes"], c["seeds"], c["minutes"], c["quick"]) == ([20, 40, 60], 5, 10.0, False)
+    assert (c["sizes"], c["seeds"], c["minutes"], c["quick"]) == ([20, 40, 60, 75], 5, 10.0, False)
     for meth in m.ALL_METHODS:
-        for size in ("20", "40", "60"):
+        for size in ("20", "40", "60", "75"):
             r = rep["results"][meth][size]
             assert set(r["on"]) == set(r["off"]) == set(m.SCORES) and "robustness" in r
         assert "on these simulated runs" in rep["verdicts"][meth]
     assert rep["best"]["method"] not in m.OWN_REF and "time-F1" in rep["best"]["reason"]
-    assert set(rep["reference_crowded_share"]) == {"20", "40", "60"}
+    assert set(rep["reference_crowded_share"]) == set(rep["situations"]) == {"20", "40", "60", "75"}
+    assert set(rep["compute"]) == set(m.ALL_METHODS) and rep["recommendation"]
+    assert rep["recommendation"][0]["method"] == m.DEFAULT_METHOD          # the Live demo default is the best
     assert "not comparable at threshold 2" in rep["verdicts"]["lab_grid"]
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     inside = readme.split(m.MARK_START)[1].split(m.MARK_END)[0]

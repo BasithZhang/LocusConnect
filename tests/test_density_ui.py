@@ -71,7 +71,7 @@ def test_method_buttons_list_seven_methods_by_the_map(server, page):
     open_demo(server, page)
     assert page.locator("#demo-method [data-method]").all_text_contents() == [
         "Grid", "Grid 1 m", "Lab grid", "DBSCAN", "KDE", "Voronoi", "k-NN"]
-    assert page.locator(PRESSED).get_attribute("data-method") == "grid"
+    assert page.locator(PRESSED).get_attribute("data-method") == "knn"      # the default: best in the comparison
     assert page.locator("#demo-method").get_attribute("aria-label") == "Density method"
     assert page.locator("#demo-method .demo-label").text_content() == "Density"
     # in the side panel's Density tab, and every button is visible
@@ -107,6 +107,7 @@ def test_choosing_a_method_sends_control(server, page):
 
 def test_alert_outline_and_feed_item(server, page):
     open_demo(server, page)
+    control(server, action="density", method="grid", threshold=2)    # Grid alerts on a group of six (k-NN needs 7)
     th = cluster(server, 5)
     label = page.locator("#demo-l-alerts .dm-alert-label").first
     label.wait_for(state="attached", timeout=6000)
@@ -147,12 +148,12 @@ def test_out_of_range_threshold_is_not_sent(server, page):
     assert "from 1 to 6" in page.locator("#demo-feedback").text_content() and sent == []
 
 
-def test_reset_returns_to_grid_and_two(server, page):
+def test_reset_returns_to_the_default_and_two(server, page):
     open_demo(server, page)
     control(server, action="density", method="kde", threshold=4)
     page.wait_for_function(METHOD_IS.format("kde"), timeout=3000)
     control(server, action="reset")
-    page.wait_for_function(METHOD_IS.format("grid") + " && document.querySelector('#demo-threshold').value === '2'",
+    page.wait_for_function(METHOD_IS.format("knn") + " && document.querySelector('#demo-threshold').value === '2'",
                            timeout=3000)
 
 

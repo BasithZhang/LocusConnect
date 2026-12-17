@@ -17,7 +17,7 @@ from typing import Sequence
 from backend.crowd_metrics import percentile
 from backend.density import Hotspot
 from backend.density_alerts import AlertTracker, Episode
-from backend.density_geom import Buckets, Point, convex_hull
+from backend.density_geom import Buckets, Point, convex_hull, distance_to_shape
 
 REF_RADIUS_M = 1.0
 
@@ -34,6 +34,11 @@ def reference_density(points: Sequence[Point]) -> list[float]:
 
 
 def reference_hotspots(points: Sequence[Point], threshold: float) -> list[Hotspot]:
+    return [h for h, _ in reference_groups(points, threshold)]
+
+
+def reference_groups(points: Sequence[Point], threshold: float) -> list[tuple[Hotspot, list[int]]]:
+    """reference_hotspots with each hotspot's members (indices into points)."""
     pts = [(float(x), float(y)) for x, y in points]
     dens = reference_density(pts)
     hot = [i for i, d in enumerate(dens) if d >= threshold]
@@ -55,9 +60,10 @@ def reference_hotspots(points: Sequence[Point], threshold: float) -> list[Hotspo
                     stack.append(j)
         members = [sub[i] for i in group]
         n = len(members)
-        out.append(Hotspot(sum(p[0] for p in members) / n, sum(p[1] for p in members) / n, n,
-                           sum(dens[hot[i]] for i in group) / n, tuple(convex_hull(members))))
-    return sorted(out, key=lambda h: (-h.density, h.y, h.x))
+        out.append((Hotspot(sum(p[0] for p in members) / n, sum(p[1] for p in members) / n, n,
+                            sum(dens[hot[i]] for i in group) / n, tuple(convex_hull(members))),
+                    sorted(hot[i] for i in group)))
+    return sorted(out, key=lambda hm: (-hm[0].density, hm[0].y, hm[0].x))
 
 
 def match(alerts: list[Episode], refs: list[Episode], match_m: float = 1.5) -> dict[int, list[int]]:
@@ -120,10 +126,10 @@ def time_f1(precision: float | None, recall: float | None) -> float | None:
 class TimeScore:
     """Time-based precision and recall, accumulated one frame at a time.
 
-    Each frame adds the centres of the alert outlines active in that frame and the centres of the reference
-    hotspots active in that frame. Precision = the share of alert-time (alert outlines x frames) whose centre is
-    within match_m of some reference crowding in the same frame. Recall = the share of reference-crowded time
-    (reference hotspots x frames) with an active alert within match_m. A long alert that sits away from the crowd
+    Each frame adds the centres of the alert outlines active in that frame and the reference hotspots active in that
+    frame (their outlines: the hull of the crowded people). Precision = the share of alert-time (alert outlines x
+    frames) whose centre is within match_m of some reference crowding in the same frame. Recall = the share of
+    reference-crowded time (reference hotspots x frames) with an active alert within match_m. A long alert that sits away from the crowd
     loses precision for every frame it does so, unlike the per-alert score, where one touching frame is enough.
     """
 
@@ -131,13 +137,16 @@ class TimeScore:
         self.match_m = match_m
         self.alert_frames = self.alert_hits = self.ref_frames = self.ref_hits = 0
 
-    def add(self, alerts: Sequence[Point], refs: Sequence[Point]) -> None:
+    def add(self, alerts: Sequence[Point], refs: Sequence) -> None:
+        """`refs`: the reference hotspots active in this frame, each as its centre (x, y) or as its outline (the
+        hull of its people): an alert counts as near when its centre is within match_m of the outline (inside: 0),
+        so in a crowd that fills half the room an alert over any part of it is right, not only one at its centre."""
         lim = self.match_m + 1e-9
-        near = lambda p, qs: any(math.hypot(p[0] - q[0], p[1] - q[1]) <= lim for q in qs)  # noqa: E731
+        hit = [[distance_to_shape(a[0], a[1], r) <= lim for r in refs] for a in alerts]
         self.alert_frames += len(alerts)
-        self.alert_hits += sum(near(a, refs) for a in alerts)
+        self.alert_hits += sum(any(row) for row in hit)
         self.ref_frames += len(refs)
-        self.ref_hits += sum(near(r, alerts) for r in refs)
+        self.ref_hits += sum(any(hit[i][j] for i in range(len(alerts))) for j in range(len(refs)))
 
     def scores(self) -> dict[str, float | int | None]:
         p = self.alert_hits / self.alert_frames if self.alert_frames else None

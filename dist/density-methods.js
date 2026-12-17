@@ -14,11 +14,14 @@
   const ORDER = ['grid', 'dbscan', 'kde', 'voronoi', 'knn', 'lab_grid', 'grid_1m'];
   const SCORES = [
     ['time_f1', 'Time-F1 (main score)', 2], ['time_precision', 'Time precision', 2], ['time_recall', 'Time recall', 2],
-    ['f1', 'Per-alert F1', 2], ['precision', 'Per-alert precision', 2], ['recall', 'Per-alert recall', 2],
-    ['false_alarms_per_min', 'False alarms/min', 2], ['delay_median_s', 'Delay median (s)', 1],
-    ['delay_p95_s', 'Delay p95 (s)', 1], ['density_mae', 'Density MAE (/m²)', 2],
-    ['flicker_per_min', 'Flicker/min', 1], ['cost_median_ms', 'ms/frame median', 1], ['cost_p95_ms', 'ms/frame p95', 1]
+    ['f1', 'Per-alert F1', 2], ['false_alerts_per_h', 'False alerts/h', 0], ['missed_per_h', 'Missed crowding/h', 0],
+    ['delay_median_s', 'Alert delay median (s)', 1], ['delay_p90_s', 'Alert delay p90 (s)', 1],
+    ['clear_delay_median_s', 'Clear delay median (s)', 1], ['location_error_m', 'Location error (m)', 2],
+    ['area_ratio', 'Area ratio (alert ÷ reference)', 2], ['density_mae', 'Density MAE (/m²)', 2],
+    ['density_bias', 'Density bias (/m²)', 2], ['flaps_per_h', 'Alert on/off changes/h', 0],
+    ['cost_median_ms', 'ms/frame median', 1], ['cost_p95_ms', 'ms/frame p95', 1]
   ];
+  const SIT_ORDER = ['talk', 'booth', 'queue', 'aisle', 'edge'];
   const DEFINITIONS = [
     ['Time-F1', 'The main score, from 0 to 1. Time precision is the share of alert time spent within 1.5 m of real crowding; time recall is the share of crowded time that has an alert within 1.5 m. Time-F1 combines the two.'],
     ['Per-alert F1', 'A second score: an alert counts as right if it comes within 1.5 m of real crowding even once, so a few long, wandering alerts score well here.'],
@@ -26,7 +29,11 @@
     ['Delay', 'Seconds from the start of reference crowding to the first matching alert (median and 95th percentile).'],
     ['Density error', 'MAE of the method\'s density at each person\'s true position against the reference, in people per m².'],
     ['Robustness', 'Time-F1 with UWB noise On divided by time-F1 with it Off; 1 means the noise costs nothing, above 1 means the noise adds alerts.'],
-    ['Flicker', 'Alert on and off changes per minute.'],
+    ['Missed crowding', 'Reference crowding episodes (2 s or longer) per hour that no alert came near.'],
+    ['Location error', 'Median distance from an alert\'s centre to the reference hotspot it matches (metres).'],
+    ['Area ratio', 'Median area of a matching alert outline over the reference hotspot\'s area (its people\'s hull grown by half a body); far above 1 means sprawling alerts.'],
+    ['Density bias', 'Mean signed error of the method\'s density at each person\'s true position against the reference; negative means it reads too low.'],
+    ['Flaps', 'Alert on and off changes per hour.'],
     ['Cost', 'Milliseconds the fog node spends per frame on the method (median and 95th percentile).']
   ];
 
@@ -163,6 +170,54 @@
     });
   }
 
+  const pc = v => num(v) ? Math.round(100 * v) + ' %' : '—';
+  function situations(methods) {
+    const st = data.situations && data.situations[size];
+    if (!st) return '';
+    const names = data.situation_labels || {};
+    let html = '';
+    for (const cond of ['on', 'off']) {
+      const rows = st[cond] || {};
+      html += '<h3 class="dm-sub">UWB noise ' + (cond === 'on' ? 'On' : 'Off') + '</h3><div class="table-scroll"><table class="test-table dm-table dm-sit" data-cond="' + cond + '"><thead><tr><th scope="col">Method</th>' +
+        SIT_ORDER.map(k => '<th scope="col" title="Recall: share of the reference\'s crowded time in this situation with an alert within 1.5 m. Precision: share of the alert time near this situation that was right.">' + esc(names[k] || k) + '<br><span class="dm-kind">recall · precision</span></th>').join('') + '</tr></thead><tbody>';
+      for (const m of methods) {
+        const r = rows[m] || {};
+        const fr = (r.frames || {});
+        html += '<tr data-method="' + esc(m) + '"><td>' + esc(label(m)) + '</td>' + SIT_ORDER.map(k => {
+          const rec = (r.recall || {})[k], pre = (r.precision || {})[k];
+          const n = ((fr.recall || {})[k] || 0);
+          return '<td class="num" title="' + esc(n) + ' reference-crowded frames">' + pc(rec) + ' · ' + pc(pre) + '</td>';
+        }).join('') + '</tr>';
+      }
+      html += '</tbody></table></div>';
+    }
+    return '<section class="panel dm-panel" aria-labelledby="dm-sit-title"><div class="panel-header"><div><h2 id="dm-sit-title">Where each method is good and bad at ' + esc(size) + ' people</h2><p>The reference\'s crowded spots split by what the people in them are doing (from the simulator), and the alerts split by who stands near them.</p></div></div>' + html + '</section>';
+  }
+  function compute() {
+    const c = data.compute;
+    if (!c) return '';
+    const sizes = Object.keys(c[Object.keys(c)[0]] || {});
+    const ms2 = v => num(v) ? v.toFixed(1) : '—';
+    return '<section class="panel dm-panel" aria-labelledby="dm-cost-title"><div class="panel-header"><div><h2 id="dm-cost-title">Calculation time</h2><p>Milliseconds per analysis on the machine that ran the comparison, single-threaded (median / p95), and the share of one CPU core at the fog node\'s 5 density updates a second.</p></div></div>' +
+      '<div class="table-scroll"><table class="test-table dm-table" id="dm-cost"><thead><tr><th scope="col">Method</th>' + sizes.map(n => '<th scope="col">' + esc(n) + ' people</th>').join('') + '</tr></thead><tbody>' +
+      Object.keys(c).map(m => '<tr><td>' + esc(label(m)) + '</td>' + sizes.map(n => { const v = c[m][n] || {}; return '<td class="num">' + ms2(v.median_ms) + ' / ' + ms2(v.p95_ms) + ' ms · ' + ms2(v.core_pct_at_5hz) + ' %</td>'; }).join('') + '</tr>').join('') +
+      '</tbody></table></div></section>';
+  }
+  function tuning() {
+    const t = data.tuning;
+    if (!t || !t.methods) return '';
+    return '<section class="panel dm-panel" aria-labelledby="dm-tune-title"><div class="panel-header"><div><h2 id="dm-tune-title">Tuning</h2><p>' + esc(t.summary || '') + '</p></div></div>' +
+      '<div class="table-scroll"><table class="test-table dm-table" id="dm-tune"><thead><tr><th scope="col">Method</th><th scope="col">Chosen</th><th scope="col">Before</th><th scope="col">Time-F1 chosen</th><th scope="col">Time-F1 before</th><th scope="col">Worst tried</th></tr></thead><tbody>' +
+      Object.entries(t.methods).map(([m, r]) => '<tr><td>' + esc(label(m)) + '</td><td class="dm-params">' + esc(params(r.chosen)) + '</td><td class="dm-params">' + esc(params(r.before)) + '</td><td class="num">' + (num(r.best) ? r.best.toFixed(2) : '—') + '</td><td class="num">' + (num(r.default) ? r.default.toFixed(2) : '—') + '</td><td class="num">' + (num(r.worst) ? r.worst.toFixed(2) : '—') + '</td></tr>').join('') +
+      '</tbody></table></div></section>';
+  }
+  function recommend() {
+    const r = data.recommendation;
+    if (!r || !r.length) return '';
+    return '<section class="panel dm-panel" aria-labelledby="dm-rec-title"><div class="panel-header"><div><h2 id="dm-rec-title">Recommendation</h2></div></div><ul class="dm-verdicts" id="dm-rec">' +
+      r.map(x => '<li><strong>' + esc(x.need) + ':</strong> ' + esc(x.method ? label(x.method) : '—') + ' — ' + esc(x.why) + '</li>').join('') + '</ul></section>';
+  }
+
   function render() {
     if (!data) return;
     const cfg = data.config || {};
@@ -180,6 +235,7 @@
         (methods.length ? table(methods) : '<p class="density-note">No results for this crowd size. Pick another size above.</p>') + '</section>' +
       '<section class="panel dm-panel" aria-labelledby="dm-chart-title"><div class="panel-header"><div><h2 id="dm-chart-title">Time-F1 per method</h2><p>Bars show the mean over seeds; whiskers show ± 1 sd. A dash means the score is not defined on these runs. Baselines with a fixed rule (Lab grid) are left out: they are not comparable at this alert level.</p></div></div>' +
         '<figure class="dm-chart" id="dm-chart"></figure></section>' +
+      recommend() + situations(methods) + compute() + tuning() +
       '<section class="panel dm-panel" aria-labelledby="dm-verdict-title"><div class="panel-header"><div><h2 id="dm-verdict-title">Verdicts</h2><p>At the largest crowd size, worded for these simulated runs only.</p></div></div>' +
         '<ul class="dm-verdicts" id="dm-verdicts">' + verdicts.map(([, v]) => '<li>' + esc(v) + '</li>').join('') +
         '<li class="dm-best"><strong>Best on these simulated runs:</strong> ' + esc(best.method ? label(best.method) : 'none') + (best.reason ? ' (' + esc(best.reason) + ')' : '') + '</li></ul></section>' +

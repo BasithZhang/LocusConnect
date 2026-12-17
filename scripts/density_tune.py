@@ -38,7 +38,31 @@ STEP_S = 0.05                 # the live simulator's step
 FRAME_S = DENSITY_EVERY_S     # the hub's density rate
 
 
-def record(people: int, seed: int, minutes: float, rate_hz: int = 10) -> dict:
+EDGE_M = 0.8      # a person this close to a wall, the stage or the door is "at the edge"
+SITUATIONS = {"talk": "Startup Alley talk crowd", "booth": "groups at booths", "queue": "queues",
+              "aisle": "people in the aisles", "edge": "near walls, the stage or the door"}
+
+
+def situation(a, venue, stage) -> tuple[str, bool]:
+    """(what the person is doing, near an edge) from the simulator's own state: listening to a Startup Alley talk,
+    standing at a booth, queueing for one, or moving / standing about in the aisles."""
+    from backend.crowd_rules import PITCH_BOOTH
+    from backend.demo_venue import door_distance
+    if a.booth == PITCH_BOOTH and a.phase in ("stay", "gather", "wait"):
+        what = "talk"
+    elif a.phase == "wait":
+        what = "queue"
+    elif a.phase == "stay" and a.booth:
+        what = "booth"
+    else:
+        what = "aisle"
+    x, y = a.x, a.y
+    edge = (min(x, y, venue.width - x, venue.depth - y) < EDGE_M or door_distance(venue, x, y) < EDGE_M
+            or any(r.distance_outside(x, y) < EDGE_M for r in stage))
+    return what, edge
+
+
+def record(people: int, seed: int, minutes: float, rate_hz: int = 10, labels: bool = False) -> dict:
     from backend.demo_venue import load_venue
     from backend.live_crowd import LiveCrowd
     from backend.uwb_model import LeapsUwbModel
@@ -46,6 +70,8 @@ def record(people: int, seed: int, minutes: float, rate_hz: int = 10) -> dict:
     from live_sim import TAG_Z, bodies_between_all
 
     venue = load_venue()
+    tables = {(b.table.x0, b.table.y0, b.table.x1, b.table.y1) for b in venue.booths}
+    stage = [o for o in venue.obstacles if (o.x0, o.y0, o.x1, o.y1) not in tables]
     crowd = LiveCrowd(venue, people=people, seed=seed, tag_prefix="S")
     uwb = LeapsUwbModel(venue.anchors, seed=seed + 1)
     uwb.set_rate(rate_hz)
@@ -81,7 +107,10 @@ def record(people: int, seed: int, minutes: float, rate_hz: int = 10) -> dict:
         for tag, _x, _y in raw:
             e = tracker.estimate(tag, t)
             est.append((e[0], e[1]))
-        frames.append({"t": t, "truth": pts, "off": pts, "on_raw": [(x, y) for _, x, y in raw], "on": est})
+        frame = {"t": t, "truth": pts, "off": pts, "on_raw": [(x, y) for _, x, y in raw], "on": est}
+        if labels:
+            frame["labels"] = [situation(a, venue, stage) for a in crowd.agents()]
+        frames.append(frame)
     return {"people": people, "seed": seed, "minutes": minutes, "frame_s": FRAME_S, "frames": frames}
 
 
@@ -90,7 +119,7 @@ def references(run: dict, threshold: float) -> list[list[tuple[float, float]]]:
     out = []
     for f in run["frames"]:
         ref.update(f["t"], reference_hotspots(f["truth"], threshold))
-        out.append([(x.hotspot.x, x.hotspot.y) for x in ref.alerting() if x.last_seen == f["t"]])
+        out.append([x.hotspot.outline for x in ref.alerting() if x.last_seen == f["t"]])
     return out
 
 
@@ -162,7 +191,27 @@ def main(argv=None) -> int:
     sc.add_argument("--threshold", type=float, default=2.0)
     sc.add_argument("--conds", default="off,on")
     sc.add_argument("--before", action="store_true", help="the old defaults, old alert tracker, raw fixes (on_raw)")
+    sw = sub.add_parser("sweep")
+    sw.add_argument("--cache", type=Path, required=True)
+    sw.add_argument("--seeds", default="1,2,3")
+    sw.add_argument("--methods", default=",".join(SWEEPS))
+    sw.add_argument("--jobs", type=int, default=4)
+    sw.add_argument("--threshold", type=float, default=2.0)
+    sw.add_argument("--out", type=Path, default=None)
+    sw.add_argument("--grid", default=None, help='JSON {method: [params, ...]} instead of SWEEPS')
     a = ap.parse_args(argv)
+    if a.cmd == "sweep":
+        if a.grid:
+            SWEEPS.update(json.loads(a.grid))
+        rows = sweep(a.cache, a.methods.split(","), {int(x) for x in a.seeds.split(",")}, a.jobs, a.threshold)
+        for m in a.methods.split(","):
+            mine = sorted((r for r in rows if r["method"] == m), key=lambda r: -(r["score"] or 0))
+            for r in mine:
+                cells = " ".join(f"{k} {_f(v)}" for k, v in sorted(r["mean"].items()))
+                print(f"{m:8s} {_f(r['score'])}  {json.dumps(r['params'])}  {cells}", flush=True)
+        if a.out:
+            a.out.write_text(json.dumps(rows, indent=1), encoding="utf-8")
+        return 0
     if a.cmd == "record":
         a.cache.mkdir(parents=True, exist_ok=True)
         for seed in [int(s) for s in a.seeds.split(",")]:
@@ -195,6 +244,58 @@ def main(argv=None) -> int:
                      + " ".join(_f(r["time_f1"]) for r in res[c]) + "]")
         print(line, flush=True)
     return 0
+
+
+SWEEPS = {   # tried on the tuning runs; each is a list of parameter sets (merged over DEFAULTS)
+    "grid": [{"cell_m": c, "min_people": n} for c in (0.5, 0.75) for n in (2, 3)],
+    "grid_1m": [{"min_people": n} for n in (2, 3, 4, 5)],
+    "dbscan": ([{"eps_m": e, "min_people": n, "buffer_m": 0.25, "max_area_m2": 4.0}
+                for e in (0.5, 0.6, 0.65, 0.75, 0.9) for n in (3, 4, 5)]
+               + [{"buffer_m": b, "max_area_m2": a} for b in (0.2, 0.35) for a in (3.0, 4.0, 6.0, 1e9)]),
+    "kde": [{"sigma_m": s} for s in (0.35, 0.45, 0.55, 0.65, 0.7, 0.8, 1.0)],
+    "voronoi": [{"max_radius_m": r} for r in (1.0, 1.5, 2.0, 3.0)],
+    "knn": [{"k": k} for k in (3, 4, 5, 6, 8, 10)],
+}
+_CACHE: dict = {}
+
+
+def _job(args):
+    path, name, params, threshold, cond = args
+    if path not in _CACHE:
+        run = pickle.loads(Path(path).read_bytes())
+        _CACHE.clear()
+        _CACHE[path] = (run, references(run, threshold))
+    run, refs = _CACHE[path]
+    meth = build_method(name, _room(), {**DEFAULTS[name], **params})
+    return score(run, refs, meth, threshold, cond)
+
+
+def sweep(cache: Path, methods, seeds, jobs: int, threshold: float, conds=("off", "on"), base=None) -> list[dict]:
+    """Every parameter set of SWEEPS for these methods on the cached runs of these seeds; one row per set."""
+    from concurrent.futures import ProcessPoolExecutor
+    paths = [p for p in sorted(cache.glob("run_*.pkl")) if int(p.stem.split("_")[2]) in seeds]
+    tasks, keys = [], []
+    for p in paths:                       # grouped by run, so a worker keeps one run's frames in memory
+        size = int(p.stem.split("_")[1])
+        for m in methods:
+            for i, params in enumerate([{}] + SWEEPS[m]):
+                params = {**(base or {}).get(m, {}), **params} if i else dict((base or {}).get(m, {}))
+                for c in conds:
+                    tasks.append((str(p), m, params, threshold, c))
+                    keys.append((m, json.dumps(params, sort_keys=True), size, c))
+    with ProcessPoolExecutor(max_workers=jobs) as pool:
+        results = list(pool.map(_job, tasks, chunksize=1))
+    rows: dict = {}
+    for (m, ps, size, c), r in zip(keys, results):
+        row = rows.setdefault((m, ps), {"method": m, "params": json.loads(ps), "f1": {}})
+        row["f1"].setdefault(f"{c}@{size}", []).append(r["time_f1"])
+    out = []
+    for row in rows.values():
+        row["mean"] = {k: _mean(v) for k, v in row["f1"].items()}
+        vals = [v for v in row["mean"].values() if v is not None]
+        row["score"] = statistics.fmean(vals) if vals else None
+        out.append(row)
+    return out
 
 
 def _room() -> Room:

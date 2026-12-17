@@ -584,8 +584,7 @@ class DemoHub:
         st.ref_alerts.update(now, reference_hotspots(truth, thr))
         refs = [tr for tr in st.ref_alerts.alerting() if tr.last_seen == now]
         alerts = st.alerts.alerting()
-        st.agreement.add(now, [(tr.hotspot.x, tr.hotspot.y) for tr in alerts],
-                         [(tr.hotspot.x, tr.hotspot.y) for tr in refs])
+        st.agreement.add(now, [(tr.hotspot.x, tr.hotspot.y) for tr in alerts], [tr.hotspot.outline for tr in refs])
         dens = reference_density(truth)
         r3 = lambda a: round(a, 3)  # noqa: E731
         st.accuracy = {
