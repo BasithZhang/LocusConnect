@@ -21,6 +21,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from backend.attendee_store import ModeStore
+from backend import alignment as uwb_alignment
 from backend.demo_venue import ROOT, DemoVenue, nearest_booth  # noqa: F401  (re-exported)
 from backend.density import DEFAULT_THRESHOLD, DEMO_METHODS, LABELS, THRESHOLD_RANGE, Result, make_method
 from backend.density_alerts import AlertEvent, AlertTracker
@@ -338,7 +339,9 @@ class DemoHub:
             self.sim_clock.observe(msg.clock)
         st = self._st
         st.left_reports += [(tag, arrival) for tag in msg.left]
-        align = self.venue.alignment.get(msg.source)
+        align = self.venue.alignment.get(msg.source)   # a source's own alignment, else the kit's ("uwb") for a
+        if align is None and uwb_alignment.applies_to(msg.source):   # LEAPS / UWB source (backend/alignment.py)
+            align = self.venue.alignment.get(uwb_alignment.KEY)
         target = st.truth if msg.kind == "truth" else st.latest
         for p in msg.positions:
             t = arrival if p.t is None or abs(p.t - arrival) > CLOCK_TOLERANCE_S else min(p.t, arrival)

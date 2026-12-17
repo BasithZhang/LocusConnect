@@ -177,9 +177,12 @@ class DemoStream:
         self.exhibitors: dict[asyncio.Queue, str] = {}          # /ws/exhibitor clients -> their booth
         self.exhibitor_codes: dict[asyncio.Queue, str] = {}     # the code each exhibitor socket was opened with
         self.last: dict | None = None   # the latest snapshot (the exhibitor live API reads it)
+        self.feeds: list = []           # feed(now) before every tick: a LEAPS replay (backend/uwb_api.py)
 
     def frame(self) -> dict:
         now = self.clock()
+        for feed in self.feeds:
+            feed(now)
         self.hub.tick(now)
         if self.sim is not None:        # poll the child every frame: a crash shows as "stopped" with its exit code
             self.hub.sim = self.sim.status()
