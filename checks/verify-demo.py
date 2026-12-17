@@ -23,7 +23,7 @@ or photos, against auto-reset being on, or against a non-loopback --base-url.
 (4 viewports), simulation crowd, review flow, drag release, reset,
 test tag (Add test tag, arrow keys, drag, remove), move me (phone: embedded and stand-alone), presentation, noise
 switch, test tag noise (exact positions while Noise is Off), real-time crowd layer (a real tag auto-followed beside simulated people),
-density method picker (each of the five methods reaches the hub; the Crowd heatmap draws), edit layout (drag a booth, an overlap refused; never saves), density alert (six tags at
+density method buttons (each of the seven methods reaches the hub; the Crowd heatmap draws), edit layout (drag a booth, an overlap refused; never saves), density alert (six tags at
 RoboForge raise an outline and a "Crowded near RoboForge" feed item, which clears when they leave). The JSON
 report and screenshots go to verification/demo/. Exit code 0 only if every
 group passes. At the end the server is put back in Simulation, actual on /
@@ -48,7 +48,7 @@ ROOT = Path(__file__).resolve().parent.parent
 VIEWPORTS = [(1920, 1080), (1280, 800), (1024, 768), (390, 844)]
 EDGEMIND_XY = (1.3, 2.8)          # the middle of EdgeMind AI's presence strip
 RF6 = [(1.2, 5.3), (1.3, 5.3), (1.4, 5.3), (1.2, 5.45), (1.3, 5.45), (1.4, 5.45)]   # six people in RoboForge's strip
-DENSITY_METHODS = ('grid', 'dbscan', 'kde', 'voronoi', 'knn')
+DENSITY_METHODS = ('grid', 'grid_1m', 'lab_grid', 'dbscan', 'kde', 'voronoi', 'knn')
 FEED = '#demo-feed .demo-item'
 
 
@@ -302,8 +302,10 @@ def run(base_url, output):
                                     scrollH: document.documentElement.scrollHeight, innerH: innerHeight}; }''')
                         if sizes['scrollH'] > sizes['innerH'] + 1:
                             problems.append('%s: page scrolls vertically (%s > %s)' % (tag, sizes['scrollH'], sizes['innerH']))
-                        if sizes['mapW'] < 750:
-                            problems.append('%s: map only %d px wide (floor 750)' % (tag, sizes['mapW']))
+                        # floor 720 (was 750): the density method row by the map (2026-12-17) takes ~36 px of the
+                        # map's height, and the map is height-bound at 1920x1080 (745 px measured, 722 at bb8f878 here)
+                        if sizes['mapW'] < 720:
+                            problems.append('%s: map only %d px wide (floor 720)' % (tag, sizes['mapW']))
                         if sizes['phoneW'] < 380:
                             problems.append('%s: phone only %d px wide (floor 380)' % (tag, sizes['phoneW']))
                         report['layout_1920x1080_sizes'] = sizes
@@ -640,7 +642,7 @@ def run(base_url, output):
                 wait_for(page, lambda: page.locator('#demo-map .dm-tag.is-sim').count() >= 5, '>= 5 simulated people', 60)
                 try:
                     for m in DENSITY_METHODS:
-                        page.select_option('#demo-method', m)
+                        page.click('#demo-method [data-method=%s]' % m)   # a segmented button row by the map
                         wait_for(page, lambda m=m: ws_snapshot(base, 'simulation')['density']['method'] == m,
                                  'the hub using method ' + m, 10)
                         if m == 'kde':

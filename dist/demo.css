@@ -501,3 +501,15 @@ html.demo-presenting .noise-switch button,html.demo-presenting .noise-switch-lab
 .demo-map-panel.is-aligning .demo-map-side{display:none}
 .demo-monitor:has(.demo-map-panel.is-aligning) .demo-lower{display:none}
 .demo-monitor:has(.demo-map-panel.is-aligning) .demo-map-body{display:flex}
+/* 900-1199 px wide: the head, the method row and Safety all wrap, so a fixed-height monitor squeezed the map to
+   nothing. Here the monitor grows instead (the page scrolls): the map keeps a real height, the tabs sit under it */
+@media (min-width:900px) and (max-width:1199px) and (orientation:landscape){
+  .demo-monitor{height:auto}
+  .demo-map-panel{flex:none}
+  .demo-map-body{height:clamp(340px,62vh,520px)}
+  .demo-map-side{max-height:84px}
+  .demo-lower{flex:none;height:300px}
+  .demo-monitor[data-map=m] .demo-map-body{height:clamp(270px,46vh,400px)}
+  .demo-monitor[data-map=s] .demo-map-body{height:clamp(210px,32vh,300px)}
+  .demo-monitor[data-map=hide] .demo-map-body{display:none}
+}
