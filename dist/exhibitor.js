@@ -71,7 +71,7 @@
     const name = (f.booth && f.booth.name) || booth;
     setText('ex-name', name);
     if (document.title !== 'LocusConnect · ' + name) document.title = 'LocusConnect · ' + name;
-    setText('ex-mode', f.mode === 'realtime' ? 'Real-time' : 'Simulation');
+    setText('ex-mode', f.mode === 'realtime' ? 'Real-time' : (f.speed > 1 ? 'Simulation running at ×' + f.speed : 'Simulation'));
     setText('ex-noise', 'UWB noise ' + (f.noise ? 'On' : 'Off'));
     const ev = f.event || {};
     const ended = ev.ended !== null && ev.ended !== undefined;

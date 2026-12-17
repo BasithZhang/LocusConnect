@@ -33,6 +33,7 @@ CROWDED_SHARE = 0.8     # "crowded time": at least this share of the peak in the
 TALK_HEARD_S = 60.0     # a pitch listener heard a talk: at Startup Alley this long while it ran (or half the talk)
 TALKED_S = 30.0         # an exhibitor talker talked: one visit this long
 MAX_SPOTS = 5
+UNUSED_MIN_S = 300.0    # unused floor is only worth a suggestion after a run this long
 INTENTS = (("pitch", "Pitch listeners"), ("talker", "Exhibitor talkers"), ("browser", "Browsers / lookers"),
            ("goal", "Goal-directed"), ("social", "Social"))
 
@@ -330,7 +331,8 @@ def _suggestions(a: dict, layout: dict | None) -> list[str]:
                    f"the booths they wanted were often full. Add standing room at the busiest booths.")
     for w in a["planner"]["warnings"]:
         out.append(f"Edit layout warns: {w}")
-    if layout and layout.get("unused_share") is not None and layout["unused_share"] > 0.4:
+    if (layout and layout.get("unused_share") is not None and layout["unused_share"] > 0.4
+            and a["duration_s"] >= UNUSED_MIN_S):
         out.append(f"{_pct(layout['unused_share'])} of the walkable floor was almost never used: booths could move "
                    f"into it to widen the busy aisles.")
     if not out:

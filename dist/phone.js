@@ -51,7 +51,7 @@
     return {
       tags: f.me ? [f.me] : [], events: f.events || [], booths: f.booths || [], feed: f.feed || [],
       mode: f.mode, noise: f.noise, sources: f.sources || {}, room: f.room || null, event: f.event || null,
-      summary: f.summary || null, clock: f.clock || null,
+      summary: f.summary || null, clock: f.clock || null, speed: f.speed || 1,
     };
   }
   function ownSource(getTag) {
@@ -411,7 +411,8 @@
 
     function renderHead() {
       const s = st.snap;
-      el.mode.textContent = s ? (MODE_LABEL[s.mode] || s.mode) : '…';
+      const fast = s && s.mode === 'simulation' && s.speed && (s.speed.requested || s.speed) > 1 ? (s.speed.requested || s.speed) : 0;
+      el.mode.textContent = s ? (fast ? 'Simulation running at ×' + fast : (MODE_LABEL[s.mode] || s.mode)) : '…';
       el.mode.className = 'ph-mode' + (s && s.mode === 'realtime' ? ' is-rt' : '');
       const t = me();
       let who;
