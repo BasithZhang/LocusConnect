@@ -6,7 +6,8 @@ from backend.app import create_app
 
 @pytest.fixture
 def client(tmp_path):
-    with TestClient(create_app(evaluation_dir=tmp_path / "evaluation", attendee_dir=tmp_path / "attendee")) as c:
+    with TestClient(create_app(evaluation_dir=tmp_path / "evaluation", attendee_dir=tmp_path / "attendee"),
+                    client=("127.0.0.1", 50000)) as c:   # the organizer's own computer (loopback)
         yield c
 
 

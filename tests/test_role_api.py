@@ -4,6 +4,7 @@ from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from backend.app import create_app
 from backend.reports import find_private
@@ -36,8 +37,8 @@ def client(app, clock):
         yield c
 
 
-def control(client, **body):
-    return client.post("/api/demo/control", json=body)
+def control(client, token=None, **body):
+    return client.post("/api/demo/control" + (f"?token={token}" if token else ""), json=body)
 
 
 def step(client, app, clock, where: dict, seconds: float):
@@ -50,9 +51,9 @@ def step(client, app, clock, where: dict, seconds: float):
         clock[0] += 0.25
 
 
-def ended_event(client, app, clock, tags=("P1", "P2")):
+def ended_event(client, app, clock, tags=("P1", "P2"), token=None):
     step(client, app, clock, {t: (EDGE[0], EDGE[1] + 0.2 * i) for i, t in enumerate(tags)}, 6)
-    r = control(client, action="end_event")
+    r = control(client, token, action="end_event")
     assert r.status_code == 200, r.text
     return r.json()["event"]
 
@@ -209,7 +210,7 @@ def remote(app, clock):
     """A client on the network. TestClient's default host "testclient" is not loopback, which is what we want here."""
     with TestClient(app) as c:
         assert c.get("/api/demo/links").status_code == 403    # proves "testclient" is not treated as loopback
-        c.post("/api/demo/control", json={"action": "mode", "mode": "realtime"})
+        assert control(c, app.state.attendee.organizer_token, action="mode", mode="realtime").status_code == 200
         yield c
 
 
@@ -224,8 +225,8 @@ def with_token(url, token):
 
 
 def test_network_client_needs_organizer_token(remote, app, clock):
-    ev = ended_event(remote, app, clock)
     token = app.state.attendee.organizer_token
+    ev = ended_event(remote, app, clock, token=token)
     for url in organizer_urls(ev["id"]):
         assert remote.get(url).status_code == 403, url
         assert remote.get(with_token(url, "wrong-" + token)).status_code == 403, url
@@ -254,8 +255,8 @@ def test_token_is_random_per_start_and_printed(tmp_path, capsys):
 
 
 def test_event_report_download_links_keep_the_token(remote, app, clock):
-    ev = ended_event(remote, app, clock)
     token = app.state.attendee.organizer_token
+    ev = ended_event(remote, app, clock, token=token)
     view = remote.get(with_token(f"/reports/event/realtime/{ev['id']}.html", token))
     assert view.status_code == 200 and f"token={token}&amp;download=1" in view.text
 
@@ -270,3 +271,105 @@ def test_shutdown_ends_the_live_event(app, clock, tmp_path):
     folder = tmp_path / "attendee" / "realtime" / "events" / eid
     assert (folder / "event.json").exists()
     assert json.loads((folder / "event.json").read_text("utf-8"))["meta"]["ended_by"] == "shutdown"
+
+
+# ---------------------------------------------------------------- privacy round (Ruling R-2)
+
+def test_network_ws_demo_refused_without_token(remote):
+    with pytest.raises(WebSocketDisconnect) as e:
+        with remote.websocket_connect("/ws/demo") as ws:
+            ws.receive_json()
+    assert e.value.code == 1008
+    with pytest.raises(WebSocketDisconnect):
+        with remote.websocket_connect("/ws/demo?token=wrong") as ws:
+            ws.receive_json()
+
+
+def test_network_ws_demo_accepted_with_token(remote, app, clock):
+    token = app.state.attendee.organizer_token
+    with remote.websocket_connect(f"/ws/demo?token={token}") as ws:
+        step(remote, app, clock, {"A": (3.0, 1.5)}, 0.5)
+        snap = ws.receive_json()
+    assert "tags" in snap
+
+
+def test_loopback_ws_demo_needs_no_token(client, app, clock):
+    with client.websocket_connect("/ws/demo") as ws:
+        step(client, app, clock, {"A": (3.0, 1.5)}, 0.5)
+        assert "tags" in ws.receive_json()
+
+
+def test_network_control_refused_without_token(remote, app):
+    token = app.state.attendee.organizer_token
+    for body in ({"action": "mode", "mode": "simulation"}, {"action": "reset"}, {"action": "noise", "on": False}):
+        assert control(remote, **body).status_code == 403, body
+        assert control(remote, "wrong", **body).status_code == 403, body
+    assert app.state.attendee.mode == "realtime" and app.state.attendee.noise is True
+    assert control(remote, token, action="noise", on=True).status_code == 200
+
+
+def summary_frame(client, app, clock, tag):
+    with client.websocket_connect(f"/ws/attendee?tag={tag}") as ws:
+        step(client, app, clock, {tag: EDGE}, 6)
+        step(client, app, clock, {tag: (1.0, 0.5)}, 1)
+        step(client, app, clock, {}, 6)
+        for _ in range(80):
+            f = ws.receive_json()
+            if f["summary"]["ready"]:
+                return f
+    raise AssertionError("no summary frame")
+
+
+def test_personal_summary_needs_key_from_own_stream(remote, app, clock):
+    url = summary_frame(remote, app, clock, "K1")["summary"]["url"]
+    assert "?key=" in url
+    path, key = url.split("?key=")
+    assert len(key) == 16
+    for fmt in ("html", "json"):
+        base = path[:-len(".html")] + "." + fmt
+        assert remote.get(base).status_code == 403, base
+        assert remote.get(base + "?key=" + "0" * 16).status_code == 403, base
+        assert remote.get(base + "?key=" + key).status_code == 200, base
+    other = path.replace("/K1.html", "/K2.html") + "?key=" + key     # the key is bound to the tag
+    assert remote.get(other).status_code in (403, 404)
+    token = app.state.attendee.organizer_token
+    assert remote.get(path + "?token=" + token).status_code == 200    # the organizer, from the network
+    page = remote.get(url).text
+    assert f"key={key}&amp;download=1" in page                        # download links keep the key
+
+
+def test_personal_summary_open_on_loopback(client, app, clock):
+    url = summary_frame(client, app, clock, "K3")["summary"]["url"]
+    assert client.get(url.split("?")[0]).status_code == 200
+
+
+def test_summary_keys_survive_restart(tmp_path):
+    a = create_app(evaluation_dir=tmp_path / "e", attendee_dir=tmp_path / "att")
+    b = create_app(evaluation_dir=tmp_path / "e", attendee_dir=tmp_path / "att")
+    k = a.state.attendee.summary_key("realtime", "20270101-120000", "A1")
+    assert k == b.state.attendee.summary_key("realtime", "20270101-120000", "A1") and len(k) == 16
+    assert k != a.state.attendee.summary_key("realtime", "20270101-120000", "A2")
+    assert a.state.attendee.organizer_token != b.state.attendee.organizer_token
+
+
+def test_end_live_events_one_mode_failing_does_not_skip_the_other(tmp_path):
+    from backend.attendee import DemoHub, IngestMessage
+    from backend.demo_venue import load_venue
+    hub = DemoHub(load_venue(), tmp_path)
+    t = 1_800_000_000.0
+    for kind, mode in (("simulated", "simulation"), ("actual", "realtime")):
+        hub.set_mode(mode)
+        for i in range(8):
+            hub.ingest(IngestMessage(source="t", kind=kind, positions=[{"tag": "X", "x": 1.3, "y": 2.8}]), t)
+            hub.tick(t)
+            t += 0.25
+    real = hub.end_event
+
+    def flaky(now=None, by="end"):
+        if hub.mode == "simulation":
+            raise OSError("disk full")
+        return real(now, by)
+    hub.end_event = flaky
+    ids = hub.end_live_events(t, by="shutdown")
+    assert len(ids) == 1 and hub.archive.events("realtime")[0]["ended_by"] == "shutdown"
+    assert hub.mode == "realtime"

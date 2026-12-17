@@ -113,7 +113,7 @@ def test_leaving_by_door_builds_personal_summary(hub, tmp_path):
     t = quiet(hub, t + STEP, 0.5)
     url = hub.summary_url("W")
     eid = hub.snapshot(t)["event"]["id"]
-    assert url == f"/reports/me/realtime/{eid}/W.html"
+    assert url == f"/reports/me/realtime/{eid}/W.html?key={hub.summary_key('realtime', eid, 'W')}"
     data = hub.archive.read("realtime", eid, person_key("W"))
     assert [b["booth_id"] for b in data["booths"]] == ["edgemind"]
 

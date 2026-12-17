@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import hmac
 import os
 import socket
 import time
@@ -19,7 +20,8 @@ from collections import deque
 from contextlib import suppress
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from starlette.requests import HTTPConnection
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -30,6 +32,26 @@ from backend.attendee import (MAX_PHOTO_BYTES, MAX_TEXT, DemoHub, EventEnded, In
 FRAME_S = 0.25          # 4 Hz snapshots
 SEND_TIMEOUT_S = 2.0
 QUEUE_LEN = 4           # frames or commands waiting for a slow client; the oldest is dropped
+# Organizer routes (/ws/demo, /api/demo/control, links, events, the event report) answer the organizer's own computer
+# (a loopback client) or a request with ?token=<the organizer token printed in the console at start>.
+LOOPBACK = frozenset({"127.0.0.1", "::1", "::ffff:127.0.0.1"})
+ORGANIZER_ONLY = "Organizer only. Open the organizer link printed in the server console, or use this computer."
+
+
+def token_ok(token: str | None, organizer_token: str) -> bool:
+    return token is not None and hmac.compare_digest(token.encode("utf-8"), organizer_token.encode("utf-8"))
+
+
+def is_loopback(conn: HTTPConnection) -> bool:
+    return conn.client is not None and conn.client.host in LOOPBACK
+
+
+def is_organizer(conn: HTTPConnection, token: str | None, organizer_token: str) -> bool:
+    """The right token, or a loopback client. Starlette's TestClient reports the host "testclient", which is
+    deliberately not loopback: tests that play the organizer's computer pass client=("127.0.0.1", port)."""
+    return token_ok(token, organizer_token) or is_loopback(conn)
+
+
 CLOSE_KEY = "__close__"  # a queue item {CLOSE_KEY: code} makes a role socket's pump close the socket with that code
 MAX_PHOTO_B64 = (MAX_PHOTO_BYTES + 2) // 3 * 4 + 64   # base64 of 2 MB, plus room for a data-URL prefix
 
@@ -333,6 +355,9 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
 
     @application.websocket("/ws/demo")
     async def demo_ws(websocket: WebSocket):
+        if not is_organizer(websocket, websocket.query_params.get("token"), hub.organizer_token):
+            await websocket.close(code=1008)      # policy violation: every tag and position is on this stream
+            return
         await websocket.accept()
         q: asyncio.Queue = asyncio.Queue(maxsize=QUEUE_LEN)
         stream.viewers.add(q)
@@ -342,7 +367,9 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
             stream.viewers.discard(q)
 
     @application.post("/api/demo/control")
-    async def demo_control(command: DemoControl):
+    async def demo_control(command: DemoControl, request: Request, token: str | None = None):
+        if not is_organizer(request, token, hub.organizer_token):
+            raise HTTPException(status_code=403, detail=ORGANIZER_ONLY)
         c = command
         try:
             if c.action == "mode":

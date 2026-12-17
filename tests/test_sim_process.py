@@ -148,7 +148,7 @@ def test_default_url(monkeypatch):
 # ---------------------------------------------------------------- wired into the fog node
 
 def test_starts_and_stops_with_mode(fake_sim_cmd, app):
-    with TestClient(app) as client:
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
         sim = app.state.attendee_sim
         assert sim.status()["status"] == "running"          # default mode is simulation: started at startup
         assert snap_sim(client, app) == {"status": "running", "reason": "", "people": 25}
@@ -170,7 +170,7 @@ def test_starts_and_stops_with_mode(fake_sim_cmd, app):
 
 
 def test_crash_shows_in_snapshot_and_sim_restart(fake_sim_cmd_exit_3, app, monkeypatch):
-    with TestClient(app) as client:
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
         sim = app.state.attendee_sim
         assert wait_for(lambda: sim.status()["status"] == "stopped")
         st = snap_sim(client, app)
@@ -183,7 +183,7 @@ def test_crash_shows_in_snapshot_and_sim_restart(fake_sim_cmd_exit_3, app, monke
 
 def test_realtime_actual_works_without_simulator(monkeypatch, app):
     monkeypatch.setenv("LOCUSCONNECT_SIM_CMD", "off")
-    with TestClient(app) as client:
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
         control(client, action="mode", mode="realtime")
         r = client.post("/api/positions/ingest",
                         json={"source": "kit", "kind": "actual", "positions": [{"tag": "A1", "x": 4.0, "y": 3.0}]})
