@@ -1,8 +1,8 @@
 /* The three parts (Live demo, Venue replay, Research lab), hash routing and the shared "data folder not found" panel. */
 (() => {
   const PARTS = [
-    { id: 'demo', name: 'Live demo', pages: ['demo'],
-      purpose: 'Watch a simulated crowd beside a visitor\'s phone, live.',
+    { id: 'demo', name: 'Live demo', pages: ['demo', 'exhibitor', 'attendee'],
+      purpose: 'Run the event as the organizer, an exhibitor and a visitor, live and with reports after the event.',
       needs: 'nothing; the simulated crowd uses JuPedSim (requirements-sim.txt), real tags use the Phone page on the same Wi-Fi' },
     { id: 'venue', name: 'Venue replay', pages: ['venue', 'insights', 'operations', 'companion', 'portal'],
       purpose: 'Replay recorded venue crowds: density, insights for organizers and booths, a visitor app.',

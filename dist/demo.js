@@ -1082,6 +1082,11 @@
   function phoneUrl() {
     const s = state.snapshot;
     const tag = s && s.follow ? '?tag=' + encodeURIComponent(s.follow) : '';
+    return lanUrl('/phone.html' + tag);
+  }
+  // The address of `path` (starting with /) for a phone on the same Wi-Fi, or null when the server is bound to this
+  // computer only (or its LAN address is unknown). Call loadLan() first; it is fetched once per page.
+  function lanUrl(path) {
     if (!lanInfo || !lanInfo.lan) return null;
     const ips = Array.isArray(lanInfo.ips) ? lanInfo.ips.filter(x => typeof x === 'string') : [];
     const here = location.hostname;
@@ -1089,7 +1094,16 @@
     if (!lanIp && here && here !== 'localhost' && here !== '127.0.0.1') lanIp = here;
     if (!lanIp) return null;
     const port = Number.isInteger(lanInfo.port) ? lanInfo.port : 8000;
-    return 'http://' + lanIp + ':' + port + '/phone.html' + tag;
+    return 'http://' + lanIp + ':' + port + path;
+  }
+  function qrSvg(url) {
+    if (!url) return '';
+    try { return window.QRCode ? window.QRCode.toSvg(url, { ecl: 'M', border: 4, dark: '#132A46' }) : ''; } catch (_) { return ''; }
+  }
+  let lanPromise = null;
+  function lan() {
+    if (!lanPromise) lanPromise = loadLan().then(() => lanInfo);
+    return lanPromise;
   }
   function renderPhoneLink() {
     const pop = $('demo-qr-pop');
@@ -1110,8 +1124,7 @@
     } else if (!url) {
       html = '<p class="demo-qr-note">The server is on the LAN, but this computer\'s IP address was not found. Open <code>http://&lt;this PC\'s Wi-Fi IP&gt;:' + esc(lanInfo.port) + '/' + esc(local) + '</code> on the phone.</p>';
     } else {
-      let svg = '';
-      try { svg = window.QRCode ? window.QRCode.toSvg(url, { ecl: 'M', border: 4, dark: '#132A46' }) : ''; } catch (_) { svg = ''; }
+      const svg = qrSvg(url);
       html = (svg ? '<div class="demo-qr" role="img" aria-label="QR code for ' + esc(url) + '">' + svg + '</div>' : '') +
         '<p class="demo-muted">Scan on a phone on the same Wi-Fi. It opens ' + who + '.</p>' +
         (ips.length > 1 ? '<label class="demo-qr-ip"><span class="demo-label">Address</span><select id="demo-qr-ip">' +
@@ -1164,6 +1177,10 @@
       return () => listeners.delete(fn);
     },
     control,
+    lanUrl,
+    qrSvg,
+    lan,                                  // resolves with /api/demo/lan once (null if it failed)
+    start: () => start(),
   };
   window.LocusDemo = api;
 

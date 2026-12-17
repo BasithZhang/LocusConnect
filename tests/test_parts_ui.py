@@ -5,7 +5,7 @@ import pytest
 from backend import data_status as data_status_module
 
 PART_PAGES = {
-    "demo": ["Monitor", "Phone page"],
+    "demo": ["Organizer", "Exhibitor", "Attendee"],
     "venue": ["Venue Simulation", "Crowd Insights", "Live Operations", "Crowd Companion"],
     "lab": ["Live Monitor", "Experiments & Results", "Density methods", "Architecture & configuration"],
 }
@@ -51,6 +51,7 @@ def test_each_part_shows_only_its_pages(server, page, hash_, part, labels):
     ("configuration", "configuration", "lab"),
     ("architecture", "configuration", "lab"), ("venue", "venue", "venue"), ("insights", "insights", "venue"),
     ("operations", "operations", "venue"), ("companion", "companion", "venue"), ("demo", "demo", "demo"),
+    ("exhibitor", "exhibitor", "demo"), ("attendee", "attendee", "demo"),
     ("portal?run=x&booth=y", "portal", "venue")])
 def test_old_hashes_select_their_part(server, page, hash_, page_id, part):
     page.goto(server + "/#" + hash_)
