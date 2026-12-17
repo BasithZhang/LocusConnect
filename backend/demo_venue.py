@@ -9,6 +9,8 @@ import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from backend.talks import parse_schedule
+
 ROOT = Path(__file__).resolve().parent.parent
 VENUES_DIR = ROOT / "venues"
 
@@ -68,6 +70,10 @@ class Booth:
     area: Rect  # presence strip; for the island it is the outer rect (exclude table.contains)
     popularity: float = 1.0  # relative draw for the live simulator's crowd (booths.json "popularity", optional)
     capacity: int | None = None  # max people at the booth at once (booths.json "capacity", optional)
+    team: str = ""  # who runs the booth (booths.json "team", optional)
+    highlights: tuple[str, ...] = ()  # 2-4 short selling points (booths.json "highlights", optional)
+    tags: tuple[str, ...] = ()  # topic tags (booths.json "tags", optional)
+    schedule: tuple = ()  # talks of the day, backend.talks.Talk (booths.json "schedule", Startup Alley)
 
 
 @dataclass(frozen=True)
@@ -154,6 +160,10 @@ def load_venue(name: str = "classroom_9x7") -> DemoVenue:
             area=Rect(*b["area"]),
             popularity=float(b.get("popularity", 1.0)),
             capacity=_capacity(bid, b.get("capacity")),
+            team=str(b.get("team", "")),
+            highlights=tuple(str(h) for h in b.get("highlights", [])),
+            tags=tuple(str(t) for t in b.get("tags", [])),
+            schedule=parse_schedule(bid, b.get("schedule")),
         )
         for bid, b in _read(folder / "booths.json")["booths"].items()
     ]

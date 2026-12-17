@@ -23,6 +23,17 @@
     1.7,
     1.8,
     3.9
+   ],
+   "team": "Four students from the computer vision club, with one lecturer as adviser.",
+   "highlights": [
+    "Counts people on a small board, no cloud needed",
+    "Runs at 20 frames a second on 5 watts",
+    "Try it: walk past the camera and see yourself counted"
+   ],
+   "tags": [
+    "computer vision",
+    "privacy",
+    "edge computing"
    ]
   },
   "roboforge": {
@@ -47,6 +58,17 @@
     4.3,
     1.8,
     6.5
+   ],
+   "team": "Six robotics club members who build the arm in the workshop every Friday.",
+   "highlights": [
+    "A real robot arm that sorts parts by colour",
+    "Program your own pick-and-place run in five minutes",
+    "Built from low-cost parts and 3D-printed pieces"
+   ],
+   "tags": [
+    "robot arm",
+    "hands-on",
+    "3D printing"
    ]
   },
   "immersa": {
@@ -71,6 +93,18 @@
     5.2,
     4.1,
     6.2
+   ],
+   "team": "Three media students and two engineers who scanned the campus themselves.",
+   "highlights": [
+    "Walk through a virtual campus in a headset",
+    "Your position in the room is tracked live",
+    "Short ride, about three minutes per visitor",
+    "Seating available while you wait"
+   ],
+   "tags": [
+    "VR",
+    "campus tour",
+    "tracking"
    ]
   },
   "chipcraft": {
@@ -95,6 +129,17 @@
     5.2,
     7.1,
     6.2
+   ],
+   "team": "Electronics students working with a partner lab that gave the wafer samples.",
+   "highlights": [
+    "See and touch real silicon wafers",
+    "A game where you lay out a small logic circuit",
+    "Take home a keychain with a real die"
+   ],
+   "tags": [
+    "chips",
+    "game",
+    "electronics"
    ]
   },
   "nestsense": {
@@ -119,6 +164,17 @@
     1.7,
     8.2,
     3.9
+   ],
+   "team": "A team of four from the smart-home course, now working on a campus pilot.",
+   "highlights": [
+    "Control lights and air quality from your phone",
+    "Sensors for temperature, CO2 and light",
+    "Set up in about ten minutes with no wiring"
+   ],
+   "tags": [
+    "IoT",
+    "sensors",
+    "smart home"
    ]
   },
   "greencompute": {
@@ -143,13 +199,24 @@
     4.3,
     8.2,
     6.5
+   ],
+   "team": "Five students from the energy club and the computing club.",
+   "highlights": [
+    "A small data centre that runs on solar panels",
+    "A live screen shows the power it uses now",
+    "Shows what happens when a cloud passes by"
+   ],
+   "tags": [
+    "solar",
+    "energy",
+    "sustainability"
    ]
   },
   "startup": {
    "name": "Startup Alley",
    "category": "startups",
    "category_label": "Startups",
-   "description": "Four student startups pitching in rotation around the island.",
+   "description": "Four student startups pitching in turn around the island, with a short talk every 20 minutes.",
    "demos": [
     "10:30",
     "13:00",
@@ -167,6 +234,482 @@
     2.2,
     6.3,
     5.0
+   ],
+   "team": "Four student startups, each with two or three founders, pitching in turn.",
+   "highlights": [
+    "Fourteen short talks through the day",
+    "Live demos on the island table",
+    "Vote for the best pitch on your way out",
+    "Demo captions in English, 中文 and Bahasa Indonesia"
+   ],
+   "tags": [
+    "pitches",
+    "startups",
+    "voting"
+   ],
+   "schedule": [
+    {
+     "start": "10:00",
+     "end": "10:16",
+     "speaker": "Lumi, co-founder",
+     "startup": "PlantPal",
+     "title": "Why plants need a phone",
+     "captions": {
+      "en": [
+       "Hello everyone, we are PlantPal.",
+       "School gardens often dry out because nobody knows when to water.",
+       "Our small sensor sits in the soil and measures how wet it is.",
+       "When the soil is dry, it sends a message to a phone.",
+       "A class can then share the watering turns.",
+       "Come and see the sensor at our table. Thank you!"
+      ],
+      "zh": [
+       "大家好，我們是 PlantPal。",
+       "學校的花園常常乾掉，因為沒有人知道什麼時候該澆水。",
+       "我們的小感測器放在土裡，可以量出土有多濕。",
+       "土太乾的時候，它會傳訊息到手機。",
+       "全班就可以輪流澆水。",
+       "歡迎到我們的攤位看看感測器。謝謝大家！"
+      ],
+      "id": [
+       "Halo semuanya, kami PlantPal.",
+       "Kebun sekolah sering kering karena tidak ada yang tahu kapan harus menyiram.",
+       "Sensor kecil kami ditancapkan di tanah dan mengukur seberapa basah tanahnya.",
+       "Kalau tanah kering, sensor mengirim pesan ke ponsel.",
+       "Satu kelas bisa berbagi giliran menyiram.",
+       "Silakan lihat sensornya di meja kami. Terima kasih!"
+      ]
+     }
+    },
+    {
+     "start": "10:20",
+     "end": "10:36",
+     "speaker": "Bayu, founder",
+     "startup": "QueueLess",
+     "title": "Skip the canteen line",
+     "captions": {
+      "en": [
+       "Good morning, I am from QueueLess.",
+       "Every lunch break, students stand in a long canteen line.",
+       "Many of them wait twenty minutes for a ten minute meal.",
+       "Our app shows how long the line is right now.",
+       "It also tells you the best time to go.",
+       "Try it on your phone after this talk."
+      ],
+      "zh": [
+       "早安，我來自 QueueLess。",
+       "每天午休，同學們都在食堂排很長的隊。",
+       "很多人排了二十分鐘，只為了十分鐘的一頓飯。",
+       "我們的應用程式會顯示現在的隊伍有多長。",
+       "它也會告訴你什麼時候去最好。",
+       "聽完之後，請用手機試試看。"
+      ],
+      "id": [
+       "Selamat pagi, saya dari QueueLess.",
+       "Setiap istirahat siang, siswa berdiri dalam antrean kantin yang panjang.",
+       "Banyak yang menunggu dua puluh menit untuk makan sepuluh menit.",
+       "Aplikasi kami menunjukkan seberapa panjang antrean saat ini.",
+       "Aplikasi juga memberi tahu waktu terbaik untuk pergi.",
+       "Coba di ponsel Anda setelah presentasi ini."
+      ]
+     }
+    },
+    {
+     "start": "10:40",
+     "end": "10:56",
+     "speaker": "Sora, co-founder",
+     "startup": "ReWear",
+     "title": "Second-hand style, first-hand fun",
+     "captions": {
+      "en": [
+       "Hi, we are ReWear.",
+       "Most of us own clothes we never wear.",
+       "At the same time, new clothes are expensive.",
+       "ReWear lets students swap clothes on campus.",
+       "You post a photo, find a match, and meet at the swap point.",
+       "Nothing is bought, so nothing is wasted. Join us!"
+      ],
+      "zh": [
+       "嗨，我們是 ReWear。",
+       "我們大多數人都有從來不穿的衣服。",
+       "但是新衣服很貴。",
+       "ReWear 讓同學在校園裡交換衣服。",
+       "你上傳照片、找到配對，然後在交換點見面。",
+       "不用買東西，也就不會浪費。歡迎加入！"
+      ],
+      "id": [
+       "Hai, kami ReWear.",
+       "Kebanyakan dari kita punya baju yang tidak pernah dipakai.",
+       "Sementara itu, baju baru itu mahal.",
+       "ReWear membantu mahasiswa bertukar baju di kampus.",
+       "Anda unggah foto, cari pasangan tukar, lalu bertemu di titik tukar.",
+       "Tidak ada yang dibeli, jadi tidak ada yang terbuang. Ayo bergabung!"
+      ]
+     }
+    },
+    {
+     "start": "11:00",
+     "end": "11:16",
+     "speaker": "Mira, founder",
+     "startup": "NoteNest",
+     "title": "Study notes that organise themselves",
+     "captions": {
+      "en": [
+       "Hello, I am Mira from NoteNest.",
+       "Our notes are often messy and spread over many apps.",
+       "Before an exam, nobody can find the right page.",
+       "NoteNest gathers notes in one place by subject.",
+       "It adds a short summary to each page.",
+       "Stop by and try it with your own notes."
+      ],
+      "zh": [
+       "大家好，我是 NoteNest 的 Mira。",
+       "我們的筆記常常很亂，還散落在很多應用程式裡。",
+       "考試前，沒有人找得到需要的那一頁。",
+       "NoteNest 把筆記按科目放在同一個地方。",
+       "它還會為每一頁加上簡短的摘要。",
+       "歡迎過來，用你自己的筆記試試看。"
+      ],
+      "id": [
+       "Halo, saya Mira dari NoteNest.",
+       "Catatan kita sering berantakan dan tersebar di banyak aplikasi.",
+       "Sebelum ujian, tidak ada yang bisa menemukan halaman yang tepat.",
+       "NoteNest mengumpulkan catatan di satu tempat menurut mata kuliah.",
+       "Aplikasi ini menambahkan ringkasan singkat di setiap halaman.",
+       "Mampir dan coba dengan catatan Anda sendiri."
+      ]
+     }
+    },
+    {
+     "start": "11:20",
+     "end": "11:36",
+     "speaker": "Lumi, co-founder",
+     "startup": "PlantPal",
+     "title": "Live demo: a sensor in the soil",
+     "captions": {
+      "en": [
+       "Now a live demo of our soil sensor.",
+       "I put the sensor in this pot of dry soil.",
+       "Look at the screen: the number is low, so the soil is dry.",
+       "I add some water, and the number goes up.",
+       "When it is high enough, the phone says the plant is happy.",
+       "You can try this at our table after the talk."
+      ],
+      "zh": [
+       "現在為大家示範我們的土壤感測器。",
+       "我把感測器插進這盆乾的土裡。",
+       "請看螢幕：數字很低，表示土很乾。",
+       "我加一點水，數字就上升了。",
+       "數字夠高的時候，手機會說植物很開心。",
+       "演講結束後，歡迎到我們的攤位試試看。"
+      ],
+      "id": [
+       "Sekarang demo langsung sensor tanah kami.",
+       "Saya tancapkan sensor ke pot berisi tanah kering ini.",
+       "Lihat layar: angkanya rendah, artinya tanah kering.",
+       "Saya tambahkan air, dan angkanya naik.",
+       "Kalau sudah cukup tinggi, ponsel bilang tanamannya senang.",
+       "Anda bisa mencobanya di meja kami setelah presentasi."
+      ]
+     }
+    },
+    {
+     "start": "11:40",
+     "end": "11:56",
+     "speaker": "Bayu, founder",
+     "startup": "QueueLess",
+     "title": "How we guess the wait",
+     "captions": {
+      "en": [
+       "Many people ask how QueueLess knows the wait time.",
+       "We count how many people join the line each minute.",
+       "We also count how many get served each minute.",
+       "If more people join than leave, the line grows.",
+       "From that we guess how long you will wait.",
+       "It is simple, and it is right most of the time."
+      ],
+      "zh": [
+       "很多人問，QueueLess 怎麼知道要等多久。",
+       "我們計算每分鐘有多少人加入隊伍。",
+       "我們也計算每分鐘有多少人拿到餐點。",
+       "如果加入的人比離開的人多，隊伍就會變長。",
+       "由此我們推測你大概要等多久。",
+       "方法很簡單，而且大多數時候都很準。"
+      ],
+      "id": [
+       "Banyak yang bertanya bagaimana QueueLess tahu lama menunggu.",
+       "Kami menghitung berapa orang masuk antrean setiap menit.",
+       "Kami juga menghitung berapa orang yang dilayani setiap menit.",
+       "Kalau yang masuk lebih banyak dari yang keluar, antrean bertambah panjang.",
+       "Dari situ kami memperkirakan berapa lama Anda menunggu.",
+       "Caranya sederhana, dan benar hampir setiap saat."
+      ]
+     }
+    },
+    {
+     "start": "13:00",
+     "end": "13:16",
+     "speaker": "Sora, co-founder",
+     "startup": "ReWear",
+     "title": "Swap day: how it works",
+     "captions": {
+      "en": [
+       "Welcome back after lunch. This is ReWear.",
+       "Let me show you how a swap day works.",
+       "First, bring one or two clothes you do not wear.",
+       "We give you a card that shows their value.",
+       "You use the card to pick something new from the rack.",
+       "Our next swap day is next month. Please come."
+      ],
+      "zh": [
+       "午休後歡迎回來，這裡是 ReWear。",
+       "我來說明交換日是怎麼進行的。",
+       "首先，帶一兩件你不穿的衣服來。",
+       "我們會給你一張卡片，上面寫著衣服的價值。",
+       "你用這張卡片從衣架上選一件新的。",
+       "下一次交換日在下個月，歡迎你來。"
+      ],
+      "id": [
+       "Selamat datang kembali setelah makan siang. Ini ReWear.",
+       "Saya tunjukkan bagaimana hari tukar baju berjalan.",
+       "Pertama, bawa satu atau dua baju yang tidak Anda pakai.",
+       "Kami memberi kartu yang menunjukkan nilainya.",
+       "Dengan kartu itu Anda memilih baju baru dari rak.",
+       "Hari tukar berikutnya bulan depan. Silakan datang."
+      ]
+     }
+    },
+    {
+     "start": "13:20",
+     "end": "13:36",
+     "speaker": "Mira, founder",
+     "startup": "NoteNest",
+     "title": "From messy notes to a clear summary",
+     "captions": {
+      "en": [
+       "Let me show you what happens to a messy page.",
+       "Here is a photo of a hand-written note.",
+       "NoteNest reads the words and finds the main ideas.",
+       "It writes three short points at the top.",
+       "You can check them and fix them if needed.",
+       "Then your revision is ready in one minute."
+      ],
+      "zh": [
+       "我來示範一頁很亂的筆記會變成什麼樣子。",
+       "這是一張手寫筆記的照片。",
+       "NoteNest 會讀出文字，並找出重點。",
+       "它在最上面寫出三個簡短的要點。",
+       "你可以檢查，必要時再修改。",
+       "這樣一分鐘內就可以準備好複習。"
+      ],
+      "id": [
+       "Saya tunjukkan apa yang terjadi pada halaman yang berantakan.",
+       "Ini foto catatan tulisan tangan.",
+       "NoteNest membaca kata-katanya dan menemukan gagasan utama.",
+       "Aplikasi menulis tiga poin singkat di bagian atas.",
+       "Anda bisa memeriksa dan memperbaikinya kalau perlu.",
+       "Lalu bahan belajar Anda siap dalam satu menit."
+      ]
+     }
+    },
+    {
+     "start": "13:40",
+     "end": "13:56",
+     "speaker": "Lumi, co-founder",
+     "startup": "PlantPal",
+     "title": "Our first school garden",
+     "captions": {
+      "en": [
+       "Let me tell you about our first school garden.",
+       "Last term we put ten sensors in a small vegetable garden.",
+       "Before, the students watered everything every day.",
+       "Now they water only when a sensor asks.",
+       "The school used less water, and the plants grew better.",
+       "The students are proud, and so are we."
+      ],
+      "zh": [
+       "讓我說說我們的第一個學校花園。",
+       "上學期，我們在一個小菜園裡放了十個感測器。",
+       "以前，學生每天都替所有植物澆水。",
+       "現在只有感測器提醒時才澆水。",
+       "學校用的水變少了，植物也長得更好。",
+       "學生們很驕傲，我們也是。"
+      ],
+      "id": [
+       "Saya ceritakan tentang kebun sekolah pertama kami.",
+       "Semester lalu kami memasang sepuluh sensor di kebun sayur kecil.",
+       "Dulu siswa menyiram semuanya setiap hari.",
+       "Sekarang mereka menyiram hanya saat sensor meminta.",
+       "Sekolah memakai lebih sedikit air, dan tanaman tumbuh lebih baik.",
+       "Para siswa bangga, begitu juga kami."
+      ]
+     }
+    },
+    {
+     "start": "14:00",
+     "end": "14:16",
+     "speaker": "Bayu, founder",
+     "startup": "QueueLess",
+     "title": "Live demo: ask the queue",
+     "captions": {
+      "en": [
+       "Time for a live demo of QueueLess.",
+       "I open the app and tap the canteen.",
+       "It says: eleven people in line, about six minutes.",
+       "Now I tap the coffee stall.",
+       "Only two people there, so it is a good time to go.",
+       "Scan the code at our table to try it yourself."
+      ],
+      "zh": [
+       "現在是 QueueLess 的現場示範。",
+       "我打開應用程式，點選食堂。",
+       "畫面顯示：隊伍有十一個人，大約要等六分鐘。",
+       "現在我點選咖啡攤。",
+       "那裡只有兩個人，現在去正好。",
+       "掃描我們攤位上的代碼，自己試試看。"
+      ],
+      "id": [
+       "Saatnya demo langsung QueueLess.",
+       "Saya buka aplikasi dan ketuk kantin.",
+       "Tertulis: sebelas orang mengantre, sekitar enam menit.",
+       "Sekarang saya ketuk kedai kopi.",
+       "Hanya dua orang di sana, jadi sekarang waktu yang baik untuk pergi.",
+       "Pindai kode di meja kami untuk mencobanya sendiri."
+      ]
+     }
+    },
+    {
+     "start": "14:20",
+     "end": "14:36",
+     "speaker": "Sora, co-founder",
+     "startup": "ReWear",
+     "title": "Saving clothes, saving money",
+     "captions": {
+      "en": [
+       "Let us talk about money and clothes.",
+       "A student buys about ten new clothes each year.",
+       "With ReWear, half of them can be swapped for free.",
+       "That saves money, and it also saves water and cloth.",
+       "Our first swap day gave a new home to two hundred clothes.",
+       "Please ask me anything at the table."
+      ],
+      "zh": [
+       "我們來談談金錢和衣服。",
+       "一位學生每年大約買十件新衣服。",
+       "用 ReWear，其中一半可以免費交換。",
+       "這樣可以省錢，也可以省水和布料。",
+       "我們第一次交換日讓兩百件衣服有了新主人。",
+       "有任何問題，歡迎到攤位問我。"
+      ],
+      "id": [
+       "Mari bicara tentang uang dan pakaian.",
+       "Seorang mahasiswa membeli sekitar sepuluh baju baru setiap tahun.",
+       "Dengan ReWear, separuhnya bisa ditukar gratis.",
+       "Itu menghemat uang, juga menghemat air dan kain.",
+       "Hari tukar pertama kami memberi rumah baru bagi dua ratus baju.",
+       "Silakan tanya apa saja di meja kami."
+      ]
+     }
+    },
+    {
+     "start": "14:40",
+     "end": "14:56",
+     "speaker": "Mira, founder",
+     "startup": "NoteNest",
+     "title": "Study together, in real time",
+     "captions": {
+      "en": [
+       "Studying alone can be hard.",
+       "NoteNest lets a group edit one notebook at the same time.",
+       "You can see your friend's cursor move on the page.",
+       "Each person adds a topic, and the summary updates.",
+       "Before an exam, the whole group is ready together.",
+       "Bring a friend to our table and try it."
+      ],
+      "zh": [
+       "一個人讀書有時很辛苦。",
+       "NoteNest 讓一群人同時編輯同一本筆記。",
+       "你可以看到朋友的游標在頁面上移動。",
+       "每個人加入一個主題，摘要就會更新。",
+       "考試前，整個小組一起準備好。",
+       "帶朋友來我們的攤位試試看。"
+      ],
+      "id": [
+       "Belajar sendirian bisa terasa berat.",
+       "NoteNest membuat satu kelompok mengedit satu buku catatan bersamaan.",
+       "Anda bisa melihat kursor teman bergerak di halaman.",
+       "Setiap orang menambah satu topik, dan ringkasan ikut berubah.",
+       "Sebelum ujian, seluruh kelompok siap bersama.",
+       "Ajak teman ke meja kami dan coba."
+      ]
+     }
+    },
+    {
+     "start": "15:00",
+     "end": "15:16",
+     "speaker": "Lumi, co-founder",
+     "startup": "PlantPal",
+     "title": "What students taught us",
+     "captions": {
+      "en": [
+       "Our best ideas came from students.",
+       "One student said the sensor should be easy to clean.",
+       "Another asked for a happy face instead of a number.",
+       "So we made a case you can wipe, and a face on the screen.",
+       "Now even the youngest children can read it.",
+       "Tell us what we should build next."
+      ],
+      "zh": [
+       "我們最好的點子來自學生。",
+       "有一位學生說，感測器應該容易清洗。",
+       "另一位學生希望用笑臉代替數字。",
+       "所以我們做了可以擦拭的外殼，還在螢幕上放了臉。",
+       "現在連最小的孩子也看得懂。",
+       "請告訴我們，下一步該做什麼。"
+      ],
+      "id": [
+       "Ide terbaik kami datang dari para siswa.",
+       "Seorang siswa bilang sensor harus mudah dibersihkan.",
+       "Siswa lain minta wajah tersenyum, bukan angka.",
+       "Jadi kami buat casing yang bisa dilap dan wajah di layar.",
+       "Sekarang anak yang paling kecil pun bisa membacanya.",
+       "Beri tahu kami apa yang sebaiknya kami buat berikutnya."
+      ]
+     }
+    },
+    {
+     "start": "15:20",
+     "end": "15:36",
+     "speaker": "Bayu, founder",
+     "startup": "QueueLess",
+     "title": "What is next: more places, same app",
+     "captions": {
+      "en": [
+       "This is the last talk of the day, thank you for staying.",
+       "QueueLess started with one canteen.",
+       "Next we want to cover the library and the print shop.",
+       "The same app will show every line on campus.",
+       "We also want to tell you when your turn is close.",
+       "Vote for the best pitch on your way out. Goodbye!"
+      ],
+      "zh": [
+       "這是今天最後一場演講，謝謝大家留下來。",
+       "QueueLess 是從一間食堂開始的。",
+       "接下來我們想加入圖書館和影印店。",
+       "同一個應用程式會顯示校園裡所有的隊伍。",
+       "我們也想在快輪到你的時候通知你。",
+       "離開時請為最好的簡報投票。再見！"
+      ],
+      "id": [
+       "Ini presentasi terakhir hari ini, terima kasih sudah bertahan.",
+       "QueueLess dimulai dari satu kantin.",
+       "Berikutnya kami ingin mencakup perpustakaan dan tempat cetak.",
+       "Aplikasi yang sama akan menunjukkan semua antrean di kampus.",
+       "Kami juga ingin memberi tahu saat giliran Anda hampir tiba.",
+       "Pilih pitch terbaik saat Anda pulang. Sampai jumpa!"
+      ]
+     }
+    }
    ]
   }
  }

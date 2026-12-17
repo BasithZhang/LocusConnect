@@ -29,6 +29,7 @@ from backend.environment import ACH_DEFAULT, RoomAir
 from backend.event_stats import EventStats
 from backend.heatmap import TrailMap, crowd_grid
 from backend.report_archive import ReportArchive, person_key
+from backend.talks import SIM_CLOCK_SPEED, timetable_of
 from backend.roles import new_codes, room_view
 from backend.reports import booth_report, event_report, find_private, person_report, photo_uris
 from backend.presence import PresenceEvent, PresenceTracker, Visit
@@ -140,6 +141,7 @@ class _ModeState:
 class DemoHub:
     def __init__(self, venue: DemoVenue, root: Path):
         self.venue = venue
+        self.timetable = timetable_of(venue)   # the Startup Alley talks (booths.json "schedule"), or None
         self.root = Path(root)
         self.mode: Mode = "simulation"
         self.sources: dict[str, bool] = {"actual": True, "simulated": False}
@@ -501,6 +503,18 @@ class DemoHub:
         key = self.summary_key(self.mode, st.event_id, tag)
         return f"/reports/me/{self.mode}/{st.event_id}/{quote(tag, safe='')}.html?key={key}"
 
+    def day_clock(self, now: float) -> dict:
+        """The event-day clock for the "Now speaking" panel: Simulation plays the day from the first talk at
+        SIM_CLOCK_SPEED, counting from the event's start; Real-time shows this computer's own time of day."""
+        if self.mode == "simulation":
+            ev = self._st.event
+            elapsed = max(0.0, now - ev.started) if ev is not None else 0.0
+            tt = self.timetable
+            start = tt.day_start_s if tt else 9 * 3600.0
+            return {"day_s": round(start + elapsed * SIM_CLOCK_SPEED, 1), "speed": SIM_CLOCK_SPEED, "source": "sim"}
+        lt = time.localtime(now)
+        return {"day_s": lt.tm_hour * 3600.0 + lt.tm_min * 60.0 + lt.tm_sec + (now % 1.0), "speed": 1.0, "source": "wall"}
+
     def event_info(self) -> dict:
         st = self._st
         ev = st.event
@@ -664,6 +678,7 @@ class DemoHub:
             "sources_status": self.source_status(now),
             "sim": dict(self.sim),
             "event": self.event_info(),
+            "clock": self.day_clock(now),
             "stats": stats,
             "env": env,
             "room": room_view(self.venue, self._room, n_fixes, density, env),

@@ -60,7 +60,7 @@ INTENTIONS: dict[str, dict] = {
 PITCH_BOOTH = "startup"        # pitch listeners go here first and stay for the talk
 PITCH_EXTRA_PROB = 0.5         # ... then visit one more booth this often
 # Startup Alley talk timetable in sim seconds: talks run [k*CYCLE, k*CYCLE + TALK) for k = 0, 1, ...
-# A later job may replace this with booths.json "schedule" entries; talk_end() is the one place to change.
+# This is the fallback only: with a booths.json "schedule" the live crowd follows backend/talks.py (same rhythm at 4x).
 PITCH_CYCLE_S = 300.0
 PITCH_TALK_S = 240.0
 PITCH_MIN_LEFT_S = 45.0        # arriving with less of the talk left: stay for the next one
