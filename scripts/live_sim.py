@@ -2,9 +2,11 @@
 
     python scripts/live_sim.py --url ws://127.0.0.1:8000/ws/positions/ingest --people 25 [--seed S] [--dry-run SECONDS]
 
-Steps a JuPedSim crowd (backend/live_crowd.py) in real time. Every 0.2 s it sends, on one WebSocket:
-  * {"source": "live-sim", "kind": "simulated", "positions": [...]}: noisy UWB-like readings (backend/uwb_model.py,
-    5 Hz per tag, body-blocked links, dropouts) that have *arrived* by then, each with t = its measurement time;
+Steps a JuPedSim crowd (backend/live_crowd.py) in real time. Every 0.1 s it sends, on one WebSocket:
+  * {"source": "live-sim", "kind": "simulated", "positions": [...]}: UWB readings (backend/uwb_model.LeapsUwbModel,
+    10 Hz nominal per tag; with noise On the error, dropouts and outliers fitted to LEAPS recordings, about 8 Hz
+    effective; with noise Off the exact positions, every 0.1 s) that have *arrived* by then, each with t = its
+    measurement time (the model's z error is not sent: the ingest is 2D);
   * {"source": "live-sim", "kind": "truth", "positions": [...]}: the exact positions, each with the person's
     "intent" (pitch / talker / browser / goal / social), so the Live demo can show the crowd's variety.
   * "left": [...] on the first simulated message of a send: people who left by the door, sent only once their last
@@ -44,10 +46,11 @@ sys.path.insert(0, str(ROOT))
 
 from backend.demo_venue import DemoVenue, load_venue  # noqa: E402
 from backend.live_crowd import LiveCrowd  # noqa: E402
-from backend.uwb_model import Reading, UwbModel  # noqa: E402
+from backend.uwb_model import LeapsUwbModel, Reading  # noqa: E402
 
 SOURCE = "live-sim"
-SEND_DT = 0.2
+SEND_DT = 0.1            # the LEAPS kit reports at 10 Hz
+TAG_Z = 1.1              # the tag is worn this high (m)
 SPEEDS = (1, 2, 5, 10)
 CHUNK = 500
 RESYNC_S = 1.0           # wall clock this far off the send grid -> re-base the grid on it
@@ -116,7 +119,7 @@ class LiveSim:
     def __init__(self, venue: DemoVenue, people: int = 25, seed: int | None = None, tag_prefix: str = "S"):
         self.venue = venue
         self.crowd = LiveCrowd(venue, people=people, seed=seed, tag_prefix=tag_prefix)
-        self.uwb = UwbModel(venue.anchors, seed=None if seed is None else seed + 1)
+        self.uwb = LeapsUwbModel(venue.anchors, seed=None if seed is None else seed + 1)
         self.rng = random.Random(None if seed is None else seed + 2)
         self.in_flight: list[Reading] = []
         self._pending_left: list[str] = []   # left the room; reported once their last in-flight reading has arrived
@@ -140,8 +143,8 @@ class LiveSim:
         return t
 
     def grid_time(self, now: float) -> float:
-        """Send time on a fixed grid (base + k * SEND_DT), so timer jitter never makes two sends < 0.2 s apart
-        (which the 5 Hz UWB rate limit would drop). Re-based on `now` when the wall clock is > RESYNC_S off."""
+        """Send time on a fixed grid (base + k * SEND_DT), so timer jitter never makes two sends < SEND_DT apart
+        (which the 10 Hz UWB rate limit would drop). Re-based on `now` when the wall clock is > RESYNC_S off."""
         t = now if self._grid is None else self._grid + SEND_DT
         if abs(now - t) > RESYNC_S:
             t = now
@@ -155,7 +158,7 @@ class LiveSim:
         pts = [(x, y) for _, x, y in exact]
         for i, (tag, x, y) in enumerate(exact):
             others = pts[:i] + pts[i + 1:]
-            r = self.uwb.measure(tag, x, y, now, bodies_between(x, y, others, self.venue.anchors))
+            r = self.uwb.measure(tag, x, y, now, bodies_between(x, y, others, self.venue.anchors), z=TAG_Z)
             if r is not None:
                 self.in_flight.append(r)
         arrived = sorted((r for r in self.in_flight if r.t_arrive <= now), key=lambda r: r.t_measured)

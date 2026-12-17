@@ -63,13 +63,23 @@ BLOCK_S = 1.5              # ... and a mover that got no BLOCK_M closer to its w
 BLOCK_M = 0.15             #     its way round everyone who is (nearly) standing
 CROWD_ROUTING_S = 1.0      # the routing round standing people is rebuilt at most this often
 YIELD_MAX_M = 0.5          # a standing person steps at most this far aside to let someone by
-LOOKAHEAD_M = 1.0          # a walker aims this far ahead along its route, so corners are rounded, not kinked ...
+LOOKAHEAD_M = 0.7          # a walker aims about this far ahead along its route (each person 0.55-0.9 m, LOOKAHEAD_RANGE),
+LOOKAHEAD_RANGE = (0.55, 0.9)  # so corners are cut a little, differently by each person, not drawn as one perfect arc ...
 AIM_PHASES = ("walk", "leave", "wait", "follow")  # ... in these phases (wait: while still walking to the queue spot)
-SLOT_TURN_RAD_S = math.radians(120)  # a follower's slot swings round its leader at most this fast
+SLOT_TURN_RAD_S = math.radians(200)  # a follower's slot swings round its leader at most this fast (was 120: too orbit-like)
 SLOT_EASE_S = 0.5          # and its aim point eases to the slot (relative to the leader) with this time constant
 FOLLOW_GAIN = 0.8          # beside a walking leader a follower keeps its place with speed: leader's pace + this x
                            # (metres it is behind its slot)
 PACE_S = 0.25              # net pace = distance moved over this window (jostling back and forth cancels out)
+# Gait (the tag on a walking body, and the stride): positions() report the body centre plus a lateral sway of
+# SWAY_M (per person) at the step frequency SWAY_HZ, faded in with the walking pace (none standing); the walking speed
+# carries a small, quickly changing stride fluctuation (STRIDE_SD, time constant STRIDE_TAU_S) on top of the slow
+# hurry / dawdle drift. Drawn from their own random stream, so the crowd's other choices stay as they were.
+SWAY_M = (0.03, 0.05)
+SWAY_HZ = (1.8, 2.0)
+SWAY_FULL_MPS = 0.5        # the sway is full from this walking pace up
+STRIDE_SD = 0.06
+STRIDE_TAU_S = 1.5
 PACE_MARGIN = 0.4          # someone hemmed in asks for at most their net pace + this (m/s): no full-speed pushing
 
 
@@ -129,6 +139,11 @@ class _Person:
     back: tuple[str, float] | None = None  # (booth, when): turn back to a booth just passed
     visited: set[str] = field(default_factory=set)
     drift_until: float = 0.0         # member drifting off from its group: regroups then
+    lookahead: float = LOOKAHEAD_M   # how far ahead along its route it aims (corner cutting)
+    sway: float = 0.0                # gait: lateral sway amplitude (m), step frequency (Hz) and phase
+    sway_hz: float = 1.9
+    sway_ph: float = 0.0
+    stride: float = 0.0              # stride fluctuation of the walking speed (a fraction, about +-STRIDE_SD)
 
 
 class LiveCrowd:
@@ -142,6 +157,7 @@ class LiveCrowd:
         self.venue = venue
         self.target = _clamp_people(people)
         self.rng = random.Random(seed)
+        self.gait_rng = random.Random(None if seed is None else seed * 7919 + 13)   # gait only (sway, stride)
         self.dt = dt
         self.time = 0.0
         self.timetable = timetable_of(venue, cr.PITCH_BOOTH)   # booths.json "schedule": the talks of the day
@@ -171,13 +187,27 @@ class LiveCrowd:
         return self.positions()
 
     def positions(self) -> list[tuple[str, float, float]]:
+        """Where each person's tag is: the body centre (agents()) plus the gait's lateral sway while walking."""
         out = []
         for p in self.people.values():
             if p.aid is None:
                 continue
             x, y = self.sim.agent(p.aid).position
-            out.append((p.tag, round(x, 3), round(y, 3)))
+            sx, sy = self._sway(p)
+            out.append((p.tag, round(x + sx, 3), round(y + sy, 3)))
         return out
+
+    def _sway(self, p: _Person) -> tuple[float, float]:
+        pace = p.pace if math.isfinite(p.pace) else 0.0
+        w = min(1.0, max(0.0, (pace - 0.1) / (SWAY_FULL_MPS - 0.1)))
+        if w <= 0.0 or p.sway <= 0.0:
+            return (0.0, 0.0)
+        ox, oy = self.sim.agent(p.aid).orientation
+        n = math.hypot(ox, oy)
+        if n < 1e-9:
+            return (0.0, 0.0)
+        s = w * p.sway * math.sin(2.0 * math.pi * p.sway_hz * self.time + p.sway_ph)
+        return (-oy / n * s, ox / n * s)
 
     def agents(self) -> list[AgentInfo]:
         """Per-person state, in the same order as positions()."""
@@ -288,8 +318,11 @@ class LiveCrowd:
         for p in list(self.people.values()):
             if p.aid is not None and p.tag in self.people:
                 self._update(p)
+        k = self.dt / STRIDE_TAU_S
+        g = self.gait_rng
         for p in self.people.values():
             if p.aid is not None:
+                p.stride = max(-0.15, min(0.15, p.stride * (1.0 - k) + STRIDE_SD * math.sqrt(2.0 * k) * g.gauss(0.0, 1.0)))
                 self._steer(p)
                 self._control_speed(p)
         self._balance()
@@ -308,13 +341,13 @@ class LiveCrowd:
     def _aim(self, p: _Person, pos) -> tuple[float, float]:
         wp = tuple(p.path[0])
         d0 = math.dist(pos, wp)
-        if len(p.path) < 2 or d0 >= LOOKAHEAD_M:
+        if len(p.path) < 2 or d0 >= p.lookahead:
             return wp
         nxt = p.path[1]
         seg = math.dist(wp, nxt)
         if seg < 1e-6:
             return wp
-        ahead = min(LOOKAHEAD_M - d0, seg)
+        ahead = min(p.lookahead - d0, seg)
         for r in (ahead, 0.5 * ahead):
             cand = (wp[0] + (nxt[0] - wp[0]) * r / seg, wp[1] + (nxt[1] - wp[1]) * r / seg)
             if self.safe.covers(LineString([tuple(pos), cand])):
@@ -345,7 +378,7 @@ class LiveCrowd:
 
     def _pace(self, p: _Person) -> float:
         """Walking speed now: personal speed x the intention's pace x the hurry/dawdle drift, in the spec clip."""
-        return min(cr.WALK_MAX, max(cr.WALK_MIN, p.walk * cr.INTENTIONS[p.intent]["pace"] * p.drift))
+        return min(cr.WALK_MAX, max(cr.WALK_MIN, p.walk * cr.INTENTIONS[p.intent]["pace"] * p.drift * (1.0 + p.stride)))
 
     def _control_speed(self, p: _Person) -> None:
         """Ramp the agent's desired speed towards the situation speed, braking for the final goal."""
@@ -460,6 +493,9 @@ class LiveCrowd:
         tag = f"{self.tag_prefix}{self._counter:03d}"
         p = _Person(tag=tag, aid=None, walk=cr.walk_speed(self.rng), radius=cr.radius(self.rng),
                     patience=cr.patience(self.rng), plan=plan, offset=cr.jitter_offset(self.rng))
+        g = self.gait_rng
+        p.lookahead = g.uniform(*LOOKAHEAD_RANGE)
+        p.sway, p.sway_hz, p.sway_ph = g.uniform(*SWAY_M), g.uniform(*SWAY_HZ), g.uniform(0.0, 2.0 * math.pi)
         self.people[tag] = p
         return p
 

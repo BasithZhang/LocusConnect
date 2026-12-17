@@ -362,6 +362,26 @@ class LayoutStore:
     def check(self, payload: dict) -> dict:
         return check(self.plan(payload)[0])
 
+    def save_alignment(self, name: str, alignment: dict | None) -> None:
+        """Write the UWB alignment (backend/alignment.py) into the layout's room.json "alignment" (key "uwb"); None
+        removes it (the identity). Only that key changes. Allowed on the read-only original too: the alignment is
+        where the kit was installed, not the plan of the room."""
+        from backend.alignment import KEY, from_dict, to_dict
+        if not self.exists(name):
+            raise FileNotFoundError(name)
+        path = self.folder(name) / "room.json"
+        room = _read_json(path)
+        al = dict(room.get("alignment") or {})
+        if alignment is None:
+            al.pop(KEY, None)
+        else:
+            al[KEY] = to_dict(from_dict(alignment), alignment.get("preset") if isinstance(alignment.get("preset"), str)
+                              and NAME_RE.match(alignment["preset"]) else None)
+        room["alignment"] = al
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(room, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        tmp.replace(path)
+
     def save(self, name: str, payload: dict, title: str | None = None) -> dict:
         """Write venues/<name>/ when the plan has no errors; returns the check (with errors nothing is written)."""
         name = self.valid_name(name)

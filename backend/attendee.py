@@ -21,8 +21,9 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from backend.attendee_store import ModeStore
+from backend import alignment as uwb_alignment
 from backend.demo_venue import ROOT, DemoVenue, nearest_booth  # noqa: F401  (re-exported)
-from backend.density import DEFAULT_THRESHOLD, DEMO_METHODS, LABELS, THRESHOLD_RANGE, Result, make_method
+from backend.density import DEFAULT_THRESHOLD, LIVE_METHODS, LABELS, THRESHOLD_RANGE, Result, make_method
 from backend.density_alerts import AlertEvent, AlertTracker
 from backend.density_geom import Room
 from backend.environment import ACH_DEFAULT, RoomAir
@@ -296,7 +297,7 @@ class DemoHub:
     def set_density(self, method: str, threshold: float) -> None:
         """Choose the crowd density method and the alert level (people per m2). Clears the alerts of both modes
         without emitting any event."""
-        if method not in DEMO_METHODS:
+        if method not in LIVE_METHODS:
             raise ValueError(f"unknown density method {method!r}")
         lo, hi = THRESHOLD_RANGE
         if (isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not math.isfinite(threshold)
@@ -338,7 +339,9 @@ class DemoHub:
             self.sim_clock.observe(msg.clock)
         st = self._st
         st.left_reports += [(tag, arrival) for tag in msg.left]
-        align = self.venue.alignment.get(msg.source)
+        align = self.venue.alignment.get(msg.source)   # a source's own alignment, else the kit's ("uwb") for a
+        if align is None and uwb_alignment.applies_to(msg.source):   # LEAPS / UWB source (backend/alignment.py)
+            align = self.venue.alignment.get(uwb_alignment.KEY)
         target = st.truth if msg.kind == "truth" else st.latest
         for p in msg.positions:
             t = arrival if p.t is None or abs(p.t - arrival) > CLOCK_TOLERANCE_S else min(p.t, arrival)
@@ -735,7 +738,7 @@ class DemoHub:
                   for e in st.density_events]
         st.density_events = []
         return {"method": self.density_method, "threshold": self.density_threshold,
-                "methods": [{"id": m, "label": LABELS[m]} for m in DEMO_METHODS],
+                "methods": [{"id": m, "label": LABELS[m]} for m in LIVE_METHODS],
                 "field": None if res is None else {"cell": res.cell,
                                                    "grid": [[round(x, 2) for x in row] for row in res.grid]},
                 "alerts": alerts, "events": events}

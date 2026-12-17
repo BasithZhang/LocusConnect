@@ -26,6 +26,9 @@ REGION_MIN_PEOPLE = 2
 DEMO_METHODS = ("grid", "dbscan", "kde", "voronoi", "knn")
 BASELINES = ("lab_grid", "grid_1m")
 ALL_METHODS = DEMO_METHODS + BASELINES
+# The Live demo's method buttons, in this order (the baselines too, so they can be compared live; Lab grid keeps its
+# own fixed 5 /m2 and ignores Alert at)
+LIVE_METHODS = ("grid", "grid_1m", "lab_grid", "dbscan", "kde", "voronoi", "knn")
 
 LABELS = {"grid": "Grid", "dbscan": "DBSCAN", "kde": "KDE", "voronoi": "Voronoi", "knn": "k-NN",
           "lab_grid": "Lab grid", "grid_1m": "Grid 1 m"}

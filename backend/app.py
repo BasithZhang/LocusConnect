@@ -21,6 +21,7 @@ from .role_api import organizer_banner
 from . import data_status as data_status_module
 from .demo_venue import load_venue
 from .layout_api import register_layouts
+from .uwb_api import register_uwb
 from .layout_planner import DEFAULT_LAYOUT, LayoutStore
 from .evaluation import EvaluationConflict, EvaluationRunner, uuid_string
 from .sim_process import SimProcess, default_url as default_sim_url
@@ -745,6 +746,7 @@ def create_app(evaluation_dir=None, attendee_dir=None):
     hub = DemoHub(start_venue, attendee_dir or attendee_root(), layout=start_layout)
     stream = register_attendee(application, hub, sim)
     register_layouts(application, hub, stream, layouts)
+    register_uwb(application, hub, stream)
     register_venue_analysis(application, lambda: venue.run.id if venue.run else None)
 
     @application.middleware("http")

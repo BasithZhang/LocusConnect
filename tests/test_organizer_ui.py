@@ -20,8 +20,10 @@ def test_safety_block_holds_density_controls(server, page):
     open_demo(server, page)
     block = page.locator("#demo-safety-block")
     block.wait_for(state="visible")
-    for sel in ("#demo-density", "#demo-alerts", "#demo-peak", "#demo-above", "#demo-clear-time"):
+    for sel in ("#demo-method-desc", "#demo-alerts", "#demo-peak", "#demo-above", "#demo-clear-time"):
         assert block.locator(sel).count() == 1, sel
+    # the method buttons and Alert at moved out of this block, to a row by the map (easier to reach)
+    assert page.locator(".demo-map-strip #demo-method").count() == 1 and page.locator(".demo-map-strip #demo-threshold").count() == 1
     page.wait_for_function("document.getElementById('demo-clear-time').textContent.includes('door')")
 
 

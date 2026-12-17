@@ -32,22 +32,58 @@ class Rect:
         return math.hypot(dx, dy)
 
 
+ALIGN_LIMIT_M = 100.0
+SCALE_RANGE = (0.5, 2.0)
+
+
 @dataclass(frozen=True)
 class Alignment:
+    """Maps a UWB kit's own frame onto the room (room.json "alignment", backend/alignment.py)."""
     dx: float = 0.0
     dy: float = 0.0
     rotation_deg: float = 0.0
     flip_y: bool = False
     scale: float = 1.0
+    flip_x: bool = False
 
     def apply(self, x: float, y: float) -> tuple[float, float]:
-        """Scale, flip y, rotate about the origin, then translate."""
+        """Scale, flip x and/or y, rotate about the origin, then translate."""
         x, y = x * self.scale, y * self.scale
+        if self.flip_x:
+            x = -x
         if self.flip_y:
             y = -y
         r = math.radians(self.rotation_deg)
         c, s = math.cos(r), math.sin(r)
         return (x * c - y * s + self.dx, x * s + y * c + self.dy)
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Alignment":
+        """Checked: numbers finite and in range, flips true/false; "preset" (the tool's note) is ignored."""
+        if not isinstance(d, dict):
+            raise ValueError("An alignment is an object.")
+        unknown = set(d) - {"dx", "dy", "rotation_deg", "flip_x", "flip_y", "scale", "preset"}
+        if unknown:
+            raise ValueError(f"Unknown alignment field {sorted(unknown)[0]}.")
+        out = {}
+        for k, lim in (("dx", ALIGN_LIMIT_M), ("dy", ALIGN_LIMIT_M), ("rotation_deg", 360.0)):
+            if k in d:
+                v = d[k]
+                if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or abs(v) > lim:
+                    raise ValueError(f"Alignment {k} must be a number within +-{lim:g}.")
+                out[k] = float(v)
+        if "scale" in d:
+            v = d["scale"]
+            if (isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+                    or not SCALE_RANGE[0] <= v <= SCALE_RANGE[1]):
+                raise ValueError(f"Alignment scale must be from {SCALE_RANGE[0]:g} to {SCALE_RANGE[1]:g}.")
+            out["scale"] = float(v)
+        for k in ("flip_x", "flip_y"):
+            if k in d:
+                if type(d[k]) is not bool:
+                    raise ValueError(f"Alignment {k} must be true or false.")
+                out[k] = d[k]
+        return cls(**out)
 
 
 @dataclass(frozen=True)
@@ -178,7 +214,7 @@ def load_venue(name: str = "classroom_9x7", folder: Path | None = None) -> DemoV
         obstacles=obstacles,
         booths=booths,
         anchors=[tuple(float(v) for v in a) for a in room["anchors"]],
-        alignment={k: Alignment(**v) for k, v in room.get("alignment", {}).items()},
+        alignment={k: Alignment.from_dict(v) for k, v in (room.get("alignment") or {}).items()},
         presence=PresenceRules(**room.get("presence", {})),
         height=_height(room.get("height", 3.0)),
     )

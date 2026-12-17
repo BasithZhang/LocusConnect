@@ -39,7 +39,7 @@ def test_defaults_in_snapshot(hub):
     hub.tick(0.0)
     d = hub.snapshot(0.0)["density"]
     assert d["method"] == "grid" and d["threshold"] == 2.0
-    assert [m["label"] for m in d["methods"]] == ["Grid", "DBSCAN", "KDE", "Voronoi", "k-NN"]
+    assert [m["label"] for m in d["methods"]] == ["Grid", "Grid 1 m", "Lab grid", "DBSCAN", "KDE", "Voronoi", "k-NN"]
     assert d["alerts"] == [] and d["events"] == []
     assert d["field"]["cell"] == 0.5
 
