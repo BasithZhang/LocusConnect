@@ -27,7 +27,12 @@
   const MAX_EVENTS = 60;
   const PLACE_EVERY_MS = 100;             // ~10 Hz while dragging
   const FEED_EMPTY = 'Nothing yet. Visits, crowding alerts, reviews and photos appear here as they happen.';
-  const LEVELS = [{ name: 'Quiet', n: 10 }, { name: 'Easy', n: 20 }, { name: 'Busy', n: 40 }, { name: 'Crowded', n: 60 }];
+  // Crowd levels are shares of Max people (backend/crowd_rules.LEVEL_SHARES); the hub sends the counts (snapshot.crowd).
+  const LEVELS = [{ id: 'quiet', name: 'Quiet', share: 0.10 }, { id: 'easy', name: 'Easy', share: 0.25 },
+    { id: 'busy', name: 'Busy', share: 0.50 }, { id: 'crowded', name: 'Crowded', share: 0.75 }];
+  const MAX_TIP = 'Max people (10-300): the crowd levels are shares of it (Quiet 10 %, Easy 25 %, Busy 50 %, Crowded 75 %). This 9 m x 7 m classroom holds about 60-75 simulated people before the doorway jams; above that the room stays full.';
+  const levelCounts = cap => Object.fromEntries(LEVELS.map(l => [l.id, Math.max(1, Math.ceil(l.share * cap - 1e-9))]));
+  let crowdCap = 100, crowdLevels = levelCounts(100);
   const INTENTS = {
     pitch: { name: 'Pitch listener', tip: 'Goes to Startup Alley and stays for the current talk, maybe one booth, then leaves.' },
     talker: { name: 'Exhibitor talker', tip: '1-3 booths, long talks with the exhibitors (about 90 s each).' },
@@ -240,11 +245,14 @@
         '<span class="demo-chip" id="demo-src-status" title="">Sources: —</span>' +
         '<span class="demo-sim"><span class="demo-chip" id="demo-sim-chip">Simulator —</span>' +
           '<button type="button" class="button demo-small" id="demo-sim-restart">Restart</button></span>' +
-        '<div class="demo-seg demo-seg-sm demo-levels" role="group" aria-label="Crowd level" id="demo-levels" title="Pick how busy the room gets. It changes gradually: people keep arriving (or drift home) over 2-3 minutes.">' +
-          LEVELS.map(l => '<button type="button" data-level="' + l.n + '" aria-pressed="false" title="About ' + l.n + ' people">' + l.name + '</button>').join('') + '</div>' +
+        '<div class="demo-seg demo-seg-sm demo-levels" role="group" aria-label="Crowd level" id="demo-levels" title="Pick how busy the room gets (a share of Max people). It changes gradually: people stream in at the door (or drift home) over about half a minute to a minute.">' +
+          LEVELS.map(l => '<button type="button" data-level="' + l.id + '" aria-pressed="false" title="About ' + crowdLevels[l.id] + ' people">' + l.name + ' · ' + crowdLevels[l.id] + '</button>').join('') + '</div>' +
         '<span class="demo-chip demo-ramp-chip" id="demo-level-status" hidden></span>' +
         '<label class="demo-people" for="demo-people"><span class="demo-label">People</span>' +
-          '<input type="number" id="demo-people" min="1" max="60" step="1" value="25" inputmode="numeric"></label>' +
+          '<input type="number" id="demo-people" min="1" max="100" step="1" value="25" inputmode="numeric"></label>' +
+        '<label class="demo-people demo-max" for="demo-max-people" title="' + MAX_TIP + '"><span class="demo-label">Max</span>' +
+          '<input type="number" id="demo-max-people" min="10" max="300" step="1" value="100" inputmode="numeric"></label>' +
+        '<span class="demo-rate-note" id="demo-rate-note" hidden></span>' +
         '<div class="noise-switch" role="group" aria-label="UWB noise" id="demo-noise" title="On: simulated UWB error (jitter, blocked links, dropouts, delay). Off: exact positions.">' +
           '<span class="noise-switch-label">UWB noise</span>' +
           '<button type="button" data-noise="on" aria-pressed="true">On</button>' +
@@ -412,15 +420,29 @@
     $('demo-people').addEventListener('change', () => {
       const el = $('demo-people');
       const n = Math.round(Number(el.value));
-      if (!Number.isFinite(n) || n < 1 || n > 60) { say('People must be between 1 and 60.', true); return; }
+      if (!Number.isFinite(n) || n < 1 || n > crowdCap) { say('People must be between 1 and ' + crowdCap + ' (Max people).', true); return; }
       el.value = n;
       setLevel(n, 'Crowd size set to ' + n + '.');
     });
     $('demo-levels').addEventListener('click', e => {
       const b = e.target.closest('[data-level]');
       if (!b) return;
-      const l = LEVELS.find(x => String(x.n) === b.dataset.level);
-      setLevel(l.n, l.name + ': the room fills (or empties) to about ' + l.n + ' people over 2-3 minutes.');
+      const l = LEVELS.find(x => x.id === b.dataset.level);
+      const n = crowdLevels[l.id];
+      setLevel(n, l.name + ': the room fills (or empties) to about ' + n + ' people within about a minute.', l.id);
+    });
+    $('demo-max-people').addEventListener('change', async () => {
+      const el = $('demo-max-people');
+      const asked = Math.round(Number(el.value));
+      if (!Number.isFinite(asked)) { say('Max people must be a number from 10 to 300.', true); return; }
+      const before = state.snapshot ? crowdCount(state.snapshot) : null;
+      const r = await act('max_people', { max_people: asked });
+      if (!r) return;
+      el.value = r.max_people;
+      applyCrowd({ max_people: r.max_people, levels: r.levels, level: r.level });
+      say('Max people: ' + r.max_people + (r.max_people !== asked ? ' (kept within 10-300)' : '') + '.' +
+        (r.level ? ' ' + r.level[0].toUpperCase() + r.level.slice(1) + ' is now ' + r.people + ' people.' : ''), false);
+      if (before !== null && r.people !== before) { state.ramp = { from: before, to: r.people }; rampStall = null; }
     });
     $('demo-intent').addEventListener('change', e => { state.showIntent = e.target.checked; render(); });
     $('demo-clear').addEventListener('click', async () => {
@@ -815,15 +837,22 @@
     const people = $('demo-people');
     if (document.activeElement !== people && fin(sim.people) && sim.people >= 1) people.value = sim.people;
     people.disabled = rt && !s.sources.simulated;
+    applyCrowd(s.crowd);
+    $('demo-max-people').disabled = people.disabled;
     const target = fin(sim.people) ? sim.people : null;
-    const lk = target + '|' + people.disabled;
-    if (lk !== levelKey) {     // only touch the DOM when it changes (the bar renders 10 times a second)
+    const picked = s.crowd && s.crowd.level;
+    const lk = target + '|' + picked + '|' + people.disabled;
+    if (lk !== levelKey) {     // only touch the DOM when it changes (the bar renders 20 times a second)
       levelKey = lk;
       $('demo-levels').querySelectorAll('[data-level]').forEach(b => {
-        b.setAttribute('aria-pressed', String(Number(b.dataset.level) === target));
+        b.setAttribute('aria-pressed', String(picked ? b.dataset.level === picked : crowdLevels[b.dataset.level] === target));
         b.disabled = people.disabled;
       });
     }
+    const note = $('demo-rate-note');
+    const slow = sim.status === 'running' && fin(s.sim_rate) && s.sim_rate < 15;
+    const noteText = slow ? 'Your machine is running behind at ' + crowdCount(s) + ' people — updates slowed to ' + Math.round(s.sim_rate) + ' Hz' : '';
+    if (note.textContent !== noteText) { note.textContent = noteText; note.hidden = !slow; }
     renderRamp(s);
   }
 
@@ -833,23 +862,53 @@
     const truth = s.truth || [];
     return truth.length ? truth.length : (s.tags || []).filter(t => t.kind === 'simulated').length;
   }
-  async function setLevel(n, okText) {
+  async function setLevel(n, okText, level) {
     const from = state.snapshot ? crowdCount(state.snapshot) : null;
-    try { await control('people', { n }); } catch (e) { say(e.message, true); return; }
+    try { await (level ? control('level', { level }) : control('people', { n })); } catch (e) { say(e.message, true); return; }
     say(okText, false);
     state.ramp = { from, to: n };
+    rampStall = null;
     if (state.snapshot) renderRamp(state.snapshot);
   }
+  // Max people and the level counts (snapshot.crowd or a control reply): chip labels, input limits.
+  function applyCrowd(c) {
+    if (!c || !fin(c.max_people)) return;
+    const key = c.max_people + '|' + c.level;
+    if (key === crowdKey) return;
+    crowdKey = key;
+    crowdCap = c.max_people;
+    crowdLevels = c.levels || levelCounts(crowdCap);
+    const max = $('demo-max-people');
+    if (document.activeElement !== max) max.value = crowdCap;
+    $('demo-people').max = crowdCap;
+    $('demo-levels').querySelectorAll('[data-level]').forEach(b => {
+      const l = LEVELS.find(x => x.id === b.dataset.level);
+      b.textContent = l.name + ' · ' + crowdLevels[l.id];
+      b.title = 'About ' + crowdLevels[l.id] + ' people (' + Math.round(l.share * 100) + ' % of Max people ' + crowdCap + ')';
+    });
+    levelKey = '';
+  }
+  // "Filling up… 34 → 60" until the room is there; if it has not grown for STALL_S the room is full (the doorway
+  // jams before the target in a small room): say so instead of promising more.
+  const STALL_S = 20;
+  let rampStall = null, crowdKey = '';
   function renderRamp(s) {
     const el = $('demo-level-status');
     const r = state.ramp, now = crowdCount(s);
     if (r && (Math.abs(now - r.to) <= 1 || (r.from !== null && (r.to - r.from) * (r.to - now) < 0))) state.ramp = null;
-    const text = state.ramp ? (now < r.to ? 'Filling up… ' : 'Emptying… ') + now + ' → ' + r.to : '';
+    let text = '', stalled = false;
+    if (state.ramp) {
+      const t = Date.now() / 1000;
+      if (!rampStall || now > rampStall.best) rampStall = { best: now, since: t };
+      stalled = now < r.to && t - rampStall.since >= STALL_S;
+      text = stalled ? 'Room full at ' + now + ' (asked ' + r.to + ')' : (now < r.to ? 'Filling up… ' : 'Emptying… ') + now + ' → ' + r.to;
+    }
     if (text === rampKey) return;
     rampKey = text;
     el.hidden = !text;
     el.textContent = text;
-    el.title = 'People in the room now → the crowd level you picked. It changes gradually.';
+    el.title = stalled ? 'No more people have fitted in for ' + STALL_S + ' s: the doorway is jammed. The simulator keeps letting people in as others leave.'
+      : 'People in the room now → the crowd level you picked. It changes gradually.';
   }
 
   function heldPos(tag) {     // where the presenter holds (or just dropped) a dragged tag

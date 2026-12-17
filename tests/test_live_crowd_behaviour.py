@@ -133,20 +133,21 @@ def test_wave_brings_target_within_sixty_seconds():
     assert len(seen) >= 30
 
 
-def _seen_after_raise(seed):
+def _seen_after_raise(seed, seconds):
     crowd = LiveCrowd(load_venue(), people=5, seed=seed); seen = set()
     run(crowd, 70)
     seen.update(x.tag for x in crowd.agents())
     crowd.set_people(40)
-    run(crowd, 60, every=lambda t, a: seen.update(x.tag for x in a))
+    run(crowd, seconds, every=lambda t, a: seen.update(x.tag for x in a))
     return len(seen)
 
 
 def test_raising_people_is_gradual_not_a_new_wave():
-    """Crowd level spec §3: a raised target is no longer a 60 s wave (5 -> 40 used to bring >= 38 in 60 s); it ramps
-    over cr.RAMP_S, so 60 s after the raise the room has only about 5 + 35 x 60/150 + one group."""
-    counts = [_seen_after_raise(s) for s in range(20, 23)]
-    assert max(counts) <= 5 + 35 * 60 / cr.RAMP_S + 8, counts
+    """Crowd level spec §3, retimed: a raised target streams in at about cr.RAMP_PER_S people a second (5 -> 40 over
+    cr.ramp_s(35), about 20 s; it was 150 s, too slow for the user), never all at once: 8 s after the raise the room
+    has only about 5 + 8 x RAMP_PER_S + one group."""
+    counts = [_seen_after_raise(s, 8) for s in range(20, 23)]
+    assert max(counts) <= 5 + 8 * cr.RAMP_PER_S + 8, counts
 
 
 def test_gaps_after_the_wave_are_at_least_0_3_s():

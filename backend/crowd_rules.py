@@ -80,9 +80,26 @@ DRIFT_S = (10.0, 40.0)         # ... for this long ...
 DRIFT_M = 3.0                  # ... to somewhere within this of where it stood, then regroups
 
 # ---------------------------------------------------------------- crowd level (booths-privacy-crowd-level §3)
-LEVELS = {"quiet": 10, "easy": 20, "busy": 40, "crowded": 60}
-RAMP_S = 150.0                 # a raised target is reached over about this long (2-3 min), not as a wave
-LEAVE_GAP_S = 2.5              # a lowered target sends one unit home this often (no instant removals)
+LEVEL_SHARES = {"quiet": 0.10, "easy": 0.25, "busy": 0.50, "crowded": 0.75}   # of the Live demo's Max people
+RAMP_PER_S = 1.8               # a raised target fills at about this many arrivals a second (Quiet -> Crowded at a cap of
+RAMP_MIN_S = 10.0              # 150, +98 people: about 55 s), streaming in at the door, never as one wave
+LOWER_S = 22.0                 # a lowered target sends people home over about this long ...
+LEAVE_GAP_S = (0.4, 2.5)       # ... one unit (a group or a solo person) every this many seconds (no instant removals)
+
+
+def level_counts(cap: int) -> dict[str, int]:
+    """People per crowd level for a Max people setting: shares of it, rounded up."""
+    return {name: max(1, math.ceil(share * cap - 1e-9)) for name, share in LEVEL_SHARES.items()}
+
+
+def ramp_s(deficit: int) -> float:
+    """How long a raise by `deficit` people takes."""
+    return max(RAMP_MIN_S, deficit / RAMP_PER_S)
+
+
+def leave_gap(excess_units: int) -> float:
+    """Gap between two units sent home while the room is above its target: the excess spread over LOWER_S."""
+    return _clip(LOWER_S / max(1, excess_units), *LEAVE_GAP_S)
 
 
 def intention(rng: random.Random, pitch: bool = True) -> str:

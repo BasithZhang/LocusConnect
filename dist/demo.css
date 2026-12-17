@@ -39,6 +39,7 @@ body:has(#page-demo:not([hidden])) .workspace-footer{display:none}
 .demo-sim .demo-chip{max-width:340px}
 .demo-people{display:inline-flex;align-items:center;gap:6px}
 .demo-people input{width:58px;padding:5px 6px;border:1px solid #CEDAEA;border-radius:6px;font-size:12px;color:var(--text);background:#fff}
+.demo-rate-note{font-size:11px;color:#9A5B00;white-space:nowrap}
 .button.demo-small{min-height:28px;padding:4px 10px;font-size:11px}
 .demo-present-btn{display:inline-flex;align-items:center;gap:6px}
 .button.demo-danger{color:#AF412C;border-color:#EBC4B9}

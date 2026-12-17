@@ -28,7 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, m
 
 from backend.talks import schedule_json
 from backend.roles import attendee_frame, check_code, exhibitor_frame
-from backend.attendee import (MAX_PHOTO_BYTES, MAX_TEXT, UWB_RATE_DEFAULT, DemoHub, EventEnded, IngestMessage, NotVisited,
+from backend.attendee import (MAX_PHOTO_BYTES, MAX_TEXT, PEOPLE_MAX, UWB_RATE_DEFAULT, DemoHub, EventEnded, IngestMessage, NotVisited,
                               PhotoTooLarge)
 
 FRAME_S = 0.05          # 20 Hz snapshots (the browser moves each dot between them); hub logic runs on the hub's
@@ -63,6 +63,7 @@ _NEEDS: dict[str, set[str]] = {
     "auto_reset": {"on"}, "people": {"n"}, "place": {"tag", "x", "y", "dragging"}, "clear_trails": set(),
     "hide": {"id"}, "sim_restart": set(), "noise": {"on"}, "density": {"method", "threshold"},
     "end_event": set(), "ventilation": {"ach"}, "speed": {"speed"}, "uwb_rate": {"hz"},
+    "level": {"level"}, "max_people": {"max_people"},
 }
 
 
@@ -70,13 +71,14 @@ class DemoControl(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     action: Literal["mode", "sources", "follow", "reset", "auto_reset", "people", "place", "clear_trails", "hide",
-                    "sim_restart", "noise", "density", "end_event", "ventilation", "speed", "uwb_rate"]
+                    "sim_restart", "noise", "density", "end_event", "ventilation", "speed", "uwb_rate", "level",
+                    "max_people"]
     mode: Literal["simulation", "realtime"] | None = None
     actual: bool | None = None
     simulated: bool | None = None
     tag: str | None = Field(default=None, min_length=1, max_length=32)   # follow: null stops following
     on: bool | None = None
-    n: int | None = Field(default=None, ge=1, le=60)
+    n: int | None = Field(default=None, ge=1, le=PEOPLE_MAX)        # the hub checks it against Max people
     x: float | None = Field(default=None, ge=-50, le=50, allow_inf_nan=False)
     y: float | None = Field(default=None, ge=-50, le=50, allow_inf_nan=False)
     dragging: bool | None = None
@@ -86,6 +88,8 @@ class DemoControl(BaseModel):
     ach: float | int | None = Field(default=None, ge=0.5, le=12, allow_inf_nan=False)
     speed: StrictInt | None = None                  # fast-forward x1/x2/x5/x10 (Simulation only; the hub checks it)
     hz: Literal[10, 20] | None = None               # uwb_rate: the simulated UWB update rate with noise On
+    level: Literal["quiet", "easy", "busy", "crowded"] | None = None
+    max_people: StrictInt | None = None             # clamped by the hub to 10-300
 
     @model_validator(mode="after")
     def valid_payload(self):
@@ -356,6 +360,7 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
     def settings() -> dict:
         return {"mode": hub.mode, "sources": dict(hub.sources), "auto_reset": hub.auto_reset,
                 "follow": hub.follow, "people": hub.people, "noise": hub.noise, "speed": hub.speed_status(),
+                "max_people": hub.max_people, "levels": hub.levels(), "level": hub.level, "uwb_rate": hub.uwb_rate,
                 "density": {"method": hub.density_method, "threshold": hub.density_threshold}, "ach": hub.ach}
 
     @application.get("/api/demo/venue")
@@ -422,6 +427,10 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
                 hub.set_speed(c.speed)
             elif c.action == "uwb_rate":
                 hub.set_uwb_rate(c.hz)
+            elif c.action == "level":
+                hub.set_level(c.level)
+            elif c.action == "max_people":
+                hub.set_max_people(c.max_people)
             elif c.action == "sim_restart":
                 if sim is not None:
                     sim.restart(hub.people, hub.noise)

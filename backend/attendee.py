@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import logging
 import math
 import os
@@ -22,6 +23,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from backend.attendee_store import ModeStore
+from backend.crowd_rules import LEVEL_SHARES, level_counts
 from backend import alignment as uwb_alignment
 from backend.demo_venue import ROOT, DemoVenue, nearest_booth  # noqa: F401  (re-exported)
 from backend.density import DEFAULT_THRESHOLD, LIVE_METHODS, LABELS, THRESHOLD_RANGE, Result, make_method
@@ -52,7 +54,10 @@ TRAIL_KEEP_S = 30 * 60.0
 DWELL_DT_MAX = 1.0     # longest time one tick may add to a dwell cell
 FOLLOW_GRID_EVERY_S = 1.0
 FEED_LEN = 30
-PEOPLE_MIN, PEOPLE_MAX, PEOPLE_DEFAULT = 1, 60, 25
+PEOPLE_MIN, PEOPLE_MAX, PEOPLE_DEFAULT = 1, 300, 25   # PEOPLE_MAX: the hard ceiling of the Max people setting
+MAX_PEOPLE_RANGE = (10, 300)   # the Live demo's "Max people" setting (the crowd levels are shares of it) ...
+MAX_PEOPLE_DEFAULT = 100       # ... by default (this 9 x 7 m classroom holds about 60-75 people before the door jams)
+SETTINGS_FILE = "demo-settings.json"   # settings kept across a restart (in the attendee folder)
 UWB_RATES = (10, 20)   # the simulated UWB update rate with noise On (Hz): 10 = the LEAPS kit (the fitted model)
 UWB_RATE_DEFAULT = 10
 SIM_RATE_WINDOW_S = 2.0   # the live simulator's update rate is measured over this much wall time
@@ -163,6 +168,9 @@ class DemoHub:
         self._grid_sent: float | None = None  # when the followed grid was last included in a snapshot
         self.sim: dict = {"status": "stopped", "reason": "", "people": 0}  # filled by the simulator runner
         self.people: int = PEOPLE_DEFAULT  # crowd size asked of the live simulator
+        self.max_people: int = self._load_settings().get("max_people", MAX_PEOPLE_DEFAULT)
+        self.people = min(self.people, self.max_people)
+        self.level: str | None = None      # the crowd level picked (quiet / easy / busy / crowded), None: a custom count
         self.noise_touched = False         # noise was turned Off at some point: new ingest sockets are told the state
         self.noise: bool = True            # False: simulated crowd, test tags and Move me send exact positions
         self.uwb_rate: int = UWB_RATE_DEFAULT   # the simulated UWB update rate with noise On (Hz)
@@ -346,11 +354,52 @@ class DemoHub:
             m = self._methods[self.density_method] = make_method(self.density_method, self._room)
         return m
 
-    def set_people(self, n: int) -> None:
-        if type(n) is not int or not PEOPLE_MIN <= n <= PEOPLE_MAX:
-            raise ValueError(f"people must be an integer from {PEOPLE_MIN} to {PEOPLE_MAX}")
+    def set_people(self, n: int, level: str | None = None) -> None:
+        if type(n) is not int or not PEOPLE_MIN <= n <= self.max_people:
+            raise ValueError(f"people must be an integer from {PEOPLE_MIN} to {self.max_people} (Max people)")
         self.people = n
+        self.level = level
         self.commands.append({"cmd": "people", "n": n})
+
+    def levels(self) -> dict[str, int]:
+        """People per crowd level: shares of Max people (crowd_rules.LEVEL_SHARES), rounded up."""
+        return level_counts(self.max_people)
+
+    def set_level(self, name: str) -> None:
+        """Pick a crowd level; it follows Max people when that changes."""
+        if name not in LEVEL_SHARES:
+            raise ValueError(f"unknown crowd level {name!r}")
+        self.set_people(self.levels()[name], level=name)
+
+    def set_max_people(self, n) -> int:
+        """The Max people setting, clamped to MAX_PEOPLE_RANGE; kept across a restart. A picked level follows it and
+        a custom count above it comes down to it; either way the simulator ramps there (never sudden)."""
+        if isinstance(n, bool) or not isinstance(n, (int, float)) or not math.isfinite(n):
+            raise ValueError("Max people must be a number")
+        lo, hi = MAX_PEOPLE_RANGE
+        self.max_people = int(min(hi, max(lo, round(n))))
+        self._save_settings()
+        if self.level is not None:
+            self.set_level(self.level)
+        elif self.people > self.max_people:
+            self.set_people(self.max_people)
+        return self.max_people
+
+    def _load_settings(self) -> dict:
+        try:
+            data = json.loads((self.root / SETTINGS_FILE).read_text(encoding="utf-8"))
+            n = data.get("max_people")
+            lo, hi = MAX_PEOPLE_RANGE
+            return {"max_people": int(min(hi, max(lo, n)))} if isinstance(n, int) and not isinstance(n, bool) else {}
+        except (OSError, ValueError, AttributeError):
+            return {}
+
+    def _save_settings(self) -> None:
+        try:
+            self.root.mkdir(parents=True, exist_ok=True)
+            (self.root / SETTINGS_FILE).write_text(json.dumps({"max_people": self.max_people}), encoding="utf-8")
+        except OSError as error:   # a read-only folder: the setting lasts until the restart
+            log.warning("could not save %s: %s", SETTINGS_FILE, error)
 
     def _used(self, kind: str) -> bool:
         """Mode routing (spec 7.2)."""
@@ -837,6 +886,7 @@ class DemoHub:
             "auto_reset": self.auto_reset,
             "noise": self.noise,
             "uwb_rate": self.uwb_rate,
+            "crowd": {"max_people": self.max_people, "levels": self.levels(), "level": self.level},
             "sim_rate": None if (r := self.sim_rate()) is None else round(r, 1),
             "follow": self.follow,
             "tags": tags,
