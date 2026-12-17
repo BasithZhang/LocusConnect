@@ -10,20 +10,20 @@ def open_demo(server, page):
 
 
 def chips(page):
-    return page.locator("#demo-levels [data-level]").all_inner_texts()
+    return [" ".join(t.split()) for t in page.locator("#demo-levels [data-level]").all_inner_texts()]
 
 
 def test_level_chips_follow_max_people(server, page):
     control(server, action="max_people", max_people=100)
     open_demo(server, page)
-    page.wait_for_function("document.querySelector('#demo-levels').textContent.includes('Crowded · 75')", timeout=8000)
-    assert chips(page) == ["Quiet · 10", "Easy · 25", "Busy · 50", "Crowded · 75"]
+    page.wait_for_function("document.querySelector('#demo-levels').textContent.includes('Crowded 75')", timeout=8000)
+    assert chips(page) == ["Quiet 10", "Easy 25", "Busy 50", "Crowded 75"]
     box = page.locator("#demo-max-people")
     assert "shares" in box.locator("xpath=..").get_attribute("title")
     box.fill("150")
     box.dispatch_event("change")
-    page.wait_for_function("document.querySelector('#demo-levels').textContent.includes('Crowded · 113')", timeout=8000)
-    assert chips(page) == ["Quiet · 15", "Easy · 38", "Busy · 75", "Crowded · 113"]
+    page.wait_for_function("document.querySelector('#demo-levels').textContent.includes('Crowded 113')", timeout=8000)
+    assert chips(page) == ["Quiet 15", "Easy 38", "Busy 75", "Crowded 113"]
     box.fill("9")
     box.dispatch_event("change")
     page.wait_for_function("document.getElementById('demo-max-people').value === '10'", timeout=8000)   # clamped

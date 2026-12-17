@@ -7,8 +7,8 @@ body:has(#page-demo:not([hidden])) main{max-width:none;padding:14px 20px 8px}
 body:has(#page-demo:not([hidden])) .workspace-footer{display:none}
 
 /* ---- top bar ---- */
-.demo-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:6px 10px;min-width:0}
-.demo-bar-end{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-left:auto}
+.demo-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 9px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:6px 10px;min-width:0}
+.demo-bar-end{display:flex;flex-wrap:wrap;align-items:center;gap:8px 9px;margin-left:auto}
 .demo-label{font-size:10px;font-weight:650;letter-spacing:.8px;color:var(--muted);text-transform:uppercase}
 .demo-seg{display:inline-flex;align-items:center;background:#EEF3F9;border:1px solid #D5E0EC;border-radius:8px;padding:3px;gap:2px}
 .demo-seg button{border:0;background:none;border-radius:6px;padding:5px 12px;font-size:12px;font-weight:650;color:#526780;line-height:1.2;white-space:nowrap}
@@ -38,7 +38,7 @@ body:has(#page-demo:not([hidden])) .workspace-footer{display:none}
 .demo-sim{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%}
 .demo-sim .demo-chip{max-width:340px}
 .demo-people{display:inline-flex;align-items:center;gap:6px}
-.demo-people input{width:58px;padding:5px 6px;border:1px solid #CEDAEA;border-radius:6px;font-size:12px;color:var(--text);background:#fff}
+.demo-people input{width:42px;padding:5px 6px;border:1px solid #CEDAEA;border-radius:6px;font-size:12px;color:var(--text);background:#fff}
 .demo-rate-note{font-size:11px;color:#9A5B00;white-space:nowrap}
 .button.demo-small{min-height:28px;padding:4px 10px;font-size:11px}
 .demo-present-btn{display:inline-flex;align-items:center;gap:6px}
@@ -363,6 +363,10 @@ html.demo-presenting .noise-switch button,html.demo-presenting .noise-switch-lab
 
 /* crowd level + intentions (lively crowd) */
 .demo-levels button{min-width:0}
+.demo-levels button{padding-left:6px;padding-right:6px}
+.demo-people .demo-label{letter-spacing:.3px}
+.demo-levels .lv-n{font-size:10px;font-weight:600;opacity:.75}
+.demo-people label{display:inline-flex;align-items:center;gap:5px}
 .demo-ramp-chip{background:#FFF6E5;color:#8A5A00;border-color:#F2D9A6}
 .dm-tag .dm-intent{fill:none;stroke-width:5;pointer-events:none}
 .demo-intents{margin-top:6px}

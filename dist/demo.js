@@ -246,12 +246,12 @@
         '<span class="demo-sim"><span class="demo-chip" id="demo-sim-chip">Simulator —</span>' +
           '<button type="button" class="button demo-small" id="demo-sim-restart">Restart</button></span>' +
         '<div class="demo-seg demo-seg-sm demo-levels" role="group" aria-label="Crowd level" id="demo-levels" title="Pick how busy the room gets (a share of Max people). It changes gradually: people stream in at the door (or drift home) over about half a minute to a minute.">' +
-          LEVELS.map(l => '<button type="button" data-level="' + l.id + '" aria-pressed="false" title="About ' + crowdLevels[l.id] + ' people">' + l.name + ' · ' + crowdLevels[l.id] + '</button>').join('') + '</div>' +
+          LEVELS.map(l => '<button type="button" data-level="' + l.id + '" aria-pressed="false" title="About ' + crowdLevels[l.id] + ' people">' + l.name + ' <span class="lv-n">' + crowdLevels[l.id] + '</span></button>').join('') + '</div>' +
         '<span class="demo-chip demo-ramp-chip" id="demo-level-status" hidden></span>' +
-        '<label class="demo-people" for="demo-people"><span class="demo-label">People</span>' +
+        '<span class="demo-people"><label for="demo-people" title="People: a custom crowd size, up to Max people"><span class="demo-label">Ppl</span>' +
           '<input type="number" id="demo-people" min="1" max="100" step="1" value="25" inputmode="numeric"></label>' +
-        '<label class="demo-people demo-max" for="demo-max-people" title="' + MAX_TIP + '"><span class="demo-label">Max</span>' +
-          '<input type="number" id="demo-max-people" min="10" max="300" step="1" value="100" inputmode="numeric"></label>' +
+          '<label class="demo-max" for="demo-max-people" title="' + MAX_TIP + '"><span class="demo-label">Max</span>' +
+          '<input type="number" id="demo-max-people" min="10" max="300" step="1" value="100" inputmode="numeric"></label></span>' +
         '<span class="demo-rate-note" id="demo-rate-note" hidden></span>' +
         '<div class="noise-switch" role="group" aria-label="UWB noise" id="demo-noise" title="On: simulated UWB error (jitter, blocked links, dropouts, delay). Off: exact positions.">' +
           '<span class="noise-switch-label">UWB noise</span>' +
@@ -259,7 +259,7 @@
           '<button type="button" data-noise="off" aria-pressed="false">Off</button>' +
           '<select id="demo-uwb-rate" class="demo-uwb-rate" aria-label="UWB update rate" title="' + UWB_RATE_TIP + '">' +
             '<option value="10">10 Hz</option><option value="20">20 Hz</option></select></div>' +
-        '<span class="demo-test" id="demo-test"><button type="button" class="button demo-small" id="demo-add-test">Add test tag</button>' +
+        '<span class="demo-test" id="demo-test"><button type="button" class="button demo-small" id="demo-add-test" title="Add test tag">+ Test tag</button>' +
           '<span class="demo-test-list" id="demo-test-list" aria-label="Test tags"></span></span>' +
         '<span class="demo-bar-end">' +
           '<span class="demo-plink"><button type="button" class="button demo-small" id="demo-phone-link" aria-expanded="false" aria-controls="demo-qr-pop">Phone link</button>' +
@@ -824,7 +824,7 @@
     const simChip = $('demo-sim-chip');
     const reason = sim.reason ? ': ' + sim.reason : '';
     if (sim.status === 'running') {
-      simChip.textContent = 'Simulator running' + (fin(sim.people) ? ' · ' + sim.people + ' people' : '');
+      simChip.textContent = 'Sim' + (fin(sim.people) ? ' · ' + sim.people : ' on');
       simChip.className = 'demo-chip is-ok';
     } else if (sim.status === 'missing') {
       simChip.textContent = 'Simulator missing' + reason;
@@ -833,7 +833,7 @@
       simChip.textContent = 'Simulator stopped' + reason;
       simChip.className = 'demo-chip is-idle';
     }
-    simChip.title = simChip.textContent;
+    simChip.title = sim.status === 'running' ? 'Simulator running' + (fin(sim.people) ? ', ' + sim.people + ' people' : '') : simChip.textContent;
     const people = $('demo-people');
     if (document.activeElement !== people && fin(sim.people) && sim.people >= 1) people.value = sim.people;
     people.disabled = rt && !s.sources.simulated;
@@ -883,7 +883,7 @@
     $('demo-people').max = crowdCap;
     $('demo-levels').querySelectorAll('[data-level]').forEach(b => {
       const l = LEVELS.find(x => x.id === b.dataset.level);
-      b.textContent = l.name + ' · ' + crowdLevels[l.id];
+      b.innerHTML = l.name + ' <span class="lv-n">' + crowdLevels[l.id] + '</span>';
       b.title = 'About ' + crowdLevels[l.id] + ' people (' + Math.round(l.share * 100) + ' % of Max people ' + crowdCap + ')';
     });
     levelKey = '';
