@@ -151,16 +151,21 @@ def test_doors_barriers_closed_areas_and_obstacles(server, page):
     assert page.evaluate("LocusLayoutPlanner.plan.doors.map(d => d.role)") == ["entrance", "exit"]
 
     # drag door 2 onto the right wall, between NestSense and GreenCompute (y about 4.1)
-    floor = page.locator('#demo-l-plan [data-part="floor"]').bounding_box()
+    page.wait_for_timeout(500)                  # the plan is redrawn after each check: measure once it settled
+    page.evaluate("document.querySelector('#demo-map').scrollIntoView({block: 'end'})")   # the bottom wall in view
+    floor = page.evaluate("""() => { const r = document.querySelector('#demo-l-plan [data-part="floor"]').getBoundingClientRect();
+        return {x: r.x, y: r.y, width: r.width}; }""")
     pm = floor["width"] / 9.0
-    door2 = page.locator('#demo-l-plan [data-part="door"][data-k="1"]')
-    x, y = centre(door2)
+    x, y = page.evaluate("""() => { const r = document.querySelector('#demo-l-plan [data-part="door"][data-k="1"]').getBoundingClientRect();
+        return [r.x + r.width / 2, r.y + r.height / 2]; }""")
+    page.evaluate("document.getElementById('demo-feedback').style.visibility = 'hidden'")   # the toast covers the wall
     page.mouse.move(x, y)
     page.mouse.down()
     page.mouse.move(floor["x"] + 8.95 * pm, floor["y"] + 4.1 * pm, steps=6)
     page.mouse.up()
     d2 = page.evaluate("LocusLayoutPlanner.plan.doors[1]")
     assert d2["wall"] == "right" and 3.5 <= d2["span"][0] <= 3.7, d2
+    page.evaluate("document.getElementById('demo-feedback').style.visibility = ''")
 
     page.locator("#lp-add-barrier").click()
     page.locator("#lp-add-closed").click()

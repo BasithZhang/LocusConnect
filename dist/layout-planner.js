@@ -295,15 +295,19 @@
     const list = kind === 'closed' ? plan.closed : plan.obstacles, most = kind === 'closed' ? MAX_CLOSED : MAX_OBSTACLES;
     if (list.length >= most) { say('A layout has at most ' + most + (kind === 'closed' ? ' closed areas.' : ' obstacles.'), true); return; }
     const [w, h] = kind === 'closed' ? [1.0, 1.0] : [0.4, 0.4];
-    const grow = (r, m) => [r[0] - m, r[1] - m, r[2] + m, r[3] + m];
-    const taken = plan.booths.flatMap(b => [b.table, b.area]).concat(plan.stage ? [plan.stage] : [], plan.closed, plan.obstacles);
-    const zones = plan.doors.map(d => doorZone(d));
+    // a free spot: on no visitor area or door zone, and against a wall or an aisle (0.9 m) away from walls and
+    // everything solid, so it never makes a narrow aisle; then any free spot
+    const gapTo = (a, b) => Math.hypot(Math.max(a[0] - b[2], b[0] - a[2], 0), Math.max(a[1] - b[3], b[1] - a[3], 0));
+    const areas = plan.booths.map(b => b.area).concat(plan.doors.map(d => doorZone(d)));
+    const solid = solids();
+    const wallOk = (r, gap) => [r[0], r[1], plan.width - r[2], plan.depth - r[3]].every(g => g < 1e-6 || g >= gap - 1e-6);
     let spot = null;
-    for (const gap of [0.9, 0.45]) {
+    for (const gap of [0.9, 0.45, 0]) {
       for (let y = 0; y + h <= plan.depth + 1e-9 && !spot; y += 0.1) {
         for (let x = 0; x + w <= plan.width + 1e-9 && !spot; x += 0.1) {
           const r = [x, y, x + w, y + h].map(r1);
-          if (!taken.some(t => overlaps(grow(t, gap), r)) && !zones.some(z => overlaps(z, r)) && !barrierHits(grow(r, 0.2))) spot = r;
+          if (!areas.some(a => overlaps(a, r)) && solid.every(t => !overlaps(t, r) && gapTo(t, r) >= gap - 1e-6) &&
+              wallOk(r, gap) && !barrierHits([r[0] - 0.2, r[1] - 0.2, r[2] + 0.2, r[3] + 0.2])) spot = r;
         }
       }
       if (spot) break;
@@ -432,7 +436,10 @@
         '><title>' + name + ' (' + ROLE_TEXT[d.role] + '): drag along a wall or onto another wall</title></rect>') +
         '<rect x="' + (u(end[0]) - 8) + '" y="' + (u(end[1]) - 8) + '" width="16" height="16" rx="3" class="lp-handle lp-door-size" data-part="door-size" data-k="' + i + '"><title>Drag to change the door\'s width (0.9 to 3 m)</title></rect></g>';
     });
-    h += '<text x="0" y="-14" text-anchor="start" class="dm-axis">Editing · ' + esc(W) + ' m × ' + esc(Dp) + ' m · snap 0.1 m</text>';
+    const taken = (wall, right) => plan.doors.some(d => d.wall === wall && (right ? d.span[1] > W / 2 : d.span[0] < W / 2));
+    const corner = [['top', false], ['top', true], ['bottom', false], ['bottom', true]].find(([w, r]) => !taken(w, r)) || ['top', false];
+    h += '<text x="' + (corner[1] ? u(W) : 0) + '" y="' + (corner[0] === 'top' ? -14 : u(Dp) + 30) + '" text-anchor="' + (corner[1] ? 'end' : 'start') +
+      '" class="dm-axis">Editing · ' + esc(W) + ' m × ' + esc(Dp) + ' m · snap 0.1 m</text>';
     g.innerHTML = h;
   }
 

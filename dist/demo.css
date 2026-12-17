@@ -500,3 +500,5 @@ html.demo-presenting .noise-switch button,html.demo-presenting .noise-switch-lab
 .lp-door-g.is-selected .lp-door-hit{fill:rgba(37,99,235,.22);stroke-width:2.5}
 .lp-door-hit{cursor:move}
 .lp-door-size{cursor:ew-resize}
+.lp-axis{font-size:20px;fill:#7C90A9;font-weight:600}
+.demo-table.an-table th:not(:first-child){text-align:left}

@@ -673,7 +673,12 @@
     }
     base += '<rect x="0" y="0" width="' + u(W) + '" height="' + u(D) + '" class="dm-wall"/>';
     if (window.LocusLayoutDraw) base += LocusLayoutDraw.marks(v, W, D, u, { prefix: 'dm' });   // doors, barriers, closed areas, obstacles
-    base += '<text x="' + u(W) + '" y="-14" text-anchor="end" class="dm-axis">' + esc(W) + ' m × ' + esc(D) + ' m · 1 m grid</text>';
+    // the room's size: in a corner whose wall half holds no door label (top right, top left, bottom right, bottom left)
+    const ds = window.LocusLayoutDraw ? LocusLayoutDraw.doorsOf(v, W, D) : [];
+    const taken = (wall, right) => ds.some(d => d.wall === wall && (right ? d.b > W / 2 : d.a < W / 2));
+    const corner = [['top', true], ['top', false], ['bottom', true], ['bottom', false]].find(([w, r]) => !taken(w, r)) || ['top', true];
+    base += '<text x="' + (corner[1] ? u(W) : 0) + '" y="' + (corner[0] === 'top' ? -14 : u(D) + 30) + '" text-anchor="' +
+      (corner[1] ? 'end' : 'start') + '" class="dm-axis">' + esc(W) + ' m × ' + esc(D) + ' m · 1 m grid</text>';
     $('demo-l-base').innerHTML = base;
 
     let fur = '';
