@@ -413,8 +413,12 @@ html.demo-presenting .noise-switch button,html.demo-presenting .noise-switch-lab
 .demo-map-panel.is-planning .demo-map-side{display:none}
 .demo-monitor:has(.demo-map-panel.is-planning) .demo-lower{display:none}
 /* Fast-forward and Stop & analyse (ffwd-analysis.js) */
-.demo-ffwd{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
-.demo-ffwd .demo-seg button{padding:5px 9px}
+.demo-runrow{display:flex;align-items:flex-start;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;margin-top:4px}
+.demo-runrow .demo-srclist{margin:0;flex:1 1 200px;min-width:0}
+.demo-ffwd{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:auto}
+.demo-ffwd .demo-seg button{padding:2px 8px}
+.demo-ffwd .button.demo-small{min-height:22px;padding:2px 10px}
+.demo-ffwd .demo-chip{padding-top:2px;padding-bottom:2px}
 .an-view{position:fixed;inset:0;z-index:60;background:rgba(15,30,50,.45);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px}
 .an-box{background:#fff;border-radius:12px;max-width:1180px;width:100%;padding:18px 22px 22px;box-shadow:0 12px 40px rgba(15,30,50,.3)}
 .an-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:10px}

@@ -28,27 +28,32 @@
 
   // ------------------------------------------------------------ the bar: speed and Stop & analyse
   function build() {
-    if (built || !$('demo-end-event') || !$('demo-sim-chip')) return;
+    if (built || !$('demo-end-event') || !$('demo-srclist')) return;
     built = true;
-    const sim = $('demo-sim-chip').closest('.demo-sim');
+    // The run controls share the "Source status" line under the bar, so the bar keeps one row on a 1920 screen.
+    const src = $('demo-srclist');
+    const row = document.createElement('div');
+    row.className = 'demo-runrow';
+    src.before(row);
+    row.append(src);
     const wrap = document.createElement('span');
     wrap.className = 'demo-ffwd';
     wrap.id = 'demo-ffwd';
-    wrap.innerHTML =
+    wrap.innerHTML = '<span class="demo-label" title="Simulation only: fast-forward the crowd, then stop the run and see what to change in the layout.">Simulation run</span>' +
       '<div class="demo-seg demo-seg-sm" role="group" aria-label="Simulation speed" id="demo-speed" title="Fast-forward: run the simulated crowd 1, 2, 5 or 10 times faster than real time. Visits, dwell, alerts, air and the talk clock all follow the simulated time.">' +
         '<span class="demo-label">Speed</span>' +
         SPEEDS.map(n => '<button type="button" data-speed="' + n + '" aria-pressed="' + (n === 1) + '" title="' +
           (n === 1 ? 'Real time: one simulated second per second.' : 'Run the Simulation ' + n + ' times faster than real time.') + '">×' + n + '</button>').join('') +
       '</div>' +
       '<span class="demo-chip" id="demo-speed-chip" hidden title=""></span>';
-    sim.after(wrap);
+    row.append(wrap);
     const stop = document.createElement('button');
     stop.type = 'button';
-    stop.className = 'button demo-small primary';
+    stop.className = 'button demo-small primary demo-stop';
     stop.id = 'demo-stop-analyse';
     stop.textContent = 'Stop & analyse';
     stop.title = 'End this Simulation run (like End event: the reports are built) and open its analysis: bottlenecks, where people stood, stuck spots, crowded time and layout suggestions.';
-    $('demo-end-event').before(stop);
+    wrap.append(stop);
     const ended = $('demo-ended');
     if (ended) {
       const see = document.createElement('a');
@@ -94,7 +99,6 @@
     const ended = ev.ended !== null && ev.ended !== undefined;
     $('demo-ffwd').hidden = !simMode;
     const stop = $('demo-stop-analyse');
-    stop.hidden = !simMode;
     stop.disabled = false;
     stop.textContent = ended ? 'Analysis' : 'Stop & analyse';
     const see = $('demo-see-analysis');
