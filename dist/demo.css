@@ -301,7 +301,7 @@ html.demo-presenting .noise-switch button,html.demo-presenting .noise-switch-lab
   .demo-density{gap:6px 8px}
   .demo-seg-sm button{padding:4px 6px}
   .demo-follow select{max-width:96px}
-  #demo-method{width:72px}
+
   .demo-thr input{width:42px}
 }
 @media (min-width:1440px) and (min-height:801px){
@@ -310,7 +310,7 @@ html.demo-presenting .noise-switch button,html.demo-presenting .noise-switch-lab
   .demo-map-tools .demo-label{letter-spacing:.3px}
   .demo-seg-sm .demo-label{margin-right:2px}
   .demo-follow select{max-width:78px}
-  #demo-method{width:66px}
+
   .demo-map-side{gap:8px 24px}
   #demo-density-block{width:230px;flex:none}
 }
@@ -445,3 +445,59 @@ html.demo-presenting .noise-switch button,html.demo-presenting .noise-switch-lab
 .an-flag{background:#FDE2E2;color:#9B2C2C;border-radius:4px;padding:0 5px;font-size:11px}
 .an-table td,.an-table th{padding:6px 10px;text-align:left}
 @media (max-width:1100px){.an-grid{grid-template-columns:1fr}}
+
+/* ---- map strip: density method buttons + alert level, smooth display, map height (demo.js) ---- */
+.demo-map-strip{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:3px 12px;border-bottom:1px solid #EBF0F6;background:#FAFCFE}
+.demo-map-strip .demo-seg-sm button{padding:3px 6px}
+@media (min-width:1440px) and (min-height:801px){.demo-map-head{padding-top:7px;padding-bottom:7px}.demo-map-side{height:116px}}
+.demo-methods{flex-wrap:wrap}
+.demo-methods .demo-label,#demo-mapsize .demo-label{font-weight:700}
+.demo-strip-end{margin-left:auto;display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+.demo-thr input:disabled{opacity:.55;cursor:not-allowed}
+@media (max-height:800px),(max-width:1199px){.demo-map-strip{padding:4px 12px;gap:4px 10px}}
+/* map height: Medium / Small give the panels below (or beside) the map more room; Hide leaves only the map's tools */
+.demo-monitor[data-map=m] .demo-lower{flex-basis:46%}
+.demo-monitor[data-map=s] .demo-lower{flex-basis:64%}
+.demo-monitor[data-map=hide] .demo-map-body{display:none}
+.demo-monitor[data-map=hide] .demo-map-panel{flex:0 0 auto}
+.demo-monitor[data-map=hide] .demo-lower{flex:1 1 auto}
+@media (min-width:1500px) and (min-height:801px) and (orientation:landscape){
+  .demo-monitor[data-map=m]{grid-template-columns:minmax(0,1fr) clamp(360px,30vw,640px)}
+  .demo-monitor[data-map=s]{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr)}
+  .demo-monitor[data-map=hide]{display:flex;flex-direction:column}
+}
+@media (max-width:899px),(orientation:portrait){
+  .demo-monitor[data-map=m] .demo-map{max-height:46vh}
+  .demo-monitor[data-map=s] .demo-map{max-height:30vh}
+}
+
+/* ---- UWB data panel (uwb-tools.js): LEAPS recording and alignment ---- */
+.uwb-panel .lp-bar+.lp-bar{margin-top:6px}
+.uwb-panel input[type=range]{width:140px;vertical-align:middle}
+.uwb-panel input[type=number]{width:64px}
+.uwb-status{margin:6px 0 0;color:#3C5573}
+.uwb-status.is-error{color:#9B1C1C}
+.uwb-preview circle{fill:#7C3AED;fill-opacity:.55}
+.uwb-preview path{fill:none;stroke:#7C3AED;stroke-opacity:.45;stroke-width:2}
+.uwb-preview .uwb-origin{fill:none;stroke:#7C3AED;stroke-width:2.5}
+.uwb-preview .uwb-axis{stroke:#7C3AED;stroke-width:3;marker-end:none}
+.uwb-preview .uwb-hit{fill:transparent;cursor:move}
+.demo-map-panel.is-aligning .demo-map{cursor:move}
+/* short landscape screens (1280 x 800 and the like): Safety and Air go in a column beside the map instead of a row
+   under it, so the map keeps its height; they scroll inside that column */
+@media (min-width:1200px) and (max-height:800px) and (orientation:landscape){
+  .demo-map-body{flex-direction:row}
+  .demo-map-side{flex:0 0 240px;max-height:none;flex-direction:column;flex-wrap:nowrap;gap:12px;border-top:0;border-left:1px solid #EBF0F6;padding:8px 12px}
+}
+@media (max-width:1439px),(max-height:800px){
+  .demo-map-strip{gap:3px 8px;padding:3px 10px}
+  .demo-map-strip .demo-seg-sm button{padding:3px 5px}
+  .demo-map-strip .demo-label{letter-spacing:0}
+  .demo-strip-end{gap:3px 8px}
+}
+/* while the UWB data panel is open the map is what matters: the panel scrolls if it is tall, the legend row and the
+   panels below step aside so the preview keeps its size */
+.uwb-panel{max-height:38vh;overflow:auto}
+.demo-map-panel.is-aligning .demo-map-side{display:none}
+.demo-monitor:has(.demo-map-panel.is-aligning) .demo-lower{display:none}
+.demo-monitor:has(.demo-map-panel.is-aligning) .demo-map-body{display:flex}

@@ -1,4 +1,5 @@
-"""The Live demo's density Method picker, Alert-at level, alert outlines and feed items, in a real browser."""
+"""The Live demo's density method buttons (a segmented row by the map), Alert-at level, alert outlines and feed
+items, in a real browser."""
 import json
 import threading
 import time
@@ -40,7 +41,11 @@ def open_demo(server, page):
     control(server, action="reset")
     page.goto(f"{server}/#demo")
     page.locator("#demo-method").wait_for(state="attached", timeout=20000)
-    page.wait_for_function("document.querySelectorAll('#demo-method option').length === 5", timeout=10000)
+    page.wait_for_function("document.querySelectorAll('#demo-method [data-method]').length === 7", timeout=10000)
+
+
+PRESSED = "#demo-method [data-method][aria-pressed=true]"
+METHOD_IS = "document.querySelector(\"#demo-method [aria-pressed=true]\").dataset.method === '{}'"
 
 
 def wait_until(fn, timeout_s, what):
@@ -61,14 +66,20 @@ def _restore(server):
     control(server, action="reset")
 
 
-def test_method_picker_lists_five_methods(server, page):
+def test_method_buttons_list_seven_methods_by_the_map(server, page):
     open_demo(server, page)
-    assert page.locator("#demo-method option").all_text_contents() == ["Grid", "DBSCAN", "KDE", "Voronoi", "k-NN"]
-    assert page.input_value("#demo-method") == "grid"
+    assert page.locator("#demo-method [data-method]").all_text_contents() == [
+        "Grid", "Grid 1 m", "Lab grid", "DBSCAN", "KDE", "Voronoi", "k-NN"]
+    assert page.locator(PRESSED).get_attribute("data-method") == "grid"
+    assert page.locator("#demo-method").get_attribute("aria-label") == "Density method"
+    assert page.locator("#demo-method .demo-label").text_content() == "Density"
+    # by the map: the row sits in the map panel, above the map, and every button is visible
+    assert page.locator(".demo-map-panel .demo-map-strip #demo-method").count() == 1
+    assert all(b.is_visible() for b in page.locator("#demo-method [data-method]").all())
+    assert all(b.get_attribute("title") for b in page.locator("#demo-method [data-method]").all())
     thr = page.locator("#demo-threshold")
     assert (thr.input_value(), thr.get_attribute("min"), thr.get_attribute("max")) == ("2", "1", "6")
-    assert page.locator("label[for=demo-method] .demo-label").text_content() == "Method"
-    assert page.locator("label[for=demo-threshold] .demo-label").text_content() == "Alert at"
+    assert page.locator(".demo-map-strip label[for=demo-threshold] .demo-label").text_content() == "Alert at"
     offenders = page.evaluate("LocusHelp.untitledControls()")
     assert not [o for o in offenders if "demo-method" in o or "demo-threshold" in o], offenders
 
@@ -76,7 +87,11 @@ def test_method_picker_lists_five_methods(server, page):
 def test_choosing_a_method_sends_control(server, page):
     open_demo(server, page)
     with page.expect_request(lambda r: r.url.endswith("/api/demo/control") and r.method == "POST") as sent:
-        page.select_option("#demo-method", "kde")
+        page.click("#demo-method [data-method=dbscan]")
+    assert json.loads(sent.value.post_data) == {"action": "density", "method": "dbscan", "threshold": 2}
+    assert page.locator(PRESSED).get_attribute("data-method") == "dbscan"
+    with page.expect_request(lambda r: r.url.endswith("/api/demo/control") and r.method == "POST") as sent:
+        page.click("#demo-method [data-method=kde]")
     assert json.loads(sent.value.post_data) == {"action": "density", "method": "kde", "threshold": 2}
     assert control(server, action="follow", tag=None)["density"]["method"] == "kde"
     with page.expect_request(lambda r: r.url.endswith("/api/demo/control") and r.method == "POST") as sent:
@@ -133,10 +148,20 @@ def test_out_of_range_threshold_is_not_sent(server, page):
 def test_reset_returns_to_grid_and_two(server, page):
     open_demo(server, page)
     control(server, action="density", method="kde", threshold=4)
-    page.wait_for_function("document.querySelector('#demo-method').value === 'kde'", timeout=3000)
+    page.wait_for_function(METHOD_IS.format("kde"), timeout=3000)
     control(server, action="reset")
-    page.wait_for_function("document.querySelector('#demo-method').value === 'grid' && "
-                           "document.querySelector('#demo-threshold').value === '2'", timeout=3000)
+    page.wait_for_function(METHOD_IS.format("grid") + " && document.querySelector('#demo-threshold').value === '2'",
+                           timeout=3000)
+
+
+def test_lab_grid_fixes_its_own_level(server, page):
+    open_demo(server, page)
+    page.click("#demo-method [data-method=lab_grid]")
+    page.wait_for_function("document.querySelector('#demo-threshold').disabled", timeout=3000)
+    assert "fixed 5" in page.locator(".demo-map-strip label[for=demo-threshold]").get_attribute("title")
+    page.click("#demo-method [data-method=grid_1m]")
+    page.wait_for_function("!document.querySelector('#demo-threshold').disabled", timeout=3000)
+    assert control(server, action="follow", tag=None)["density"]["method"] == "grid_1m"
 
 
 # --- Research lab: the Density methods page ------------------------------------------------------------------

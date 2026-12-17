@@ -49,8 +49,13 @@
     tab: 'booths',                        // lower-row tab when the layout uses tabs
     events: [],                           // accumulated arrive events (client-side), newest first
     followed: { tag: null, grid: null, path: null, cell: 0.25 },
+    smooth: stored('locus.demo.smooth', '1') !== '0',   // Smooth display (dist/live-motion.js); Off: raw points
+    mapSize: stored('locus.demo.map', 'l'),             // map height: l | m | s | hide
   };
-  // Display smoothing (dist/live-motion.js): dots glide between the 10 Hz frames, noisy fixes are filtered. Display only.
+  function stored(key, dflt) { try { return localStorage.getItem(key) || dflt; } catch (_) { return dflt; } }
+  function store(key, v) { try { localStorage.setItem(key, v); } catch (_) { /* session only */ } }
+  // Honest drawing (dist/live-motion.js): with Smooth display a dot glides between two real samples (never across a
+  // dropout) and trails get a light 3-point smoothing; off, every dot and trail point is exactly as received.
   const Motion = window.LocusMotion;
   const motion = Motion ? Motion.create() : null;
   const truthMotion = Motion ? Motion.create() : null;
@@ -159,8 +164,8 @@
     lastMode = snap.mode;
     if (motion) {
       const now = nowS();
-      motion.update(snap.tags, snap.noise !== false, now);
-      truthMotion.update(snap.truth || [], false, now);
+      motion.update(snap.tags, { noise: snap.noise !== false, smooth: state.smooth }, now);
+      truthMotion.update(snap.truth || [], { noise: false, smooth: state.smooth }, now);
     }
     state.snapshot = snap;
     if (window.LocusTestTag) window.LocusTestTag.setNoise(snap.noise !== false);
@@ -269,6 +274,7 @@
             '<div class="demo-map-head"><div><h2>Organizer monitor</h2><p id="demo-map-sub">Classroom · 9 m × 7 m</p></div>' +
               '<div class="demo-map-tools">' +
                 '<button type="button" class="button demo-small" id="demo-edit-layout" aria-pressed="false" title="Plan the room: drag and resize booths, move the door and desk, add or remove booths, then save a named layout and run the crowd on it.">Edit layout</button>' +
+                '<button type="button" class="button demo-small" id="demo-uwb" aria-pressed="false" aria-controls="uwb-panel" title="Real UWB data: play a LEAPS recording as a tag in Real-time, and line the kit\'s own frame up with the room (origin, turn, flips, shift, scale).">UWB data</button>' +
                 '<div class="demo-seg demo-seg-sm" role="group" aria-label="Heatmap" id="demo-heat">' +
                   '<span class="demo-label">Heatmap</span>' +
                   '<button type="button" data-heat="followed" aria-pressed="true">Followed person</button>' +
@@ -278,13 +284,27 @@
                 '<label class="demo-truth"><input type="checkbox" id="demo-truth"> Truth</label>' +
                 '<label class="demo-truth" title="Colour ring per simulated person: what they came for"><input type="checkbox" id="demo-intent" checked> Intentions</label>' +
               '</div></div>' +
+            '<div class="demo-map-strip" role="group" aria-label="Crowd density and map display">' +
+              '<div class="demo-seg demo-seg-sm demo-methods" role="group" aria-label="Density method" id="demo-method" title="How the fog node measures crowd density for the heatmap and the alerts. Hover a method for what it does.">' +
+                '<span class="demo-label">Density</span><button type="button" data-method="grid" aria-pressed="true">Grid</button></div>' +
+              '<label class="demo-follow demo-thr" for="demo-threshold"><span class="demo-label">Alert at</span><input type="number" id="demo-threshold" min="1" max="6" step="0.5" value="2" title="Density in people per m² at which a crowded spot alerts after 2 s; it clears after 3 s below. 1 to 6, default 2."> /m²</label>' +
+              '<span class="demo-strip-end">' +
+                '<label class="demo-truth" title="On: a dot glides between two real UWB samples (never across a dropout of more than 0.3 s: it holds, then jumps), and with noise On shows the mean of the last 3 readings; trails get a light 3-point smoothing. Off: every dot and trail point exactly as received."><input type="checkbox" id="demo-smooth"> Smooth display</label>' +
+                '<div class="demo-seg demo-seg-sm" role="group" aria-label="Map height" id="demo-mapsize" title="Make the map smaller (or hide it) to see the booths, live feed and trends below it.">' +
+                  '<span class="demo-label">Map size</span>' +
+                  '<button type="button" data-map="l" aria-pressed="true" title="Large map (the default)" aria-label="Large">L</button>' +
+                  '<button type="button" data-map="m" aria-pressed="false" title="Medium map: more room for the panels below (or beside) it" aria-label="Medium">M</button>' +
+                  '<button type="button" data-map="s" aria-pressed="false" title="Small map: the most room for the panels below (or beside) it" aria-label="Small">S</button>' +
+                  '<button type="button" data-map="hide" aria-pressed="false" title="Hide the map; its tools stay, the panels take its place">Hide</button></div>' +
+              '</span></div>' +
             '<div class="lp-panel" id="lp-panel" hidden></div>' +
+            '<div class="lp-panel uwb-panel" id="uwb-panel" hidden></div>' +
             '<div class="demo-map-body">' +
               '<div class="demo-map-wrap"><svg id="demo-map" class="demo-map" viewBox="-30 -42 960 784" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Classroom map with booths, tags and heatmap">' +
                 '<defs><filter id="demo-blur-crowd" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="9"/></filter>' +
                 '<filter id="demo-blur-follow" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="4"/></filter></defs>' +
                 '<g id="demo-l-base"></g><g id="demo-l-booths"></g><g id="demo-l-heat"></g><g id="demo-l-furniture"></g><g id="demo-l-alerts"></g>' +
-                '<g id="demo-l-counts"></g><g id="demo-l-path"></g><g id="demo-l-truth"></g><g id="demo-l-test"></g><g id="demo-l-raw"></g><g id="demo-l-tags"></g><g id="demo-l-plan"></g>' +
+                '<g id="demo-l-counts"></g><g id="demo-l-path"></g><g id="demo-l-truth"></g><g id="demo-l-test"></g><g id="demo-l-raw"></g><g id="demo-l-tags"></g><g id="demo-l-align"></g><g id="demo-l-plan"></g>' +
               '</svg><span class="demo-offline" id="demo-offline" hidden>Disconnected · reconnecting…</span></div>' +
               '<aside class="demo-map-side" aria-label="Map legend and followed person">' +
                 '<div class="demo-side-block"><span class="mini-label">FOLLOWED</span><div id="demo-followed">Nobody yet</div></div>' +
@@ -298,15 +318,11 @@
                 '<div class="demo-side-block"><span class="mini-label">LEGEND</span><ul class="demo-legend">' +
                   '<li><i class="lg-actual"></i>Actual tag</li><li><i class="lg-sim"></i>Simulated person</li>' +
                   '<li><i class="lg-follow"></i>Followed · drag to move</li><li><i class="lg-truth"></i>True position</li>' +
-                  '<li title="With UWB noise On each dot shows a smoothed estimate of where the person is; the faint small dot is the raw, noisy UWB reading. Density, alerts and visits use the readings, not the smoothing."><i class="lg-raw"></i>Raw UWB reading (noise On); the dot is smoothed</li>' +
+                  '<li title="With UWB noise On the faint small dot is the raw UWB reading. With Smooth display On the person\'s dot is the mean of the last 3 readings (within 0.5 s); Off, it is the newest reading. Density, alerts and visits use the readings, never the display."><i class="lg-raw"></i>Raw UWB reading (noise On)</li>' +
                   '<li><i class="lg-area"></i>Booth presence area</li><li><i class="lg-anchor"></i>UWB anchor</li></ul>' +
                   '<ul class="demo-intents" id="demo-intents" aria-label="Intentions"></ul>' +
                   '<div class="demo-heat-key" id="demo-heat-key"></div></div>' +
                 '<div class="demo-side-block" id="demo-safety-block"><span class="mini-label">SAFETY</span>' +
-                  '<span class="demo-density" id="demo-density">' +
-                    '<label class="demo-follow" for="demo-method"><span class="demo-label">Method</span><select id="demo-method" title="How the fog node measures crowd density for the heatmap and the alerts."><option value="grid">Grid</option></select></label>' +
-                    '<label class="demo-follow demo-thr" for="demo-threshold"><span class="demo-label">Alert at</span><input type="number" id="demo-threshold" min="1" max="6" step="0.5" value="2" title="Density in people per m² at which a crowded spot alerts after 2 s; it clears after 3 s below. 1 to 6, default 2."> /m²</label>' +
-                  '</span>' +
                   '<div id="demo-method-desc"></div>' +
                   '<ul class="demo-alerts" id="demo-alerts"></ul>' +
                   '<div class="demo-safety-lines"><div id="demo-peak">No peak yet</div><div id="demo-above"></div><div id="demo-clear-time"></div></div></div>' +
@@ -419,8 +435,23 @@
       render();
     });
     $('demo-truth').addEventListener('change', e => { state.showTruth = e.target.checked; render(); });
-    $('demo-method').addEventListener('change', sendDensity);
-    $('demo-threshold').addEventListener('change', sendDensity);
+    $('demo-method').addEventListener('click', e => {
+      const b = e.target.closest('[data-method]');
+      if (b && b.getAttribute('aria-pressed') !== 'true') sendDensity(b.dataset.method);
+    });
+    $('demo-threshold').addEventListener('change', () => sendDensity());
+    $('demo-smooth').checked = state.smooth;
+    $('demo-smooth').addEventListener('change', e => {
+      state.smooth = e.target.checked;
+      store('locus.demo.smooth', state.smooth ? '1' : '0');
+      say(state.smooth ? 'Smooth display on: dots glide between real samples, never across a dropout.' : 'Smooth display off: raw points, exactly as received.');
+      render();
+    });
+    setMapSize(state.mapSize);
+    $('demo-mapsize').addEventListener('click', e => {
+      const b = e.target.closest('[data-map]');
+      if (b) setMapSize(b.dataset.map);
+    });
     $('demo-l-furniture').addEventListener('click', e => { const g = e.target.closest('[data-booth]'); if (g) showBoothCard(g.getAttribute('data-booth')); });
     $('demo-booth-card').addEventListener('click', e => { if (e.target.closest('.demo-card-close')) closeBoothCard(); });
     $('demo-booth-rows').addEventListener('click', e => { const r = e.target.closest('[data-booth-row]'); if (r) showBoothCard(r.dataset.boothRow); });
@@ -580,14 +611,25 @@
   };
   const glossary = label => (window.LocusHelp && window.LocusHelp.GLOSSARY[label]) || '';
   const methodSentence = label => label === 'Grid' ? 'Counts people in each 0.5 m square of the floor.' : glossary(label);
+  const pressMethod = id => $('demo-method').querySelectorAll('[data-method]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.method === id)));
+  const currentMethod = () => { const b = $('demo-method').querySelector('[aria-pressed=true]'); return b ? b.dataset.method : 'grid'; };
   function restoreDensity() {
     const d = state.snapshot && state.snapshot.density;
     if (!d) return;
-    $('demo-method').value = d.method;
+    pressMethod(d.method);
     $('demo-threshold').value = fmtNum(d.threshold);
   }
-  async function sendDensity() {
-    const method = $('demo-method').value;
+  function setMapSize(v) {
+    if (!['l', 'm', 's', 'hide'].includes(v)) v = 'l';
+    state.mapSize = v;
+    store('locus.demo.map', v);
+    const mon = root.querySelector('.demo-monitor');
+    if (mon) mon.dataset.map = v;
+    $('demo-mapsize').querySelectorAll('[data-map]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.map === v)));
+  }
+  async function sendDensity(picked) {
+    const method = picked || currentMethod();
+    pressMethod(method);
     const raw = String($('demo-threshold').value).trim();
     const threshold = Number(raw);
     if (!raw || !Number.isFinite(threshold) || threshold < 1 || threshold > 6) {
@@ -608,13 +650,17 @@
     const k = (d.methods || []).map(m => m.id + ':' + m.label).join(',');
     if (k !== methodOptsKey) {
       methodOptsKey = k;
-      sel.innerHTML = (d.methods || []).map(m => '<option value="' + esc(m.id) + '" title="' + esc(methodSentence(m.label)) + '">' + esc(m.label) + '</option>').join('');
-      sel.value = d.method;
+      sel.innerHTML = '<span class="demo-label">Density</span>' + (d.methods || []).map(m => '<button type="button" data-method="' + esc(m.id) + '" aria-pressed="false" title="' +
+        esc(m.label + ': ' + methodSentence(m.label)) + '">' + esc(m.label) + '</button>').join('');
+      pressMethod(d.method);
     }
     if (Date.now() >= densityPendingUntil) {
-      if (document.activeElement !== sel) sel.value = d.method;
+      pressMethod(d.method);
       if (document.activeElement !== thr) thr.value = fmtNum(d.threshold);
     }
+    const fixed = d.method === 'lab_grid';      // Lab grid alerts at its own 5 /m2: Alert at does not apply
+    thr.disabled = fixed;
+    thr.closest('label').title = fixed ? 'Lab grid alerts at its own fixed 5 people per m² (1 m cells, 5 or more people); Alert at does not apply to it.' : '';
     const label = methodLabel(d.method);
     if (label !== methodDescKey) {
       methodDescKey = label;
@@ -869,16 +915,15 @@
     renderHeat(s);
     renderAlerts(s);
 
-    // followed trail on top: a smooth curve; with noise On through the same filter as the dot, so it shows the walk
+    // followed trail on top: a polyline through the recorded points (2 a second), broken at gaps; Smooth display
+    // averages each point with its neighbours. The tail joins the last point to the dot while the person has a fix.
     const path = state.followed.path;
     let pathSvg = '';
-    if (followTag && path && path.length > 1 && state.heatMode !== 'off') {
-      const noisy = s.noise !== false;
-      const pts = Motion ? Motion.smoothTrail(path, noisy) : path.filter(p => fin(p[0]) && fin(p[1])).map(p => [p[0], p[1]]);
-      const d = Motion ? Motion.curvePath(pts, u) : 'M' + pts.map(p => u(p[0]) + ' ' + u(p[1])).join('L');
-      pathSvg = '<path d="' + d + '" class="dm-path"/>';
-      const end = pts[pts.length - 1];
-      if (end) pathSvg += '<path id="demo-path-tail" class="dm-path" d="" data-tag="' + esc(followTag) + '" data-x="' + u(end[0]) + '" data-y="' + u(end[1]) + '"/>';
+    if (followTag && path && path.length > 1 && state.heatMode !== 'off' && Motion) {
+      const tp = Motion.trailPath(path, { smooth: state.smooth, toUnits: u });
+      pathSvg = '<path d="' + tp.d + '" class="dm-path"/>';
+      const end = tp.end, ft = tags.find(t => t.tag === followTag);
+      if (end && ft && fin(ft.x)) pathSvg += '<path id="demo-path-tail" class="dm-path" d="" data-tag="' + esc(followTag) + '" data-x="' + u(end[0]) + '" data-y="' + u(end[1]) + '"/>';
     }
     $('demo-l-path').innerHTML = pathSvg;
 

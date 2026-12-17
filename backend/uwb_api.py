@@ -3,9 +3,10 @@ organizer token or a loopback client, like every organizer route).
 
 POST /api/demo/leaps?loop=true|false   body: the CSV (text/csv, at most MAX_UPLOAD bytes) -> what was loaded; the
                                         demo switches to Real-time and plays it
-GET  /api/demo/leaps                   -> {loaded, playing, finished, loop, tags, frames, duration_s, position_s,
+GET  /api/demo/leaps[?points=false]    -> {loaded, playing, finished, loop, tags, frames, duration_s, position_s,
                                            points: the recording's x, y in the kit's own frame (for the preview)}
-POST /api/demo/leaps/control           {"action": "play" | "stop" | "unload", "loop"?: bool}
+POST /api/demo/leaps/control           {"action": "play" | "stop" | "unload" | "loop", "loop"?: bool} ("loop": only
+                                        change looping)
 GET  /api/demo/alignment               -> {layout, alignment, saved, presets, anchors, room}
 POST /api/demo/alignment               {"alignment": {dx, dy, rotation_deg, flip_x, flip_y, scale, preset?} | null}
                                         -> saved into the active layout's room.json "alignment" (null: identity)
@@ -154,18 +155,19 @@ def register_uwb(application: FastAPI, hub: DemoHub, stream: DemoStream) -> None
         return info(replay)
 
     @application.get("/api/demo/leaps")
-    async def leaps_status(request: Request):
+    async def leaps_status(request: Request, points: bool = True):
         gate(request)
-        return info(state["replay"], points=True)
+        return info(state["replay"], points=points)
 
     @application.post("/api/demo/leaps/control")
     async def leaps_control(request: Request):
         gate(request)
         data = await json_body(request)
         action, loop = data.get("action"), data.get("loop")
-        if action not in ("play", "stop", "unload") or set(data) - {"action", "loop"} or (
-                loop is not None and type(loop) is not bool):
-            raise HTTPException(status_code=422, detail='Send {"action": "play" | "stop" | "unload", "loop"?: bool}.')
+        if action not in ("play", "stop", "unload", "loop") or set(data) - {"action", "loop"} or (
+                loop is not None and type(loop) is not bool) or (action == "loop" and loop is None):
+            raise HTTPException(status_code=422,
+                                detail='Send {"action": "play" | "stop" | "unload" | "loop", "loop"?: bool}.')
         r: LeapsReplay | None = state["replay"]
         if action == "unload":
             state["replay"] = None
@@ -177,7 +179,7 @@ def register_uwb(application: FastAPI, hub: DemoHub, stream: DemoStream) -> None
         if action == "play":
             to_realtime()
             r.start(stream.clock())
-        else:
+        elif action == "stop":
             r.stop()
         return info(r)
 
