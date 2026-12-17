@@ -78,8 +78,11 @@
       ? 'Peak ' + sf.peak_density.toFixed(1) + ' people per m² near ' + boothName(sf.peak_booth_id) + ' at ' + hhmm(sf.peak_t)
       : 'No peak yet';
     $('demo-above').textContent = 'At or above 2 per m²: ' + dur(sf.above2_s) + ' · at or above 4: ' + dur(sf.above4_s);
-    const door = demo.venue && demo.venue.door ? (demo.venue.door[1] - demo.venue.door[0]) : 1;
-    $('demo-clear-time').textContent = 'If everyone left now: about ' + dur(sf.clear_s) + ' through the ' + door.toFixed(1) + ' m door (estimated)';
+    const v = demo.venue;
+    const exits = v && Array.isArray(v.doors) && v.doors.length ? v.doors.filter(d => d.role !== 'entrance') : [];
+    const door = exits.length ? exits.reduce((s, d) => s + d.span[1] - d.span[0], 0) : (v && v.door ? (v.door[1] - v.door[0]) : 1);
+    $('demo-clear-time').textContent = 'If everyone left now: about ' + dur(sf.clear_s) + ' through the ' + door.toFixed(1) + ' m ' +
+      (exits.length > 1 ? 'of exits' : 'door') + ' (estimated)';
   }
   let assumeKey = '';
   function renderAir(s) {

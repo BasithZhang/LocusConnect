@@ -53,7 +53,7 @@ def jammed():
 def test_every_section_is_there(jammed):
     a = analyse(jammed)
     assert set(SECTIONS) <= set(a)
-    assert SECTIONS == ("bottlenecks", "dwell", "blocking", "stuck", "crowded", "intentions", "planner",
+    assert SECTIONS == ("bottlenecks", "doors", "dwell", "blocking", "stuck", "crowded", "intentions", "planner",
                         "suggestions")
 
 

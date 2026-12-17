@@ -68,14 +68,15 @@ def _free(room: Room) -> float:
 
 def room_view(venue, room: Room, fixes_n: int, density: dict, env: dict) -> dict:
     per = fixes_n / _free(room) if _free(room) > 0 else 0.0
-    d0, d1 = venue.door
+    exits = venue.exits or list(venue.doors)
     return {
         "people": fixes_n,
         "busyness": busyness(per),
         "density_per_m2": round(per, 2),
         "hotspots": [{"outline": [[float(x), float(y)] for x, y in a["outline"]], "density": a["density"],
                       "booth_id": a["booth_id"]} for a in density.get("alerts", [])],
-        "exit": {"x": round((d0 + d1) / 2, 3), "y": 0.0},
+        "exit": {"x": round(exits[0].mid[0], 3), "y": round(exits[0].mid[1], 3)},
+        "exits": [{"x": round(d.mid[0], 3), "y": round(d.mid[1], 3), "wall": d.wall} for d in exits],
         "air": {"air": env.get("air"), "co2_ppm": env.get("co2_ppm"), "temp_c": env.get("temp_c"), "estimated": True,
                 "assumptions": list(env.get("assumptions", []))},
     }

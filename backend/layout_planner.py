@@ -1,16 +1,20 @@
 """Layout planner for the Live demo ("Edit layout", lively-crowd design §4): checks and named layouts.
 
 A layout is a folder venues/<name>/ with room.json and booths.json, the same schema demo_venue.load_venue reads.
-The planner edits only geometry: the door (along the door wall y = 0), the stage, and each booth's table, visitor area
-and name. Room size, anchors, presence rules and booth content (team, highlights, Startup Alley schedule) come from
+The planner edits only geometry: the doors (1-4, each a span on a wall with a role: both, entrance or exit), the stage,
+barriers (cordon lines), closed areas, obstacles, and each booth's table, visitor area and name. Room size, anchors, presence rules and booth content (team, highlights, Startup Alley schedule) come from
 the layout it started from (`base`); a booth new to that layout gets plain defaults.
 
 `check(plan)` is the single source of truth, used both live (while dragging) and on save:
   errors   - refused: a rectangle outside the room or too small, two booths (table or visitor area) or a booth and
-             the stage overlapping, a door off the wall, or a table/stage within DOOR_CLEAR_M of the door;
+             the stage overlapping, a closed area or obstacle on a booth or the stage, a barrier through a booth, a
+             door off its wall or overlapping another, no entrance or no exit, anything solid (or a barrier) within
+             DOOR_CLEAR_M in front of a door, an entrance with no way to an exit, or a booth sealed off by
+             barriers / closed areas / obstacles;
   warnings - an aisle narrower than AISLE_MIN_M between tables, the stage and walls (a red band each, `narrow`; a gap
              narrower than a body, or closed at one end like a pocket behind a table, is no walkway), and
-             a booth whose visitor area cannot be reached from the door (`unreachable`, BFS over a 0.1 m grid).
+             a booth whose visitor area cannot be reached from an entrance or from an exit (`unreachable`, BFS over
+             a 0.1 m grid).
 """
 from __future__ import annotations
 
@@ -23,7 +27,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 
-from backend.demo_venue import VENUES_DIR, room_stage
+from backend.demo_venue import BARRIER_M, DOOR_ROLES, VENUES_DIR, WALLS, room_doors, room_stage
 
 NAME_RE = re.compile(r"^[a-z0-9_-]{1,40}$")
 BOOTH_ID_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
@@ -35,7 +39,13 @@ MAX_NAME = 60
 AISLE_MIN_M = 0.9          # an aisle narrower than this is warned
 BODY_M = 0.45              # a gap narrower than a body is closed (nobody walks there), not an aisle
 DOOR_CLEAR_M = 1.0         # nothing solid this close in front of the door
-DOOR_WIDTH = (0.8, 3.0)
+DOOR_WIDTH = (0.9, 3.0)
+MAX_DOORS = 4
+MAX_BARRIERS = 8
+MAX_BARRIER_POINTS = 8
+MAX_CLOSED = 6
+MAX_OBSTACLES = 12
+OBSTACLE_MIN = 0.2
 TABLE_MIN, AREA_MIN = 0.3, 0.4
 GRID_M = 0.1
 EPS = 1e-6
@@ -79,21 +89,85 @@ class PlanBooth:
 
 
 @dataclass(frozen=True)
+class PlanDoor:
+    wall: str
+    a: float
+    b: float
+    role: str = "both"
+
+    def to_json(self) -> dict:
+        return {"wall": self.wall, "span": [self.a, self.b], "role": self.role}
+
+
+def _door(v, what: str) -> PlanDoor:
+    if not isinstance(v, dict):
+        raise ValueError(f"{what} must be an object {{wall, span, role}}")
+    wall, role = v.get("wall", "top"), v.get("role", "both")
+    if wall not in WALLS:
+        raise ValueError(f"{what}: wall must be one of {', '.join(WALLS)}")
+    if role not in DOOR_ROLES:
+        raise ValueError(f"{what}: role must be one of {', '.join(DOOR_ROLES)}")
+    span = v.get("span")
+    if not isinstance(span, (list, tuple)) or len(span) != 2:
+        raise ValueError(f"{what}: span must be [a, b]")
+    a, b = _num(span[0], what), _num(span[1], what)
+    return PlanDoor(wall, min(a, b), max(a, b), role)
+
+
+def _points(v, what: str) -> tuple[tuple[float, float], ...]:
+    pts = v.get("points") if isinstance(v, dict) else v
+    if not isinstance(pts, (list, tuple)) or not 2 <= len(pts) <= MAX_BARRIER_POINTS:
+        raise ValueError(f"{what} must have 2 to {MAX_BARRIER_POINTS} points")
+    out = []
+    for q in pts:
+        if not isinstance(q, (list, tuple)) or len(q) != 2:
+            raise ValueError(f"{what}: each point must be [x, y]")
+        out.append((_num(q[0], what), _num(q[1], what)))
+    return tuple(out)
+
+
+def _list(p: dict, key: str, most: int, what: str) -> list:
+    raw = p.get(key)
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or len(raw) > most:
+        raise ValueError(f"a layout has at most {most} {what}")
+    return raw
+
+
+@dataclass(frozen=True)
 class Plan:
     width: float
     depth: float
-    door: tuple[float, float]
+    doors: tuple[PlanDoor, ...]
     stage: tuple[float, float, float, float] | None
     booths: tuple[PlanBooth, ...]
+    barriers: tuple[tuple[tuple[float, float], ...], ...] = ()
+    closed: tuple[tuple[float, float, float, float], ...] = ()
+    obstacles: tuple[tuple[float, float, float, float], ...] = ()
+
+    @property
+    def door(self) -> tuple[float, float]:
+        """Legacy: the first door's span."""
+        return (self.doors[0].a, self.doors[0].b)
 
     @staticmethod
     def from_payload(p: dict, width: float, depth: float) -> "Plan":
-        """Shape-check a browser payload ({door, stage, booths: [{id, name, table, area}]}; the old key "desk" is read as "stage"); ValueError if malformed."""
+        """Shape-check a browser payload ({doors | door, stage, booths: [{id, name, table, area}], barriers, closed,
+        obstacles}; the old key "door" [x0, x1] is one top-wall door with role "both", the old key "desk" is read
+        as "stage"); ValueError if malformed."""
         if not isinstance(p, dict):
             raise ValueError("layout must be an object")
-        door = p.get("door")
-        if not isinstance(door, (list, tuple)) or len(door) != 2:
-            raise ValueError("door must be [x0, x1]")
+        if p.get("doors") is not None:
+            raw_doors = p["doors"]
+            if not isinstance(raw_doors, list) or not 1 <= len(raw_doors) <= MAX_DOORS:
+                raise ValueError(f"a layout has 1 to {MAX_DOORS} doors")
+            doors = tuple(_door(d, f"door {i + 1}") for i, d in enumerate(raw_doors))
+        else:
+            door = p.get("door")
+            if not isinstance(door, (list, tuple)) or len(door) != 2:
+                raise ValueError("door must be [x0, x1]")
+            doors = (PlanDoor("top", _num(door[0], "door"), _num(door[1], "door"), "both"),)
         raw_stage = p["stage"] if p.get("stage") is not None else p.get("desk")      # "desk": layouts from before the rename
         stage = None if raw_stage is None else _rect(raw_stage, "stage")
         raw = p.get("booths")
@@ -111,16 +185,29 @@ class Plan:
             seen.add(bid)
             booths.append(PlanBooth(bid, _text(b.get("name"), "booth name"), _rect(b.get("table"), "table"),
                                     _rect(b.get("area"), "visitor area")))
-        return Plan(float(width), float(depth), (_num(door[0], "door"), _num(door[1], "door")), stage, tuple(booths))
+        barriers = tuple(_points(v, f"barrier {i + 1}")
+                         for i, v in enumerate(_list(p, "barriers", MAX_BARRIERS, "barriers")))
+        closed = tuple(_rect(v, "closed area") for v in _list(p, "closed", MAX_CLOSED, "closed areas"))
+        obstacles = tuple(_rect(v, "obstacle") for v in _list(p, "obstacles", MAX_OBSTACLES, "obstacles"))
+        return Plan(float(width), float(depth), doors, stage, tuple(booths), barriers, closed, obstacles)
 
 
 def plan_of(venue) -> Plan:
     """The running layout (a DemoVenue) as a Plan, so its aisles can be checked like an edited one (Stop & analyse)."""
     rect = lambda r: (r.x0, r.y0, r.x1, r.y1)  # noqa: E731
-    tables = {rect(b.table) for b in venue.booths}
-    stage = next((rect(o) for o in venue.obstacles if rect(o) not in tables), None)
-    return Plan(float(venue.width), float(venue.depth), (float(venue.door[0]), float(venue.door[1])), stage,
-                tuple(PlanBooth(b.id, b.name, rect(b.table), rect(b.area)) for b in venue.booths))
+    stage = getattr(venue, "stage", None)
+    if stage is not None:
+        stage = rect(stage)
+    else:
+        tables = {rect(b.table) for b in venue.booths}
+        others = {rect(r) for r in list(getattr(venue, "closed", ())) + list(getattr(venue, "blocks", ()))}
+        stage = next((rect(o) for o in venue.obstacles if rect(o) not in tables and rect(o) not in others), None)
+    return Plan(float(venue.width), float(venue.depth),
+                tuple(PlanDoor(d.wall, float(d.a), float(d.b), d.role) for d in venue.doors), stage,
+                tuple(PlanBooth(b.id, b.name, rect(b.table), rect(b.area)) for b in venue.booths),
+                tuple(tuple(pt) for pt in getattr(venue, "barriers", ())),
+                tuple(rect(r) for r in getattr(venue, "closed", ())),
+                tuple(rect(r) for r in getattr(venue, "blocks", ())))
 
 
 # ------------------------------------------------------------------ geometry
@@ -160,8 +247,73 @@ def _niche(band, axis, rects) -> bool:
     return any(any(_overlap(e, r) for _, r in rects) for e in ends)
 
 
-def _label(plan: Plan, i: int) -> str:
-    return "the stage" if i < 0 else plan.booths[i].name
+def _label(plan: Plan, i) -> str:
+    """A solid's name: booth index -> its name; "stage", "closed:k", "obstacle:k" (k from 0)."""
+    if isinstance(i, int) and i >= 0:
+        return plan.booths[i].name
+    if i in (-1, "stage"):
+        return "the stage"
+    kind, k = str(i).split(":")
+    return f"closed area {int(k) + 1}" if kind == "closed" else f"obstacle {int(k) + 1}"
+
+
+def door_name(plan: Plan, i: int) -> str:
+    return "The door" if len(plan.doors) == 1 else f"Door {i + 1}"
+
+
+def wall_length(wall: str, w: float, d: float) -> float:
+    return w if wall in ("top", "bottom") else d
+
+
+def door_zone(door: PlanDoor, w: float, d: float, depth: float = DOOR_CLEAR_M) -> tuple[float, float, float, float]:
+    """The rectangle in front of a door, `depth` metres into the room."""
+    a, b = door.a, door.b
+    return {"top": (a, 0.0, b, depth), "bottom": (a, d - depth, b, d),
+            "left": (0.0, a, depth, b), "right": (w - depth, a, w, b)}[door.wall]
+
+
+def _segments(points):
+    return list(zip(points, points[1:]))
+
+
+def _seg_hits_rect(p, q, r, pad: float = 0.0) -> bool:
+    """True when segment p-q passes through the inside of rect r grown by pad (Liang-Barsky)."""
+    x0, y0, x1, y1 = r[0] - pad + EPS, r[1] - pad + EPS, r[2] + pad - EPS, r[3] + pad - EPS
+    if x0 >= x1 or y0 >= y1:
+        return False
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    t0, t1 = 0.0, 1.0
+    for pp, qq in ((-dx, p[0] - x0), (dx, x1 - p[0]), (-dy, p[1] - y0), (dy, y1 - p[1])):
+        if abs(pp) < 1e-12:
+            if qq < 0:
+                return False
+            continue
+        t = qq / pp
+        if pp < 0:
+            t0 = max(t0, t)
+        else:
+            t1 = min(t1, t)
+        if t0 > t1:
+            return False
+    return True
+
+
+def _seg_dist2(x, y, p, q) -> float:
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    L2 = dx * dx + dy * dy
+    u = 0.0 if L2 == 0 else max(0.0, min(1.0, ((x - p[0]) * dx + (y - p[1]) * dy) / L2))
+    ex, ey = x - (p[0] + u * dx), y - (p[1] + u * dy)
+    return ex * ex + ey * ey
+
+
+def solids_of(plan: Plan) -> list[tuple]:
+    """(label key, rect) of everything solid: tables, the stage, closed areas, obstacles."""
+    out = [(i, b.table) for i, b in enumerate(plan.booths)]
+    if plan.stage is not None:
+        out.append(("stage", plan.stage))
+    out += [(f"closed:{k}", r) for k, r in enumerate(plan.closed)]
+    out += [(f"obstacle:{k}", r) for k, r in enumerate(plan.obstacles)]
+    return out
 
 
 def check(plan: Plan) -> dict:
@@ -178,16 +330,36 @@ def check(plan: Plan) -> dict:
         r = plan.stage
         if r[2] - r[0] < TABLE_MIN - EPS or r[3] - r[1] < TABLE_MIN - EPS or not _inside_room(r, w, d):
             errors.append("The stage must stay inside the room and be at least 0.3 m on each side.")
-    d0, d1 = plan.door
-    if not (0 <= d0 < d1 <= w) or not DOOR_WIDTH[0] - EPS <= d1 - d0 <= DOOR_WIDTH[1] + EPS:
-        errors.append(f"The door must lie on the door wall (0 to {w:g} m) and be {DOOR_WIDTH[0]:g} to "
-                      f"{DOOR_WIDTH[1]:g} m wide.")
+    for k, r in enumerate(plan.closed):
+        if r[2] - r[0] < TABLE_MIN - EPS or r[3] - r[1] < TABLE_MIN - EPS or not _inside_room(r, w, d):
+            errors.append(f"Closed area {k + 1} must stay inside the room and be at least {TABLE_MIN:g} m on each side.")
+    for k, r in enumerate(plan.obstacles):
+        if r[2] - r[0] < OBSTACLE_MIN - EPS or r[3] - r[1] < OBSTACLE_MIN - EPS or not _inside_room(r, w, d):
+            errors.append(f"Obstacle {k + 1} must stay inside the room and be at least {OBSTACLE_MIN:g} m on each side.")
+    for k, pts in enumerate(plan.barriers):
+        if any(not (-EPS <= x <= w + EPS and -EPS <= y <= d + EPS) for x, y in pts):
+            errors.append(f"Barrier {k + 1} must stay inside the room.")
+        elif sum(math.dist(a, b) for a, b in _segments(pts)) < 0.3 - EPS:
+            errors.append(f"Barrier {k + 1} must be at least 0.3 m long.")
 
-    # solid things: (index or -1 for the stage, rect); index None for walls
-    solids = [(i, b.table) for i, b in enumerate(plan.booths)]
-    if plan.stage is not None:
-        solids.append((-1, plan.stage))
-    # overlaps: tables and the stage with each other and with every other booth's visitor area; areas with each other
+    # doors
+    for i, dr in enumerate(plan.doors):
+        L = wall_length(dr.wall, w, d)
+        if not (-EPS <= dr.a < dr.b <= L + EPS) or not DOOR_WIDTH[0] - EPS <= dr.b - dr.a <= DOOR_WIDTH[1] + EPS:
+            errors.append(f"{door_name(plan, i)} must lie on the {dr.wall} wall (0 to {L:g} m) and be "
+                          f"{DOOR_WIDTH[0]:g} to {DOOR_WIDTH[1]:g} m wide.")
+    for i, a in enumerate(plan.doors):
+        for j in range(i + 1, len(plan.doors)):
+            b = plan.doors[j]
+            if a.wall == b.wall and a.a < b.b - EPS and b.a < a.b - EPS:
+                errors.append(f"{door_name(plan, i)} and {door_name(plan, j)} overlap on the {a.wall} wall.")
+    if not any(dr.role != "exit" for dr in plan.doors):
+        errors.append("At least one door must let people in (role both or entrance).")
+    if not any(dr.role != "entrance" for dr in plan.doors):
+        errors.append("At least one door must let people out (role both or exit).")
+
+    solids = solids_of(plan)
+    # overlaps: every solid with each other and with every other booth's visitor area; areas with each other
     things = solids + [(i, b.area) for i, b in enumerate(plan.booths)]
     said = set()
     for x in range(len(things)):
@@ -196,16 +368,34 @@ def check(plan: Plan) -> dict:
             if i == j:
                 continue                                    # a booth's own table and area may overlap (the island)
             if _overlap(a, b):
-                key = tuple(sorted((i, j)))
+                key = tuple(sorted((str(i), str(j))))
                 if key not in said:
                     said.add(key)
-                    errors.append(f"{_label(plan, i)} and {_label(plan, j)} overlap. Move one of them apart.")
+                    first, second = _label(plan, i), _label(plan, j)
+                    errors.append(f"{first[0].upper() + first[1:]} and {second} overlap. Move one of them apart.")
+    for k, pts in enumerate(plan.barriers):
+        hit = None
+        for p0, p1 in _segments(pts):
+            for i, r in [(i, b.table) for i, b in enumerate(plan.booths)] + [(i, b.area) for i, b in enumerate(plan.booths)] \
+                    + ([("stage", plan.stage)] if plan.stage is not None else []):
+                if _seg_hits_rect(p0, p1, r):
+                    hit = i
+                    break
+            if hit is not None:
+                break
+        if hit is not None:
+            errors.append(f"Barrier {k + 1} runs through {_label(plan, hit)}. Move it into an aisle.")
     if not errors:
-        door_zone = (d0, 0.0, d1, DOOR_CLEAR_M)
-        for i, r in solids:
-            if _overlap(r, door_zone):
-                errors.append(f"The door is blocked by {_label(plan, i)}: keep {DOOR_CLEAR_M:g} m in front of the "
-                              f"door clear.")
+        for n, dr in enumerate(plan.doors):
+            zone = door_zone(dr, w, d)
+            for i, r in solids:
+                if _overlap(r, zone):
+                    errors.append(f"{door_name(plan, n)} is blocked by {_label(plan, i)}: keep {DOOR_CLEAR_M:g} m in "
+                                  f"front of the door clear.")
+            for k, pts in enumerate(plan.barriers):
+                if any(_seg_hits_rect(p0, p1, zone) for p0, p1 in _segments(pts)):
+                    errors.append(f"{door_name(plan, n)} is blocked by barrier {k + 1}: keep {DOOR_CLEAR_M:g} m in "
+                                  f"front of the door clear.")
 
     narrow: list[list[float]] = []
     unreachable: list[str] = []
@@ -230,54 +420,135 @@ def check(plan: Plan) -> dict:
                 names = " and ".join(_label(plan, k) if k is not None else "the wall" for k in (i, j))
                 warnings.append(f"Narrow aisle ({gb[0]:.1f} m) between {names}: at least {AISLE_MIN_M:g} m is "
                                 f"recommended.")
-        unreachable = _unreachable(plan, [r for _, r in solids])
-        for bid in unreachable:
+        reach = reachability(plan)
+        for n in reach["blocked_doors"]:
+            errors.append(f"{door_name(plan, n)} is blocked: nobody can get through it into the room.")
+        for n in reach["no_exit"]:
+            errors.append(f"People coming in at {door_name(plan, n)} cannot reach any exit. Open a way of at least "
+                          f"{BODY_M:g} m.")
+        for bid in reach["sealed"]:
             name = next(b.name for b in plan.booths if b.id == bid)
-            warnings.append(f"Visitors cannot reach {name} from the door. Open a way of at least {BODY_M:g} m.")
+            errors.append(f"{name} is sealed off by a barrier, closed area or obstacle. Open a way of at least "
+                          f"{BODY_M:g} m.")
+        one = len(plan.doors) == 1
+        for bid in reach["no_entrance"]:
+            name = next(b.name for b in plan.booths if b.id == bid)
+            warnings.append(f"Visitors cannot reach {name} from the {'door' if one else 'entrances'}. Open a way of "
+                            f"at least {BODY_M:g} m.")
+        for bid in reach["no_exit_booth"]:
+            if bid in reach["no_entrance"]:
+                continue
+            name = next(b.name for b in plan.booths if b.id == bid)
+            warnings.append(f"Visitors at {name} cannot reach an exit. Open a way of at least {BODY_M:g} m.")
+        unreachable = [b.id for b in plan.booths if b.id in set(reach["no_entrance"]) | set(reach["no_exit_booth"])
+                       | set(reach["sealed"])]
     return {"ok": not errors, "errors": errors, "warnings": warnings, "narrow": narrow, "unreachable": unreachable}
 
 
-def _unreachable(plan: Plan, solids) -> list[str]:
-    """Booths with no grid cell, reachable from the door by a body (half of BODY_M clear of walls and tables), in
-    their visitor area."""
+def _components(plan: Plan, solids, barriers) -> tuple[list[list[int]], int, int]:
+    """Connected walkable cells of a 0.1 m grid for a body (half of BODY_M clear of walls, solids and barriers):
+    comp[ix][iy] = component id, -1 where blocked."""
     w, d, half = plan.width, plan.depth, BODY_M / 2
     nx, ny = int(round(w / GRID_M)), int(round(d / GRID_M))
+    hb = (half + BARRIER_M / 2) ** 2
+    segs = [s for pts in barriers for s in _segments(pts)]
+    grid = [[False] * ny for _ in range(nx)]
+    for ix in range(nx):
+        x = (ix + 0.5) * GRID_M
+        if x < half - EPS or x > w - half + EPS:
+            continue
+        near = [r for r in solids if r[0] - half < x < r[2] + half]
+        nsegs = [s for s in segs if min(s[0][0], s[1][0]) - half - BARRIER_M < x < max(s[0][0], s[1][0]) + half + BARRIER_M]
+        col = grid[ix]
+        for iy in range(ny):
+            y = (iy + 0.5) * GRID_M
+            if y < half - EPS or y > d - half + EPS:
+                continue
+            ok = True
+            for r in near:
+                dx = max(r[0] - x, 0.0, x - r[2])
+                dy = max(r[1] - y, 0.0, y - r[3])
+                if dx * dx + dy * dy < half * half - EPS:
+                    ok = False
+                    break
+            if ok and nsegs and any(_seg_dist2(x, y, p0, p1) < hb for p0, p1 in nsegs):
+                ok = False
+            col[iy] = ok
+    comp = [[-1] * ny for _ in range(nx)]
+    n = 0
+    for sx in range(nx):
+        for sy in range(ny):
+            if not grid[sx][sy] or comp[sx][sy] >= 0:
+                continue
+            comp[sx][sy] = n
+            q = deque([(sx, sy)])
+            while q:
+                ix, iy = q.popleft()
+                for jx, jy in ((ix + 1, iy), (ix - 1, iy), (ix, iy + 1), (ix, iy - 1)):
+                    if 0 <= jx < nx and 0 <= jy < ny and grid[jx][jy] and comp[jx][jy] < 0:
+                        comp[jx][jy] = n
+                        q.append((jx, jy))
+            n += 1
+    return comp, nx, ny
 
-    def free(ix, iy):
-        x, y = (ix + 0.5) * GRID_M, (iy + 0.5) * GRID_M
-        if x < half - EPS or y < half - EPS or x > w - half + EPS or y > d - half + EPS:
-            return False
-        for r in solids:
-            dx = max(r[0] - x, 0.0, x - r[2])
-            dy = max(r[1] - y, 0.0, y - r[3])
-            if dx * dx + dy * dy < half * half - EPS:
-                return False
-        return True
 
-    grid = [[free(ix, iy) for iy in range(ny)] for ix in range(nx)]
-    d0, d1 = plan.door
-    start = [(ix, iy) for ix in range(nx) for iy in range(min(ny, int(DOOR_CLEAR_M / GRID_M)))
-             if d0 <= (ix + 0.5) * GRID_M <= d1 and grid[ix][iy]]
-    seen = set(start)
-    q = deque(start)
-    while q:
-        ix, iy = q.popleft()
-        for jx, jy in ((ix + 1, iy), (ix - 1, iy), (ix, iy + 1), (ix, iy - 1)):
-            if 0 <= jx < nx and 0 <= jy < ny and grid[jx][jy] and (jx, jy) not in seen:
-                seen.add((jx, jy))
-                q.append((jx, jy))
+def _door_comps(plan: Plan, comp, nx, ny) -> list[set[int]]:
     out = []
+    for dr in plan.doors:
+        z = door_zone(dr, plan.width, plan.depth)
+        ids = set()
+        for ix in range(max(0, int(z[0] / GRID_M) - 1), min(nx, int(z[2] / GRID_M) + 1)):
+            for iy in range(max(0, int(z[1] / GRID_M) - 1), min(ny, int(z[3] / GRID_M) + 1)):
+                x, y = (ix + 0.5) * GRID_M, (iy + 0.5) * GRID_M
+                if z[0] <= x <= z[2] and z[1] <= y <= z[3] and comp[ix][iy] >= 0:
+                    ids.add(comp[ix][iy])
+        out.append(ids)
+    return out
+
+
+def _booth_comps(plan: Plan, comp, nx, ny) -> dict[str, set[int]]:
+    out = {}
     for b in plan.booths:
         a, t = b.area, b.table
-        ok = False
-        for ix, iy in seen:
-            x, y = (ix + 0.5) * GRID_M, (iy + 0.5) * GRID_M
-            if a[0] <= x <= a[2] and a[1] <= y <= a[3] and not (t[0] < x < t[2] and t[1] < y < t[3]):
-                ok = True
-                break
-        if not ok:
-            out.append(b.id)
+        ids = set()
+        for ix in range(max(0, int(a[0] / GRID_M) - 1), min(nx, int(a[2] / GRID_M) + 1)):
+            for iy in range(max(0, int(a[1] / GRID_M) - 1), min(ny, int(a[3] / GRID_M) + 1)):
+                x, y = (ix + 0.5) * GRID_M, (iy + 0.5) * GRID_M
+                if (a[0] <= x <= a[2] and a[1] <= y <= a[3] and not (t[0] < x < t[2] and t[1] < y < t[3])
+                        and comp[ix][iy] >= 0):
+                    ids.add(comp[ix][iy])
+        out[b.id] = ids
     return out
+
+
+def reachability(plan: Plan) -> dict:
+    """Who can get where for a body (BODY_M): doors with no free floor in front (`blocked_doors`), entrances with no
+    way to any exit (`no_exit`, door indices), booths not reached from any entrance (`no_entrance`) or not reaching
+    any exit (`no_exit_booth`), and booths cut off only because of barriers / closed areas / obstacles (`sealed`:
+    they would be reachable with the tables and the stage alone)."""
+    solids = [r for _, r in solids_of(plan)]
+    comp, nx, ny = _components(plan, solids, plan.barriers)
+    doors = _door_comps(plan, comp, nx, ny)
+    booths = _booth_comps(plan, comp, nx, ny)
+    ent = set().union(*[c for c, dr in zip(doors, plan.doors) if dr.role != "exit"])
+    ext = set().union(*[c for c, dr in zip(doors, plan.doors) if dr.role != "entrance"])
+    blocked = [i for i, c in enumerate(doors) if not c]
+    no_exit = [i for i, (c, dr) in enumerate(zip(doors, plan.doors)) if c and dr.role != "exit" and not (c & ext)]
+    no_ent = [bid for bid, c in booths.items() if not (c & ent)]
+    no_ext = [bid for bid, c in booths.items() if not (c & ext)]
+    sealed: list[str] = []
+    if (no_ent or no_ext) and (plan.barriers or plan.closed or plan.obstacles):
+        base = [b.table for b in plan.booths] + ([plan.stage] if plan.stage is not None else [])
+        comp0, _, _ = _components(plan, base, ())
+        d0 = _door_comps(plan, comp0, nx, ny)
+        b0 = _booth_comps(plan, comp0, nx, ny)
+        ent0 = set().union(*[c for c, dr in zip(d0, plan.doors) if dr.role != "exit"])
+        ext0 = set().union(*[c for c, dr in zip(d0, plan.doors) if dr.role != "entrance"])
+        sealed = [bid for bid in booths if (bid in no_ent and b0[bid] & ent0) or (bid in no_ext and b0[bid] & ext0)]
+        no_ent = [b for b in no_ent if b not in sealed]
+        no_ext = [b for b in no_ext if b not in sealed]
+    return {"blocked_doors": blocked, "no_exit": no_exit, "no_entrance": no_ent, "no_exit_booth": no_ext,
+            "sealed": sealed}
 
 
 # ------------------------------------------------------------------ named layouts
@@ -349,8 +620,12 @@ class LayoutStore:
         """The layout as the planner edits it."""
         room, booths = self.raw(name)
         return {"name": name, "title": str(room.get("name") or name), "readonly": name in READ_ONLY,
-                "width": float(room["width"]), "depth": float(room["depth"]), "door": list(room["door"]),
+                "width": float(room["width"]), "depth": float(room["depth"]),
+                "door": list(room_doors(room)[0]["span"]), "doors": room_doors(room),
                 "stage": list(room_stage(room)) if room_stage(room) else None,
+                "barriers": [{"points": [list(q) for q in b["points"]]} for b in room.get("barriers") or []],
+                "closed": [list(r) for r in room.get("closed") or []],
+                "obstacles": [list(r) for r in room.get("obstacles") or []],
                 "anchors": room.get("anchors", []),
                 "booths": [{"id": k, "name": b["name"], "table": list(b["table"]), "area": list(b["area"])}
                            for k, b in booths.get("booths", {}).items()]}
@@ -395,7 +670,18 @@ class LayoutStore:
         if name not in self.names() and len(self.names()) >= MAX_LAYOUTS:
             raise ValueError(f"At most {MAX_LAYOUTS} layouts can be saved. Delete one in venues/ first.")
         room = deepcopy(room)
-        room["door"] = list(plan.door)
+        room["doors"] = [dr.to_json() for dr in plan.doors]
+        top = next((dr for dr in plan.doors if dr.wall == "top"), None)
+        if top is not None:
+            room["door"] = [top.a, top.b]          # the legacy key, for older readers (one door on the top wall)
+        else:
+            room.pop("door", None)
+        for key, items in (("barriers", [{"points": [list(q) for q in pts]} for pts in plan.barriers]),
+                           ("closed", [list(r) for r in plan.closed]), ("obstacles", [list(r) for r in plan.obstacles])):
+            if items:
+                room[key] = items
+            else:
+                room.pop(key, None)
         room.pop("desk", None)                       # layouts saved before the rename: written as "stage" now
         if plan.stage is not None:
             room["stage"] = list(plan.stage)

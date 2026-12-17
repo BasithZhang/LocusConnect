@@ -1,6 +1,16 @@
 """Loader for the attendee-demo classroom venue (venues/<name>/room.json + booths.json).
 
-Room coordinates are metres, origin at the top-left corner (the door wall), x right, y down.
+Room coordinates are metres, origin at the top-left corner, x right, y down.
+
+Layout elements besides the booths and the stage (room.json; the user's venue Studio names them the same way):
+  "doors":    [{"wall": "top" | "bottom" | "left" | "right", "span": [a, b], "role": "both" | "entrance" | "exit"}]
+              (a, b along the wall: x on the top and bottom walls, y on the left and right). The old single
+              "door": [x0, x1] reads as one door on the top wall with role "both".
+  "barriers": [{"points": [[x, y], ...]}]  a cordon line (polyline) nobody crosses
+  "closed":   [[x0, y0, x1, y1], ...]     a cordoned-off area nobody enters
+  "obstacles":[[x0, y0, x1, y1], ...]     a pillar, table or equipment
+Closed areas and obstacles are solid like the tables and the stage (DemoVenue.obstacles holds them all); barriers are
+lines, made walls BARRIER_M thick where the crowd walks.
 """
 from __future__ import annotations
 
@@ -112,18 +122,113 @@ class Booth:
     schedule: tuple = ()  # talks of the day, backend.talks.Talk (booths.json "schedule", Startup Alley)
 
 
+WALLS = ("top", "bottom", "left", "right")
+DOOR_ROLES = ("both", "entrance", "exit")
+BARRIER_M = 0.1          # a barrier (cordon) is a wall this thick for the crowd
+
+
+@dataclass(frozen=True)
+class Door:
+    """A door: the span [a, b] along one wall (x on top / bottom, y on left / right) and its role."""
+    wall: str
+    a: float
+    b: float
+    role: str = "both"
+    room_w: float = 9.0
+    room_d: float = 7.0
+
+    @property
+    def width(self) -> float:
+        return self.b - self.a
+
+    @property
+    def entrance(self) -> bool:
+        return self.role != "exit"
+
+    @property
+    def exit(self) -> bool:
+        return self.role != "entrance"
+
+    @property
+    def normal(self) -> tuple[float, float]:
+        """Unit vector from the wall into the room."""
+        return {"top": (0.0, 1.0), "bottom": (0.0, -1.0), "left": (1.0, 0.0), "right": (-1.0, 0.0)}[self.wall]
+
+    def point(self, s: float, depth: float = 0.0) -> tuple[float, float]:
+        """The point at wall coordinate s (a..b along the door), `depth` metres into the room."""
+        w, d = self.room_w, self.room_d
+        if self.wall == "top":
+            return (s, depth)
+        if self.wall == "bottom":
+            return (s, d - depth)
+        if self.wall == "left":
+            return (depth, s)
+        return (w - depth, s)
+
+    def local(self, x: float, y: float) -> tuple[float, float]:
+        """(wall coordinate, depth into the room) of a room point: the inverse of point()."""
+        if self.wall == "top":
+            return (x, y)
+        if self.wall == "bottom":
+            return (x, self.room_d - y)
+        if self.wall == "left":
+            return (y, x)
+        return (y, self.room_w - x)
+
+    @property
+    def segment(self) -> tuple[float, float, float, float]:
+        (x0, y0), (x1, y1) = self.point(self.a), self.point(self.b)
+        return (x0, y0, x1, y1)
+
+    @property
+    def mid(self) -> tuple[float, float]:
+        return self.point((self.a + self.b) / 2)
+
+    def distance(self, x: float, y: float) -> float:
+        """Distance from (x, y) to the door's opening on the wall."""
+        s, dep = self.local(x, y)
+        ds = max(self.a - s, 0.0, s - self.b)
+        return math.hypot(ds, dep)
+
+    def to_json(self) -> dict:
+        return {"wall": self.wall, "span": [self.a, self.b], "role": self.role}
+
+
+def door_label(venue, i: int) -> str:
+    """'Door 1' ... in the order of room.json; the only door is just 'the door'."""
+    return "Door" if len(venue.doors) == 1 else f"Door {i + 1}"
+
+
 @dataclass(frozen=True)
 class DemoVenue:
     name: str
     width: float
     depth: float
-    door: tuple[float, float]
-    obstacles: list[Rect]
+    door: tuple[float, float]        # legacy: the first door's span (the only door of the original classroom)
+    obstacles: list[Rect]            # everything solid: the stage, the booth tables, closed areas and obstacles
     booths: list[Booth]
     anchors: list[tuple[float, float, float]]
     alignment: dict[str, Alignment] = field(default_factory=dict)
     presence: PresenceRules = field(default_factory=PresenceRules)
     height: float = 3.0  # room height in metres (room.json "height", optional): the estimated air's volume
+    doors: tuple[Door, ...] = ()                                  # every door; () -> one top-wall door from `door`
+    barriers: tuple[tuple[tuple[float, float], ...], ...] = ()    # cordon lines (polylines)
+    closed: tuple[Rect, ...] = ()                                 # cordoned-off areas
+    blocks: tuple[Rect, ...] = ()                                 # obstacle elements (pillars, equipment)
+    stage: Rect | None = None
+
+    def __post_init__(self):
+        if not self.doors:
+            object.__setattr__(self, "doors", (Door("top", float(self.door[0]), float(self.door[1]), "both",
+                                                    float(self.width), float(self.depth)),))
+
+    @property
+    def entrances(self) -> list[Door]:
+        return [d for d in self.doors if d.entrance]
+
+    @property
+    def exits(self) -> list[Door]:
+        return [d for d in self.doors if d.exit]
 
 
 def _read(path: Path) -> dict:
@@ -167,12 +272,41 @@ def _height(raw) -> float:
 
 
 def door_width(venue: DemoVenue) -> float:
-    return venue.door[1] - venue.door[0]
+    """Metres of door people can leave by (every exit's width added up)."""
+    return sum(d.width for d in venue.exits) or sum(d.width for d in venue.doors)
 
 
 def door_distance(venue: DemoVenue, x: float, y: float) -> float:
-    """Distance from (x, y) to the door segment on the wall y = 0."""
-    return Rect(venue.door[0], 0.0, venue.door[1], 0.0).distance_outside(x, y)
+    """Distance from (x, y) to the nearest door opening (any door, any role)."""
+    return min(d.distance(x, y) for d in venue.doors)
+
+
+def nearest_door(venue: DemoVenue, x: float, y: float, role: str | None = None) -> int:
+    """Index of the nearest door (straight line); role "entrance" / "exit" keeps only doors usable that way."""
+    idx = [i for i, d in enumerate(venue.doors) if role is None or (d.entrance if role == "entrance" else d.exit)]
+    idx = idx or list(range(len(venue.doors)))
+    return min(idx, key=lambda i: venue.doors[i].distance(x, y))
+
+
+def room_doors(room: dict) -> list[dict]:
+    """The doors of a room.json / layout dict: "doors", else the legacy single "door" [x0, x1] on the top wall with
+    role "both". Raw dicts {wall, span, role}; not checked."""
+    doors = room.get("doors")
+    if doors:
+        return [{"wall": d.get("wall", "top"), "span": list(d["span"]), "role": d.get("role", "both")} for d in doors]
+    if room.get("door") is not None:
+        return [{"wall": "top", "span": list(room["door"]), "role": "both"}]
+    return []
+
+
+def _door_of(raw: dict, w: float, d: float) -> Door:
+    wall, role = raw.get("wall", "top"), raw.get("role", "both")
+    if wall not in WALLS:
+        raise ValueError(f"door wall must be one of {', '.join(WALLS)}")
+    if role not in DOOR_ROLES:
+        raise ValueError(f"door role must be one of {', '.join(DOOR_ROLES)}")
+    a, b = (float(v) for v in raw["span"])
+    return Door(wall, min(a, b), max(a, b), role, w, d)
 
 
 def nearest_booth(venue: DemoVenue, x: float, y: float) -> str:
@@ -211,14 +345,24 @@ def load_venue(name: str = "classroom_9x7", folder: Path | None = None) -> DemoV
         for bid, b in _read(folder / "booths.json")["booths"].items()
     ]
     stage = room_stage(room)
+    w, d = float(room["width"]), float(room["depth"])
+    doors = tuple(_door_of(x, w, d) for x in room_doors(room))
+    if not doors:
+        raise ValueError("a room needs at least one door")
+    closed = tuple(Rect(*(float(v) for v in r)) for r in room.get("closed") or [])
+    blocks = tuple(Rect(*(float(v) for v in r)) for r in room.get("obstacles") or [])
+    barriers = tuple(tuple((float(p[0]), float(p[1])) for p in b["points"]) for b in room.get("barriers") or [])
     obstacles = [Rect(*stage)] if stage else []
     obstacles += [b.table for b in booths]
+    obstacles += list(closed) + list(blocks)
     return DemoVenue(
         name=room["name"],
-        width=float(room["width"]),
-        depth=float(room["depth"]),
-        door=(float(room["door"][0]), float(room["door"][1])),
+        width=w,
+        depth=d,
+        door=(doors[0].a, doors[0].b),
         obstacles=obstacles,
+        doors=doors, barriers=barriers, closed=closed, blocks=blocks,
+        stage=Rect(*stage) if stage else None,
         booths=booths,
         anchors=[tuple(float(v) for v in a) for a in room["anchors"]],
         alignment={k: Alignment.from_dict(v) for k, v in (room.get("alignment") or {}).items()},

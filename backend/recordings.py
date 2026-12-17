@@ -74,13 +74,17 @@ def venue_map(venue) -> dict:
                       "rings": [{"outer": _rect(a, D), "holes": []}], "local": ""})
     zones.append({"id": "room", "name": "Rest of the room", "area_m2": round(W * D, 2),
                   "rings": [{"outer": room, "holes": []}], "local": ""})
-    dx, dy = venue.door
-    door = [[dx - 0.5, D - dy - 0.5], [dx + 0.5, D - dy - 0.5], [dx + 0.5, D - dy + 0.5], [dx - 0.5, D - dy + 0.5],
-            [dx - 0.5, D - dy - 0.5]]
     layout = [{"id": b.id, "type": "booth", "part": "footprint", "name": b.name,
                "rings": [{"outer": t, "holes": []}]} for b, t in zip(venue.booths, tables)]
-    layout.append({"id": "door", "type": "entrance", "part": "footprint", "name": "Door",
-                   "rings": [{"outer": door, "holes": []}]})
+    for i, dr in enumerate(venue.doors):
+        x0, y0, x1, y1 = dr.segment
+        nx, ny = dr.normal
+        pts = [(x0, y0), (x1, y1), (x1 + 0.5 * nx, y1 + 0.5 * ny), (x0 + 0.5 * nx, y0 + 0.5 * ny)]
+        ring = [[x, D - y] for x, y in pts + pts[:1]]
+        kind = {"both": "entrance", "entrance": "entrance", "exit": "exit"}[dr.role]
+        layout.append({"id": "door" if i == 0 else f"door{i + 1}", "type": kind, "part": "footprint",
+                       "name": "Door" if len(venue.doors) == 1 else f"Door {i + 1}",
+                       "rings": [{"outer": ring, "holes": []}]})
     return {
         "bounds": [0.0, 0.0, W, D],
         "walkable": [{"outer": room, "holes": obstacles}],

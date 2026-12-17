@@ -476,3 +476,27 @@ html.demo-presenting .noise-switch button,html.demo-presenting .noise-switch-lab
   .demo-phone{height:min(var(--demo-h),540px)}
   .demo-monitor{grid-template-columns:minmax(0,1fr) clamp(300px,24vw,380px)}
 }
+
+/* layout elements (layout-draw.js): doors by role, barriers, closed areas, obstacles */
+.lx-door-g .lx-door{stroke:#fff;stroke-width:9}
+.lx-arrow{fill:none;stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+.lx-in{stroke:#15803D}
+.lx-out{stroke:#C2410C}
+.lx-entrance .lx-door-label{fill:#15803D}
+.lx-exit .lx-door-label{fill:#C2410C}
+.lx-barrier{fill:none;stroke:#334155;stroke-width:5;stroke-dasharray:12 8;stroke-linecap:round}
+.lx-closed{stroke:#94A3B8;stroke-width:2}
+.lx-hatch-line{stroke:#94A3B8;stroke-width:2}
+.lx-block{fill:#94A3B8;stroke:#64748B;stroke-width:2}
+.lx-door-g .an-door{stroke:#F47230;stroke-width:5}
+.lx-door-g .lp-door{stroke:#fff;stroke-width:9}
+/* Edit layout: grab shapes over the layout elements */
+#demo-l-plan .lp-marks{pointer-events:none}
+.lp-el-hit{fill:transparent;stroke:transparent;stroke-width:3;cursor:move}
+.lp-el-g.is-selected .lp-el-hit{stroke:#2563EB}
+.lp-bar-hit{fill:none;stroke:transparent;stroke-width:26;stroke-linecap:round;pointer-events:stroke;cursor:move}
+.lp-bar-g.is-selected .lp-bar-hit{stroke:rgba(37,99,235,.18)}
+.lp-pt{fill:#fff;stroke:#2563EB;stroke-width:2.5;cursor:grab}
+.lp-door-g.is-selected .lp-door-hit{fill:rgba(37,99,235,.22);stroke-width:2.5}
+.lp-door-hit{cursor:move}
+.lp-door-size{cursor:ew-resize}
