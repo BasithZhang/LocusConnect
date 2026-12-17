@@ -37,13 +37,19 @@
     const wrap = document.createElement('span');
     wrap.className = 'demo-ffwd';
     wrap.id = 'demo-ffwd';
-    wrap.innerHTML = '<span class="demo-label" title="Simulation only: fast-forward the crowd, then stop the run and see what to change in the layout.">Simulation run</span>' +
-      '<div class="demo-seg demo-seg-sm" role="group" aria-label="Simulation speed" id="demo-speed" title="Fast-forward: run the simulated crowd 1, 2, 5 or 10 times faster than real time. Visits, dwell, alerts, air and the talk clock all follow the simulated time.">' +
+    wrap.innerHTML = '<span class="demo-label" title="Simulation only: fast-forward the crowd, then stop the run and see what to change in the layout.">Simulation run</span>';
+    // The speed buttons sit in the map's tool row, so they are always in sight (Stop & analyse stays in this tab).
+    const speedBox = document.createElement('span');
+    speedBox.className = 'demo-ffwd demo-speedbox';
+    speedBox.id = 'demo-speedbox';
+    speedBox.innerHTML = '<div class="demo-seg demo-seg-sm" role="group" aria-label="Simulation speed" id="demo-speed" title="Fast-forward: run the simulated crowd 1, 2, 5 or 10 times faster than real time. Visits, dwell, alerts, air and the talk clock all follow the simulated time.">' +
         '<span class="demo-label">Speed</span>' +
         SPEEDS.map(n => '<button type="button" data-speed="' + n + '" aria-pressed="' + (n === 1) + '" title="' +
           (n === 1 ? 'Real time: one simulated second per second.' : 'Run the Simulation ' + n + ' times faster than real time.') + '">×' + n + '</button>').join('') +
       '</div>' +
       '<span class="demo-chip" id="demo-speed-chip" hidden title=""></span>';
+    const tools = document.querySelector('#page-demo .demo-map-tools');
+    (tools || wrap).append(speedBox);
     row.append(wrap);
     const stop = document.createElement('button');
     stop.type = 'button';
@@ -96,6 +102,7 @@
     const ev = s.event || {};
     const ended = ev.ended !== null && ev.ended !== undefined;
     $('demo-ffwd').hidden = !simMode;
+    $('demo-speedbox').hidden = !simMode;
     const stop = $('demo-stop-analyse');
     stop.disabled = false;
     stop.textContent = ended ? 'Analysis' : 'Stop & analyse';
