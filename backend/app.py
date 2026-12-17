@@ -40,6 +40,20 @@ DENSITY_METHODS_JSON = ROOT / "evaluation" / "density_methods.json"   # scripts/
 STUDIO_PORT = 8765
 
 
+def fine_timer(on: bool) -> None:
+    """Windows: ask for a 1 ms system timer while the server runs. With the default 15.6 ms tick an asyncio sleep of
+    50 ms lasts 62.5 ms, so the 20 Hz Live demo stream only reached about 16 frames a second."""
+    import sys
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        winmm = ctypes.WinDLL("winmm")
+        (winmm.timeBeginPeriod if on else winmm.timeEndPeriod)(1)
+    except (OSError, AttributeError):
+        pass
+
+
 def venue_sim_dir():
     """venue-sim checkout: LOCUSCONNECT_VENUE_SIM, else ../Simulation/venue-sim next to this project."""
     import os
@@ -248,9 +262,17 @@ def create_app(evaluation_dir=None, attendee_dir=None):
                 venue.tick()
 
     async def demo_producer():
-        # Attendee demo: one tick + one snapshot per frame, the same snapshot sent to every /ws/demo client.
+        # Attendee demo: one tick + one frame per DEMO_FRAME_S, the same frame sent to every /ws/demo client. Frames
+        # keep to a fixed schedule (the time a frame takes is not added to the wait); a frame more than one period
+        # late is skipped rather than sent in a burst.
+        loop = asyncio.get_running_loop()
+        due = loop.time()
         while True:
-            await asyncio.sleep(DEMO_FRAME_S)
+            due += DEMO_FRAME_S
+            now = loop.time()
+            if due < now - DEMO_FRAME_S:
+                due = now
+            await asyncio.sleep(max(0.0, due - now))
             try:
                 application.state.demo_stream.frame()
             except Exception:                 # e.g. a locked visits file: log it and keep the demo streaming
@@ -258,6 +280,7 @@ def create_app(evaluation_dir=None, attendee_dir=None):
 
     @asynccontextmanager
     async def lifespan(application):
+        fine_timer(True)
         task = asyncio.create_task(producer(), name="locusconnect-source")
         venue_task = asyncio.create_task(venue_producer(), name="locusconnect-venue")
         demo_task = asyncio.create_task(demo_producer(), name="locusconnect-attendee-demo")
@@ -277,6 +300,7 @@ def create_app(evaluation_dir=None, attendee_dir=None):
                 application.state.attendee.end_live_events(application.state.demo_stream.clock(), by="shutdown")
             except Exception:
                 logger.exception("Ending the live event at shutdown failed")
+            fine_timer(False)
 
     application = FastAPI(title="LocusConnect local simulation", lifespan=lifespan)
     application.state.session = session

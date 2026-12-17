@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.app import create_app
+from backend.attendee_api import merge_frame
 from backend.demo_venue import Alignment
 
 BOOTH = "edgemind"
@@ -55,9 +56,15 @@ def walk(client, app, clock, tag, xy, seconds, kind="simulated"):
     clock[0] -= 0.5
 
 
+def receive(ws):
+    """The next /ws/demo frame merged into the ones before (fast frames carry only what moves), as the browser does."""
+    ws._merged = merge_frame(getattr(ws, "_merged", None), ws.receive_json())
+    return ws._merged
+
+
 def frame_until(ws, pred, limit=40):
     for _ in range(limit):
-        snap = ws.receive_json()
+        snap = receive(ws)
         if pred(snap):
             return snap
     raise AssertionError("no matching frame")
@@ -127,9 +134,10 @@ def test_ingest_ws_bad_frame_keeps_socket_open(client, app, clock):
 
 def test_demo_ws_streams_snapshots(client):
     with client.websocket_connect("/ws/demo") as ws:
-        a = ws.receive_json()
-        b = ws.receive_json()
-    assert set(a) >= SNAPSHOT_KEYS and set(b) >= SNAPSHOT_KEYS
+        a = receive(ws)             # a new viewer gets the last full snapshot first
+        b = receive(ws)
+        c = receive(ws)
+    assert a["type"] == "full" and set(a) >= SNAPSHOT_KEYS and set(b) >= SNAPSHOT_KEYS and set(c) >= SNAPSHOT_KEYS
     assert a["mode"] == "simulation"
 
 
@@ -138,7 +146,9 @@ def test_two_phones_same_tag_same_state(client, app, clock):
     with client.websocket_connect("/ws/demo") as ws1, client.websocket_connect("/ws/demo") as ws2:
         walk(client, app, clock, "P1", BOOTH_SPOT, 5.0)
         s1 = frame_until(ws1, lambda s: (tag_of(s, "P1") or {}).get("booth") == BOOTH)
-        s2 = frame_until(ws2, lambda s: (tag_of(s, "P1") or {}).get("booth") == BOOTH)
+        # the dots come in every frame, the booth counts with the next full snapshot (2 a second)
+        s2 = frame_until(ws2, lambda s: (tag_of(s, "P1") or {}).get("booth") == BOOTH
+                         and next(b for b in s["booths"] if b["id"] == BOOTH)["people"] == 1)
         assert s1["follow"] == s2["follow"] == "P1"
         assert tag_of(s1, "P1")["booth"] == tag_of(s2, "P1")["booth"] == BOOTH
     assert len(visits_of(app, "P1")) == 1
@@ -158,7 +168,7 @@ def test_reconnect_mid_visit_no_duplicate_visit(client, app, clock):
         clock[0] += 0.5
         walk(client, app, clock, "P1", BOOTH_SPOT, 2.0)
         for _ in range(3):
-            s = ws.receive_json()
+            s = receive(ws)
             assert not [e for e in s["events"] if e["kind"] == "arrive"]
     assert tag_of(s, "P1")["booth"] == BOOTH
     assert len(visits_of(app, "P1")) == 1
