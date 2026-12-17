@@ -144,8 +144,9 @@ def nearest_booth(venue: DemoVenue, x: float, y: float) -> str:
     return min(venue.booths, key=lambda b: b.area.distance_outside(x, y)).id
 
 
-def load_venue(name: str = "classroom_9x7") -> DemoVenue:
-    folder = VENUES_DIR / name
+def load_venue(name: str = "classroom_9x7", folder: Path | None = None) -> DemoVenue:
+    """venues/<name>/, or an explicit layout folder (a layout saved by the planner, backend/layout_planner.py)."""
+    folder = Path(folder) if folder is not None else VENUES_DIR / name
     room = _read(folder / "room.json")
     booths = [
         Booth(

@@ -85,8 +85,9 @@ RAMP_S = 150.0                 # a raised target is reached over about this long
 LEAVE_GAP_S = 2.5              # a lowered target sends one unit home this often (no instant removals)
 
 
-def intention(rng: random.Random) -> str:
-    names = list(INTENTIONS)
+def intention(rng: random.Random, pitch: bool = True) -> str:
+    """One arrival's intention. pitch=False (a layout without Startup Alley): nobody comes for the talks."""
+    names = [n for n in INTENTIONS if pitch or n != "pitch"]
     return rng.choices(names, weights=[INTENTIONS[n]["share"] for n in names])[0]
 
 

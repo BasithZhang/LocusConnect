@@ -89,7 +89,8 @@ async def _pump_role(websocket: WebSocket, queue: asyncio.Queue) -> None:
 
 
 def register_roles(application: FastAPI, hub: DemoHub, stream: DemoStream) -> None:
-    names = {b.id: b.name for b in hub.venue.booths}
+    def names() -> dict[str, str]:   # read each time: Edit layout can switch the venue
+        return {b.id: b.name for b in hub.venue.booths}
 
     def gate(booth, code) -> None:
         if not check_code(hub.codes, booth, code):
@@ -113,7 +114,7 @@ def register_roles(application: FastAPI, hub: DemoHub, stream: DemoStream) -> No
                 "report": f"/reports/event/{mode}/{eid}.html" if "event" in on_disk else None,
                 "booths": [{"booth_id": b, "name": n,
                             "url": f"/reports/booth/{mode}/{eid}/{b}.html?code={hub.codes[b]}"}
-                           for b, n in names.items() if f"booth-{b}" in on_disk],
+                           for b, n in names().items() if f"booth-{b}" in on_disk],
                 "people_reports": people}
 
     @application.get("/exhibitor")
@@ -149,7 +150,7 @@ def register_roles(application: FastAPI, hub: DemoHub, stream: DemoStream) -> No
         organizer_gate(request, token)
         return {"attendee": "/phone.html",
                 "exhibitors": [{"booth_id": b, "name": n, "code": hub.codes[b],
-                                "path": f"/exhibitor?booth={b}&code={hub.codes[b]}"} for b, n in names.items()]}
+                                "path": f"/exhibitor?booth={b}&code={hub.codes[b]}"} for b, n in names().items()]}
 
     @application.get("/api/demo/events")
     async def demo_events(request: Request, mode: str | None = None, token: str | None = None):
@@ -183,7 +184,7 @@ def register_roles(application: FastAPI, hub: DemoHub, stream: DemoStream) -> No
     @application.get("/reports/booth/{mode}/{event_id}/{name}")
     async def report_booth(mode: str, event_id: str, name: str, code: str | None = None, download: int = 0):
         booth, fmt = _split(name)
-        if not BOOTH_ID_RE.match(booth) or booth not in names:
+        if not BOOTH_ID_RE.match(booth) or booth not in names():
             raise HTTPException(status_code=404, detail="Report not found.")
         gate(booth, code)
         return _report_response(hub.archive.read(mode, event_id, f"booth-{booth}"), "booth", fmt, bool(download),

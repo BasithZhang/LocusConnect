@@ -474,7 +474,7 @@ class LiveCrowd:
         if self._size > room and self.time >= self._wave_end:
             return 0  # after the wave a group that fits the target waits outside until there is room for all of it
         size, self._size = min(self._size, room), None
-        intent = cr.intention(self.rng)
+        intent = cr.intention(self.rng, pitch=cr.PITCH_BOOTH in self._booths)  # no Startup Alley: no pitch
         p = self._new_person(self._choose_booths(intent))
         p.intent = intent
         try:

@@ -268,6 +268,7 @@
           '<article class="panel demo-map-panel">' +
             '<div class="demo-map-head"><div><h2>Organizer monitor</h2><p id="demo-map-sub">Classroom · 9 m × 7 m</p></div>' +
               '<div class="demo-map-tools">' +
+                '<button type="button" class="button demo-small" id="demo-edit-layout" aria-pressed="false" title="Plan the room: drag and resize booths, move the door and desk, add or remove booths, then save a named layout and run the crowd on it.">Edit layout</button>' +
                 '<div class="demo-seg demo-seg-sm" role="group" aria-label="Heatmap" id="demo-heat">' +
                   '<span class="demo-label">Heatmap</span>' +
                   '<button type="button" data-heat="followed" aria-pressed="true">Followed person</button>' +
@@ -277,12 +278,13 @@
                 '<label class="demo-truth"><input type="checkbox" id="demo-truth"> Truth</label>' +
                 '<label class="demo-truth" title="Colour ring per simulated person: what they came for"><input type="checkbox" id="demo-intent" checked> Intentions</label>' +
               '</div></div>' +
+            '<div class="lp-panel" id="lp-panel" hidden></div>' +
             '<div class="demo-map-body">' +
               '<div class="demo-map-wrap"><svg id="demo-map" class="demo-map" viewBox="-30 -42 960 784" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Classroom map with booths, tags and heatmap">' +
                 '<defs><filter id="demo-blur-crowd" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="9"/></filter>' +
                 '<filter id="demo-blur-follow" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="4"/></filter></defs>' +
                 '<g id="demo-l-base"></g><g id="demo-l-booths"></g><g id="demo-l-heat"></g><g id="demo-l-furniture"></g><g id="demo-l-alerts"></g>' +
-                '<g id="demo-l-counts"></g><g id="demo-l-path"></g><g id="demo-l-truth"></g><g id="demo-l-test"></g><g id="demo-l-raw"></g><g id="demo-l-tags"></g>' +
+                '<g id="demo-l-counts"></g><g id="demo-l-path"></g><g id="demo-l-truth"></g><g id="demo-l-test"></g><g id="demo-l-raw"></g><g id="demo-l-tags"></g><g id="demo-l-plan"></g>' +
               '</svg><span class="demo-offline" id="demo-offline" hidden>Disconnected · reconnecting…</span></div>' +
               '<aside class="demo-map-side" aria-label="Map legend and followed person">' +
                 '<div class="demo-side-block"><span class="mini-label">FOLLOWED</span><div id="demo-followed">Nobody yet</div></div>' +
@@ -1450,6 +1452,7 @@
     qrSvg,
     lan,                                  // resolves with /api/demo/lan once (null if it failed)
     start: () => start(),
+    reloadVenue: () => loadVenue(),       // layout-planner.js: after switching the layout
   };
   window.LocusDemo = api;
 

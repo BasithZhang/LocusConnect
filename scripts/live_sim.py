@@ -279,13 +279,16 @@ def main(argv: list[str] | None = None) -> int:
                     help="start of every tag id (must start with S); the fog node gives each run its own")
     ap.add_argument("--no-noise", action="store_true", help="start with exact positions (no UWB error)")
     ap.add_argument("--venue", default="classroom_9x7")
+    ap.add_argument("--venue-dir", default=None,
+                    help="a layout folder (room.json + booths.json), e.g. one saved by Edit layout; overrides --venue")
     ap.add_argument("--dry-run", type=float, default=None, metavar="SECONDS")
     ap.add_argument("--exit-on-stdin-eof", action="store_true",
                     help="exit when stdin closes (used when the fog node runs the simulator)")
     args = ap.parse_args(argv)
     if args.exit_on_stdin_eof:
         exit_on_stdin_eof()
-    sim = LiveSim(load_venue(args.venue), people=args.people, seed=args.seed, tag_prefix=args.tag_prefix)
+    venue = load_venue(args.venue, folder=Path(args.venue_dir) if args.venue_dir else None)
+    sim = LiveSim(venue, people=args.people, seed=args.seed, tag_prefix=args.tag_prefix)
     if args.no_noise:
         sim.command({"cmd": "noise", "on": False})
     if args.dry_run is not None:
