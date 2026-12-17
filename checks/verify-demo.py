@@ -23,7 +23,7 @@ or photos, against auto-reset being on, or against a non-loopback --base-url.
 (4 viewports), simulation crowd, review flow, drag release, reset,
 test tag (Add test tag, arrow keys, drag, remove), move me (phone: embedded and stand-alone), presentation, noise
 switch, test tag noise (exact positions while Noise is Off), real-time crowd layer (a real tag auto-followed beside simulated people),
-density method picker (each of the five methods reaches the hub; the Crowd heatmap draws), density alert (six tags at
+density method picker (each of the five methods reaches the hub; the Crowd heatmap draws), edit layout (drag a booth, an overlap refused; never saves), density alert (six tags at
 RoboForge raise an outline and a "Crowded near RoboForge" feed item, which clears when they leave). The JSON
 report and screenshots go to verification/demo/. Exit code 0 only if every
 group passes. At the end the server is put back in Simulation, actual on /
@@ -821,6 +821,31 @@ def run(base_url, output):
                     ph.close()
                     control(base, 'reset')
             group('booth card and open as visitor', booth_card_and_visitor)
+
+            # 18. Edit layout: drag a booth, see the checks (an overlap is refused, red), leave without saving. It never
+            # saves or switches: a server's layouts may live in venues/, and this check must not write there.
+            def edit_layout():
+                page.locator('#demo-edit-layout').click()
+                table = page.locator('#demo-l-plan [data-part="table"][data-id="chipcraft"]')
+                table.wait_for(state='visible', timeout=10000)
+                wait_for(page, lambda: page.locator('#lp-issues .lp-ok').count() == 1, 'no problems in the classroom', 10)
+                box = table.bounding_box()
+                floor = page.locator('#demo-l-plan [data-part="floor"]').bounding_box()
+                m = floor['width'] / 9.0
+                x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+                page.mouse.move(x, y)
+                page.mouse.down()
+                page.mouse.move(x - 1.0 * m, y, steps=4)   # its visitor area now overlaps Immersa XR's
+                page.mouse.up()
+                b = page.evaluate("LocusLayoutPlanner.plan.booths.find(b => b.id === 'chipcraft')")
+                assert b['table'][0] < 5.2, b
+                wait_for(page, lambda: page.locator('#lp-issues .lp-error').count() > 0, 'an overlap refused', 10)
+                assert page.locator('#lp-save').is_disabled(), 'Save is enabled with an overlap'
+                shot(page, 'edit-layout.png')
+                page.locator('#lp-done').click()
+                assert page.locator('#lp-panel').is_hidden()
+                assert api(base, '/api/layouts')['active'] == 'classroom_9x7'
+            group('edit layout', edit_layout)
 
             browser.close()
         # a page or console error anywhere in the run is a failure

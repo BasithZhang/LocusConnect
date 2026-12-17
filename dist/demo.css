@@ -382,3 +382,33 @@ html.demo-presenting .noise-switch button,html.demo-presenting .noise-switch-lab
 #demo-booth-rows tr[data-booth-row]{cursor:pointer}
 .demo-visitor-btns{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
 .demo-visitor-btns button:disabled{opacity:.5;cursor:not-allowed}
+/* Edit layout (dist/layout-planner.js) */
+.lp-panel{padding:8px 16px 6px;border-bottom:1px solid #EBF0F6;font-size:12px}
+.lp-panel .lp-what{margin:0 0 6px}
+.lp-panel .lp-hint{margin:0 0 6px;font-size:12px;padding:6px 10px}
+.lp-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.lp-field{display:inline-flex;align-items:center;gap:5px}
+.lp-field input,.lp-field select{font:inherit;padding:3px 6px;border:1px solid #C5D3E3;border-radius:6px;max-width:190px}
+.lp-sep{width:1px;height:20px;background:#DCE4EE;margin:0 2px}
+.lp-bar button:disabled,.lp-field input:disabled{opacity:.5;cursor:not-allowed}
+.lp-issues{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:2px;max-height:72px;overflow:auto}
+.lp-issues li{padding:2px 8px;border-radius:5px}
+.lp-error{background:#FDECEC;color:#9B1C1C}
+.lp-warn{background:#FEF5E1;color:#8A5300}
+.lp-ok{background:#E8F6EF;color:#1D6B45}
+.demo-map-panel.is-planning #demo-map > g:not(#demo-l-plan){display:none}
+.lp-floor{fill:#FBFCFE}
+.lp-area{fill:rgba(37,99,235,.07);stroke:rgba(37,99,235,.55);stroke-width:2;stroke-dasharray:7 6;cursor:move}
+.lp-table{fill:#E4EBF4;stroke:#7F95AF;stroke-width:2;cursor:move}
+.lp-booth.is-selected .lp-table{stroke:#2563EB;stroke-width:4}
+.lp-booth.is-selected .lp-area{stroke:#2563EB}
+.lp-booth.is-unreachable .lp-area{fill:rgba(220,38,38,.10);stroke:#DC2626}
+.lp-desk{fill:#F1F4F8;stroke:#8597AD;stroke-width:2;stroke-dasharray:4 4;cursor:move}
+.lp-label{font-size:18px;font-weight:650;fill:#33475F;pointer-events:none}
+.lp-handle{fill:#fff;stroke:#2563EB;stroke-width:2;cursor:nwse-resize}
+.lp-narrow{fill:rgba(220,38,38,.32);stroke:#DC2626;stroke-width:1.5;pointer-events:none}
+.lp-wall{pointer-events:none}
+.lp-door-hit{fill:rgba(37,99,235,.10);stroke:#2563EB;stroke-dasharray:4 3;cursor:ew-resize}
+.lp-door-g text{pointer-events:none}
+.demo-map-panel.is-planning .demo-map-side{display:none}
+.demo-monitor:has(.demo-map-panel.is-planning) .demo-lower{display:none}
