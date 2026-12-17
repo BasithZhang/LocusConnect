@@ -3,7 +3,7 @@
 Routes: GET /api/demo/venue, POST /api/positions/ingest, WS /ws/positions/ingest, WS /ws/demo,
 POST /api/demo/control, POST /api/demo/review, POST /api/demo/photo, GET /api/demo/photo/{id}, GET /api/demo/lan.
 
-`DemoStream.frame()` is the only caller of `hub.snapshot()`: the 4 Hz producer in app.py calls it, it ticks the hub,
+`DemoStream.frame()` is the only caller of `hub.snapshot()`: the 10 Hz producer in app.py calls it, it ticks the hub,
 takes one snapshot and puts that same object on every /ws/demo client's queue. Commands the hub queues for the live
 simulator (`hub.commands`) are sent to every open /ws/positions/ingest socket by `flush()`.
 """
@@ -29,7 +29,7 @@ from backend.roles import attendee_frame, check_code, exhibitor_frame
 from backend.attendee import (MAX_PHOTO_BYTES, MAX_TEXT, DemoHub, EventEnded, IngestMessage, NotVisited,
                               PhotoTooLarge)
 
-FRAME_S = 0.25          # 4 Hz snapshots
+FRAME_S = 0.1           # 10 Hz snapshots (the browser glides each dot between them); hub logic runs on real time
 SEND_TIMEOUT_S = 2.0
 QUEUE_LEN = 4           # frames or commands waiting for a slow client; the oldest is dropped
 # Organizer routes (/ws/demo, /api/demo/control, links, events, the event report) answer the organizer's own computer

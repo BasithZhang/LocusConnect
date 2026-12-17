@@ -10,6 +10,7 @@ import math
 from collections import deque
 
 PATH_STEP_S = 0.5
+DWELL_MERGE_S = 0.5   # dwell samples in one cell within this are kept as one entry
 
 
 def _dims(width: float, depth: float, cell: float) -> tuple[int, int]:
@@ -38,7 +39,12 @@ class TrailMap:
         self._clock = max(self._clock, t)
         if idx is None:
             return
-        self._dwell.setdefault(tag, deque()).append((t, idx[0], idx[1], dt))
+        dq = self._dwell.setdefault(tag, deque())
+        last = dq[-1] if dq else None
+        if last is not None and last[1] == idx[0] and last[2] == idx[1] and t - last[0] < DWELL_MERGE_S:
+            dq[-1] = (last[0], last[1], last[2], last[3] + dt)   # same cell within DWELL_MERGE_S: one entry, so
+        else:                                                    # memory does not grow with the frame rate
+            dq.append((t, idx[0], idx[1], dt))
         path = self._path.setdefault(tag, deque())
         if not path or t - path[-1][0] >= PATH_STEP_S - 1e-9:
             path.append((t, x, y))

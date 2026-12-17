@@ -1,6 +1,6 @@
 """HTTP and WebSocket API of the attendee demo (backend/attendee_api.py).
 
-The 4 Hz producer runs for real, but its clock is replaced by a fake one (`stream.clock`) so presence (4 s to
+The 10 Hz producer runs for real, but its clock is replaced by a fake one (`stream.clock`) so presence (4 s to
 arrive) can be walked through without sleeping; `frame()` is called on the app's event loop via the portal.
 """
 import base64
@@ -316,7 +316,7 @@ def test_producer_survives_a_failing_frame(client, app, caplog):
         deadline = time.monotonic() + 3.0
         while len(calls) < 3 and time.monotonic() < deadline:  # bounded: a dead producer must not hang the test
             time.sleep(0.05)
-        assert len(calls) >= 3, "the 4 Hz producer stopped after a failing frame"
+        assert len(calls) >= 3, "the 10 Hz producer stopped after a failing frame"
         with client.websocket_connect("/ws/demo") as ws:
             assert set(ws.receive_json()) >= SNAPSHOT_KEYS  # later frames are still broadcast
     assert any("visits.jsonl is locked" in r.getMessage() or (r.exc_info and "locked" in str(r.exc_info[1]))

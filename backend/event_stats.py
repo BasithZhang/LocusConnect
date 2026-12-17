@@ -1,5 +1,5 @@
 """Incremental event statistics for the role apps: attendance, flows, walking speeds, groups, booths, people and
-leaving. Pure Python (no numpy); `observe` runs once per 4 Hz hub frame and stays cheap.
+leaving. Pure Python (no numpy); `observe` runs once per hub frame (10 Hz; every duration uses real dt) and stays cheap.
 
 Positions come in as any object with `kind`, `x`, `y` (and optionally `age`, seconds since it arrived), so the
 hub's `Fix` works and tests can pass SimpleNamespace objects.
