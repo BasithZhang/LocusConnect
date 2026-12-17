@@ -11,8 +11,11 @@ from dataclasses import dataclass, field
 from typing import Callable, Mapping, Protocol, Sequence
 
 from backend.crowd_rules import BROWSE_ZONE_M, FOLLOW_M
-from backend.demo_venue import booth_capacity, door_distance
-from backend.density_geom import Buckets
+from backend.demo_venue import booth_capacity, door_distance, door_width, nearest_booth
+from backend.density import LABELS, Result
+from backend.density_alerts import AlertEvent
+from backend.density_geom import Buckets, Room
+from backend.environment import HIGH_PPM, POOR_PPM, RoomAir
 from backend.presence import PresenceEvent
 
 LEAVE_DOOR_M = 1.0
@@ -32,6 +35,9 @@ GROUP_HEADING_DEG = 45.0
 GROUP_SEED_S = 3.0     # moving together this long first, then standing together also counts
 DWELL_BINS = (0, 30, 60, 120, 240)
 SPEED_BIN = 0.2
+LAYOUT_CELL = 0.5   # metres: the layout occupancy grid
+BLOCK_M = 2.0       # booth strips this close can block each other's crowds
+CLEAR_FLOW = 1.3    # people per metre of door per second
 FRESH_S = 1.0       # the hub's FRESH_S: a tag counts as present while its last fix is at most this old
 DT_MAX = 1.0        # longest time one frame may add to a duration
 
@@ -107,6 +113,12 @@ class _Track:
     speed_t: float | None = None            # when speed was measured
 
 
+def _rect_gap(a, b) -> float:
+    dx = max(a.x0 - b.x1, b.x0 - a.x1, 0.0)
+    dy = max(a.y0 - b.y1, b.y0 - a.y1, 0.0)
+    return math.hypot(dx, dy)
+
+
 def _angle_diff(a: float, b: float) -> float:
     d = abs(a - b) % (2 * math.pi)
     return min(d, 2 * math.pi - d)
@@ -140,6 +152,30 @@ class EventStats:
         self._speed_n = 0
         self._pair_moving: dict[tuple[str, str], float] = {}
         self._orphans: dict[tuple[str, str], float] = {}   # visits of tags with no fix yet (presence-only input)
+        # Task 3: air, safety, layout, noise
+        self.air = RoomAir.from_venue(venue, ach)
+        self.air_curve: list[tuple[float, float, float]] = []
+        self.above_1000_s = 0.0
+        self.above_1400_s = 0.0
+        self.air_events: list[dict] = []
+        self.above2_s = 0.0
+        self.above4_s = 0.0
+        self.peak_density: dict | None = None     # {"density", "t", "at": [x, y], "booth_id"}
+        self.alerts: list[dict] = []
+        self.method: str | None = None
+        self.threshold: float | None = None
+        self._density_last: float | None = None
+        self.noise_on_s = 0.0
+        self.room = Room.from_venue(venue)
+        self.layout_cell = LAYOUT_CELL
+        self.rows = max(1, math.ceil(venue.depth / LAYOUT_CELL - 1e-9))
+        self.cols = max(1, math.ceil(venue.width / LAYOUT_CELL - 1e-9))
+        self.occ: list[list[float]] = [[0.0] * self.cols for _ in range(self.rows)]
+        self.spd: list[list[float]] = [[0.0] * self.cols for _ in range(self.rows)]
+        self.block_s: dict[tuple[str, str], float] = {}
+        bs = venue.booths
+        self._block_pairs = [(a.id, b.id) for i, a in enumerate(bs) for b in bs[i + 1:]
+                             if _rect_gap(a.area, b.area) <= BLOCK_M]
 
     # ---------------------------------------------------------------- input
 
@@ -176,10 +212,62 @@ class EventStats:
         return left
 
     def _sample(self, now: float, n: int) -> None:
-        """Hook for the 10 s samples (Task 3 adds air)."""
+        self.air_curve.append((now, round(self.air.co2_ppm, 1), round(self.air.temp_c, 2)))
 
     def _frame(self, now: float, dt: float, fixes, at, noise: bool) -> None:
-        """Hook for per-frame accumulators (Task 3 adds air, layout and noise)."""
+        was = self.air.alert
+        self.air.step(len(fixes), dt)
+        if self.air.co2_ppm > HIGH_PPM:
+            self.above_1000_s += dt
+        if self.air.co2_ppm > POOR_PPM:
+            self.above_1400_s += dt
+        if self.air.alert != was:
+            self.air_events.append({"kind": "air", "level": "poor" if self.air.alert else "ok", "t": now,
+                                    "co2_ppm": round(self.air.co2_ppm)})
+        if noise:
+            self.noise_on_s += dt
+        if dt <= 0:
+            return
+        c, rows, cols, occ, spd, tracks = self.layout_cell, self.rows, self.cols, self.occ, self.spd, self._tracks
+        for tag, f in fixes.items():
+            iy, ix = int(f.y // c), int(f.x // c)
+            if 0 <= iy < rows and 0 <= ix < cols:
+                occ[iy][ix] += dt
+                spd[iy][ix] += tracks[tag].speed * dt
+        now_n = self._now
+        for a, b in self._block_pairs:
+            if (now_n[a] and now_n[a] >= booth_capacity(self._booth[a])
+                    and now_n[b] and now_n[b] >= booth_capacity(self._booth[b])):
+                self.block_s[(a, b)] = self.block_s.get((a, b), 0.0) + dt
+
+    def set_ach(self, ach) -> None:
+        self.air.set_ach(ach)
+
+    def clear_s(self, people: int) -> float:
+        return people / (door_width(self.venue) * CLEAR_FLOW)
+
+    def on_density(self, now: float, result: Result | None, events: Sequence[AlertEvent], method: str,
+                   threshold: float) -> None:
+        if self.ended is not None:
+            return
+        dt = 0.0 if self._density_last is None else min(DT_MAX, max(0.0, now - self._density_last))
+        self._density_last = now
+        self.method, self.threshold = method, float(threshold)
+        if result is not None:
+            top = max((max(row) for row in result.grid if row), default=0.0)
+            if top >= 2.0:
+                self.above2_s += dt
+            if top >= 4.0:
+                self.above4_s += dt
+            if result.hotspots:
+                h = result.hotspots[0]
+                if self.peak_density is None or h.density > self.peak_density["density"]:
+                    self.peak_density = {"density": round(h.density, 2), "t": now, "at": [round(h.x, 2), round(h.y, 2)],
+                                         "booth_id": nearest_booth(self.venue, h.x, h.y)}
+        for e in events:
+            if e.kind == "alert":
+                self.alerts.append({"t": e.t, "people": e.people, "density": round(e.density, 2),
+                                    "booth_id": nearest_booth(self.venue, e.x, e.y)})
 
     def _see(self, tag: str, f: XY, now: float) -> None:
         x, y = float(f.x), float(f.y)
@@ -429,7 +517,20 @@ class EventStats:
                       "per_min": [[m, i, o] for m, (i, o) in sorted(self.flows.items())]},
             "booths": [self._booth_row(b.id) for b in self.venue.booths],
             "curve": [[round(t, 1), n] for t, n in self.curve if t >= cut],
+            "safety": self._safety(now),
+            "env": self.air.as_dict() | {
+                "curve": [[round(t, 1), c, tc] for t, c, tc in self.air_curve if t >= cut],
+                "above_1000_s": round(self.above_1000_s, 1), "above_1400_s": round(self.above_1400_s, 1)},
         }
+
+    def _safety(self, now: float) -> dict:
+        pk = self.peak_density
+        n = 0 if self.ended is not None else self.present(now)
+        return {"method": self.method, "method_label": LABELS.get(self.method) if self.method else None,
+                "threshold": self.threshold, "peak_density": pk["density"] if pk else None,
+                "peak_booth_id": pk["booth_id"] if pk else None, "peak_t": pk["t"] if pk else None,
+                "above2_s": round(self.above2_s, 1), "above4_s": round(self.above4_s, 1),
+                "alerts_n": len(self.alerts), "clear_s": round(self.clear_s(n), 1)}
 
     def _flows_since(self, t: float) -> tuple[int, int]:
         """Entries and exits in the minute buckets that overlap the last 60 s (minute resolution)."""

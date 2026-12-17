@@ -133,6 +133,11 @@ def door_distance(venue: DemoVenue, x: float, y: float) -> float:
     return Rect(venue.door[0], 0.0, venue.door[1], 0.0).distance_outside(x, y)
 
 
+def nearest_booth(venue: DemoVenue, x: float, y: float) -> str:
+    """The booth whose presence strip is nearest to (x, y); ties go to the first booth."""
+    return min(venue.booths, key=lambda b: b.area.distance_outside(x, y)).id
+
+
 def load_venue(name: str = "classroom_9x7") -> DemoVenue:
     folder = VENUES_DIR / name
     room = _read(folder / "room.json")

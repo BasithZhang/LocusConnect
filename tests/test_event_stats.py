@@ -200,3 +200,104 @@ def test_group_detection_matches_sim_groups(venue):
     found = s.groups()
     hit = sum(1 for a, b in pairs if any(a in g and b in g for g in found))
     assert hit / len(pairs) >= 0.6, (hit, len(pairs), found)
+
+
+# ---------------------------------------------------------------- Task 3: safety, layout, air
+
+from backend.density import Result, make_method  # noqa: E402
+from backend.density_alerts import AlertEvent  # noqa: E402
+from density_sets import RF6, room  # noqa: E402
+
+
+def _empty_result(method):
+    return method.analyze([], 2.0)
+
+
+def test_time_above_two_and_four(venue):
+    s = EventStats(venue, 0.0)
+    m = make_method("grid", room())
+    r = m.analyze(RF6, 2.0)
+    t = 0.0
+    for i in range(80):
+        t = i * STEP
+        s.on_density(t, r, [], "grid", 2.0)
+    assert s.above2_s == pytest.approx(20.0, abs=0.25)
+    assert s.above4_s == pytest.approx(20.0, abs=0.25)
+    e = _empty_result(m)
+    for i in range(1, 41):
+        s.on_density(t + i * STEP, e, [], "grid", 2.0)
+    assert s.above2_s == pytest.approx(20.0, abs=0.25)
+
+
+def test_peak_names_the_nearest_booth(venue):
+    s = EventStats(venue, 0.0)
+    s.on_density(1.0, make_method("grid", room()).analyze(RF6, 2.0), [], "grid", 2.0)
+    safety = s.live(1.0)["safety"]
+    assert safety["peak_booth_id"] == "roboforge" and safety["peak_density"] == 24.0
+    assert safety["method"] == "grid" and safety["method_label"] == "Grid" and safety["threshold"] == 2.0
+
+
+def test_alert_events_are_listed(venue):
+    s = EventStats(venue, 0.0)
+    r = make_method("grid", room()).analyze(RF6, 2.0)
+    evs = [AlertEvent("alert", 1, 1.0, 1.3, 5.4, 6, 24.0), AlertEvent("alert", 2, 1.0, 6.0, 2.0, 3, 12.0),
+           AlertEvent("clear", 1, 1.0, 1.3, 5.4, 6, 24.0)]
+    s.on_density(1.0, r, evs, "grid", 2.0)
+    assert s.live(1.0)["safety"]["alerts_n"] == 2
+    assert s.alerts[0] == {"t": 1.0, "people": 6, "density": 24.0, "booth_id": "roboforge"}
+
+
+def test_air_steps_with_people(venue):
+    s = EventStats(venue, 0.0)
+    fixes = {f"P{i}": F("actual", 2.0 + 0.2 * i, 1.5) for i in range(25)}
+    for i in range(3601):
+        s.observe(float(i), fixes, [], lambda tag: None, True)
+    env = s.live(3600.0)["env"]
+    assert env["co2_ppm"] == pytest.approx(1204, abs=1)
+    assert env["air"] == "Stuffy" and env["estimated"] is True
+    assert s.above_1000_s > 0 and env["above_1000_s"] > 0
+    assert env["curve"] and len(env["curve"][0]) == 3
+
+
+def test_air_alert_event_once(venue):
+    s = EventStats(venue, 0.0)
+    fixes = {f"P{i:02d}": F("actual", 1.0 + 0.12 * i, 1.5) for i in range(60)}
+    t = 0.0
+    while not s.air.alert:
+        s.observe(t, fixes, [], lambda tag: None, True)
+        t += 1.0
+        assert t < 7200
+    for _ in range(100):
+        s.observe(t, fixes, [], lambda tag: None, True)
+        t += 1.0
+    assert [e["level"] for e in s.air_events] == ["poor"]
+
+
+def test_clearing_time(venue):
+    assert EventStats(venue, 0.0).clear_s(26) == pytest.approx(20.0)
+
+
+def test_layout_occupancy_and_blocking(venue, monkeypatch):
+    monkeypatch.setattr(event_stats, "booth_capacity", lambda b: 1)
+    s = EventStats(venue, 0.0)
+    pair = ("edgemind", "roboforge")    # strips 0.4 m apart along the west wall
+    at = {"A": "edgemind", "B": "roboforge"}
+    t, _ = drive(s, 0.0, 40.25, lambda t: {"A": (1.3, 2.8), "B": (1.3, 5.4)}, at=at.get)
+    assert s.block_s[pair] == pytest.approx(40.0, abs=0.3)
+    iy, ix = int(2.8 / 0.5), int(1.3 / 0.5)
+    assert s.occ[iy][ix] == pytest.approx(40.0, abs=0.3)
+
+
+def test_noise_share(venue):
+    s = EventStats(venue, 0.0)
+    t, _ = drive(s, 0.0, 10, lambda t: {"a": (3.0, 1.5)}, noise=True)
+    drive(s, t + STEP, 10, lambda t: {"a": (3.0, 1.5)}, noise=False)
+    assert s.noise_on_s == pytest.approx(10.0, abs=0.3)
+
+
+def test_set_ach_delegates(venue):
+    s = EventStats(venue, 0.0)
+    s.set_ach(6)
+    assert s.air.ach == 6
+    with pytest.raises(ValueError):
+        s.set_ach(0.4)

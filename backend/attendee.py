@@ -16,7 +16,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.attendee_store import ModeStore
-from backend.demo_venue import ROOT, DemoVenue
+from backend.demo_venue import ROOT, DemoVenue, nearest_booth  # noqa: F401  (re-exported)
 from backend.density import DEFAULT_THRESHOLD, DEMO_METHODS, LABELS, THRESHOLD_RANGE, Result, make_method
 from backend.density_alerts import AlertEvent, AlertTracker
 from backend.density_geom import Room
@@ -109,11 +109,6 @@ class _ModeState:
     alerts: AlertTracker = field(default_factory=AlertTracker)   # crowding alerts of this mode
     density: Result | None = None                                # the latest density result
     density_events: list[AlertEvent] = field(default_factory=list)
-
-
-def nearest_booth(venue: DemoVenue, x: float, y: float) -> str:
-    """The booth whose presence strip is nearest to (x, y); ties go to the first booth."""
-    return min(venue.booths, key=lambda b: b.area.distance_outside(x, y)).id
 
 
 class DemoHub:
