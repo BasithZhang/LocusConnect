@@ -359,3 +359,13 @@ html.demo-presenting .noise-switch button,html.demo-presenting .noise-switch-lab
 @media (max-width:899px),(orientation:portrait){
   .demo-map-side{max-height:none}
 }
+
+/* crowd level + intentions (lively crowd) */
+.demo-levels button{min-width:0}
+.demo-ramp-chip{background:#FFF6E5;color:#8A5A00;border-color:#F2D9A6}
+.dm-tag .dm-intent{fill:none;stroke-width:5;pointer-events:none}
+.demo-intents{margin-top:6px}
+.lg-intent{background:transparent!important;border:3px solid currentColor;border-radius:50%}
+.is-pitch{--ic:#7C3AED}.is-talker{--ic:#D97706}.is-browser{--ic:#0891B2}.is-goal{--ic:#DC2626}.is-social{--ic:#16A34A}
+.dm-intent.is-pitch,.dm-intent.is-talker,.dm-intent.is-browser,.dm-intent.is-goal,.dm-intent.is-social{stroke:var(--ic)}
+.lg-intent.is-pitch,.lg-intent.is-talker,.lg-intent.is-browser,.lg-intent.is-goal,.lg-intent.is-social{color:var(--ic)}

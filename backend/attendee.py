@@ -83,6 +83,7 @@ class Pos(BaseModel):
     y: float = Field(ge=-50, le=50, allow_inf_nan=False, strict=True)
     t: float | None = Field(default=None, allow_inf_nan=False, strict=True)
     quality: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False, strict=True)
+    intent: str | None = Field(default=None, max_length=16)  # truth only: the simulated person's intention
 
 
 class IngestMessage(BaseModel):
@@ -113,6 +114,7 @@ class _Latest:
     y: float
     t: float        # position time: sender t (within 5 s, never after arrival) or arrival; orders and stamps trails
     arrival: float  # when it reached the hub; freshness and age are measured from this
+    intent: str | None = None  # truth only: the simulated person's intention (live simulator)
 
 
 @dataclass
@@ -289,7 +291,8 @@ class DemoHub:
             prev = target.get(p.tag)
             if prev is not None and t < prev.t:
                 continue  # a delayed, older position: the newest one stays
-            target[p.tag] = _Latest(msg.kind, msg.source, x, y, t, arrival)
+            target[p.tag] = _Latest(msg.kind, msg.source, x, y, t, arrival,
+                                    p.intent if target is st.truth else None)
 
     def place(self, tag: str, x: float, y: float, dragging: bool, now: float) -> None:
         """Presenter drags a tag on the map (spec 7.3). While dragging, this position replaces the tag's input
@@ -630,7 +633,8 @@ class DemoHub:
             fresh = age <= FRESH_S
             tags.append({"tag": tag, "kind": r.kind, "x": r.x if fresh else None, "y": r.y if fresh else None,
                          "age": round(age, 3), "booth": st.tracker.at_booth(tag)})
-        truth = [{"tag": tag, "x": r.x, "y": r.y} for tag, r in st.truth.items() if self._fresh(r, now)]
+        truth = [{"tag": tag, "x": r.x, "y": r.y, **({"intent": r.intent} if r.intent else {})}
+                 for tag, r in st.truth.items() if self._fresh(r, now)]
         events = [{"kind": e.kind, "tag": e.tag, "booth_id": e.booth_id, "t": e.t} for e in st.pending]
         st.pending = []
         ev = self._ensure_event(now)

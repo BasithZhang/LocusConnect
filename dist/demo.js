@@ -27,6 +27,14 @@
   const MAX_EVENTS = 60;
   const PLACE_EVERY_MS = 100;             // ~10 Hz while dragging
   const FEED_EMPTY = 'Nothing yet. Visits, crowding alerts, reviews and photos appear here as they happen.';
+  const LEVELS = [{ name: 'Quiet', n: 10 }, { name: 'Easy', n: 20 }, { name: 'Busy', n: 40 }, { name: 'Crowded', n: 60 }];
+  const INTENTS = {
+    pitch: { name: 'Pitch listener', tip: 'Goes to Startup Alley and stays for the current talk, maybe one booth, then leaves.' },
+    talker: { name: 'Exhibitor talker', tip: '1-3 booths, long talks with the exhibitors (about 90 s each).' },
+    browser: { name: 'Browser / looker', tip: 'Many booths, short glances (about 15 s), wanders and pauses to look around.' },
+    goal: { name: 'Goal-directed', tip: '1-2 booths, walks briskly, then leaves.' },
+    social: { name: 'Social', tip: 'Meets people and chats in the aisle; walks slowly.' },
+  };
   const GRID_DESC = 'counts people in each 0.5 m square of the floor. With UWB noise On it can show extra, noise-made outlines in dense crowds.';
 
   const listeners = new Set();
@@ -36,6 +44,8 @@
     connected: false,
     heatMode: 'followed',                 // 'followed' | 'crowd' | 'off' (client-side only)
     showTruth: false,
+    showIntent: true,
+    ramp: null,          // {from, to}: the crowd level the presenter picked, until the room gets there
     tab: 'booths',                        // lower-row tab when the layout uses tabs
     events: [],                           // accumulated arrive events (client-side), newest first
     followed: { tag: null, grid: null, path: null, cell: 0.25 },
@@ -223,6 +233,9 @@
         '<span class="demo-chip" id="demo-src-status" title="">Sources: —</span>' +
         '<span class="demo-sim"><span class="demo-chip" id="demo-sim-chip">Simulator —</span>' +
           '<button type="button" class="button demo-small" id="demo-sim-restart">Restart</button></span>' +
+        '<div class="demo-seg demo-seg-sm demo-levels" role="group" aria-label="Crowd level" id="demo-levels" title="Pick how busy the room gets. It changes gradually: people keep arriving (or drift home) over 2-3 minutes.">' +
+          LEVELS.map(l => '<button type="button" data-level="' + l.n + '" aria-pressed="false" title="About ' + l.n + ' people">' + l.name + '</button>').join('') + '</div>' +
+        '<span class="demo-chip demo-ramp-chip" id="demo-level-status" hidden></span>' +
         '<label class="demo-people" for="demo-people"><span class="demo-label">People</span>' +
           '<input type="number" id="demo-people" min="1" max="60" step="1" value="25" inputmode="numeric"></label>' +
         '<div class="noise-switch" role="group" aria-label="UWB noise" id="demo-noise" title="On: simulated UWB error (jitter, blocked links, dropouts, delay). Off: exact positions.">' +
@@ -262,6 +275,7 @@
                   '<button type="button" data-heat="off" aria-pressed="false">Off</button></div>' +
                 '<label class="demo-follow" for="demo-follow"><span class="demo-label">Follow</span><select id="demo-follow"><option value="">Nobody</option></select></label>' +
                 '<label class="demo-truth"><input type="checkbox" id="demo-truth"> Truth</label>' +
+                '<label class="demo-truth" title="Colour ring per simulated person: what they came for"><input type="checkbox" id="demo-intent" checked> Intentions</label>' +
               '</div></div>' +
             '<div class="demo-map-body">' +
               '<div class="demo-map-wrap"><svg id="demo-map" class="demo-map" viewBox="-30 -42 960 784" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Classroom map with booths, tags and heatmap">' +
@@ -277,6 +291,7 @@
                   '<li><i class="lg-follow"></i>Followed · drag to move</li><li><i class="lg-truth"></i>True position</li>' +
                   '<li title="With UWB noise On each dot shows a smoothed estimate of where the person is; the faint small dot is the raw, noisy UWB reading. Density, alerts and visits use the readings, not the smoothing."><i class="lg-raw"></i>Raw UWB reading (noise On); the dot is smoothed</li>' +
                   '<li><i class="lg-area"></i>Booth presence area</li><li><i class="lg-anchor"></i>UWB anchor</li></ul>' +
+                  '<ul class="demo-legend demo-intents" id="demo-intents" aria-label="Intentions"></ul>' +
                   '<div class="demo-heat-key" id="demo-heat-key"></div></div>' +
                 '<div class="demo-side-block" id="demo-safety-block"><span class="mini-label">SAFETY</span>' +
                   '<span class="demo-density" id="demo-density">' +
@@ -363,8 +378,15 @@
       const n = Math.round(Number(el.value));
       if (!Number.isFinite(n) || n < 1 || n > 60) { say('People must be between 1 and 60.', true); return; }
       el.value = n;
-      act('people', { n }, 'Crowd size set to ' + n + '.');
+      setLevel(n, 'Crowd size set to ' + n + '.');
     });
+    $('demo-levels').addEventListener('click', e => {
+      const b = e.target.closest('[data-level]');
+      if (!b) return;
+      const l = LEVELS.find(x => String(x.n) === b.dataset.level);
+      setLevel(l.n, l.name + ': the room fills (or empties) to about ' + l.n + ' people over 2-3 minutes.');
+    });
+    $('demo-intent').addEventListener('change', e => { state.showIntent = e.target.checked; render(); });
     $('demo-clear').addEventListener('click', async () => {
       if (await act('clear_trails', {}, 'Trails cleared.')) { clearFollowedCache(); render(); }
     });
@@ -704,6 +726,34 @@
     const people = $('demo-people');
     if (document.activeElement !== people && fin(sim.people) && sim.people >= 1) people.value = sim.people;
     people.disabled = rt && !s.sources.simulated;
+    const target = fin(sim.people) ? sim.people : null;
+    $('demo-levels').querySelectorAll('[data-level]').forEach(b => {
+      b.setAttribute('aria-pressed', String(Number(b.dataset.level) === target));
+      b.disabled = people.disabled;
+    });
+    renderRamp(s);
+  }
+
+  // Crowd level: the simulator moves towards the new target gradually; show "Filling up… 34 → 60" until it is there.
+  function crowdCount(s) {
+    const truth = s.truth || [];
+    return truth.length ? truth.length : (s.tags || []).filter(t => t.kind === 'simulated').length;
+  }
+  async function setLevel(n, okText) {
+    const from = state.snapshot ? crowdCount(state.snapshot) : null;
+    try { await control('people', { n }); } catch (e) { say(e.message, true); return; }
+    say(okText, false);
+    state.ramp = { from, to: n };
+    if (state.snapshot) renderRamp(state.snapshot);
+  }
+  function renderRamp(s) {
+    const el = $('demo-level-status');
+    const r = state.ramp, now = crowdCount(s);
+    if (r && (Math.abs(now - r.to) <= 1 || (r.from !== null && (r.to - r.from) * (r.to - now) < 0))) state.ramp = null;
+    if (!state.ramp) { el.hidden = true; return; }
+    el.hidden = false;
+    el.textContent = (now < r.to ? 'Filling up… ' : 'Emptying… ') + now + ' → ' + r.to;
+    el.title = 'People in the room now → the crowd level you picked. It changes gradually.';
   }
 
   function heldPos(tag) {     // where the presenter holds (or just dropped) a dragged tag
@@ -806,6 +856,11 @@
     }
     $('demo-l-truth').innerHTML = tr;
 
+    // intentions of the simulated people (from the simulator's truth), shown as a coloured ring
+    const intentOf = new Map();
+    for (const t of s.truth || []) if (t.intent && INTENTS[t.intent]) intentOf.set(t.tag, t.intent);
+    renderIntentLegend(intentOf);
+
     // tags (followed one last, so it is on top)
     const ordered = tags.slice().sort((a, b) => (a.tag === followTag) - (b.tag === followTag));
     let tg = '', raw = '';
@@ -819,10 +874,12 @@
       const isF = t.tag === followTag;
       const isT = isTestOwned(t.tag);
       const cls = 'dm-tag ' + (t.kind === 'simulated' ? 'is-sim' : 'is-actual') + (isF ? ' is-followed' : '') + (isT ? ' is-test' : '');
-      const label = esc(t.tag) + ' · ' + (t.kind === 'simulated' ? 'simulated' : 'actual') + (t.booth ? ' · at ' + esc(boothName(t.booth)) : '') + (isT ? ' · test tag (drag, or arrow keys)' : isF ? ' · followed (drag to move)' : ' · click to follow');
+      const intent = t.kind === 'simulated' ? intentOf.get(t.tag) : null;
+      const label = esc(t.tag) + ' · ' + (t.kind === 'simulated' ? 'simulated' : 'actual') + (intent ? ' · ' + esc(INTENTS[intent].name) : '') + (t.booth ? ' · at ' + esc(boothName(t.booth)) : '') + (isT ? ' · test tag (drag, or arrow keys)' : isF ? ' · followed (drag to move)' : ' · click to follow');
       tg += '<g class="' + cls + '" data-tag="' + esc(t.tag) + '" transform="translate(' + x + ' ' + y + ')"><title>' + label + '</title>' +
         '<circle r="' + (isF ? 32 : 24) + '" class="dm-hit"/>' +
         (isF ? '<circle r="25" class="dm-ring"/>' : '') +
+        (intent && state.showIntent ? '<circle r="17" class="dm-intent is-' + intent + '"/>' : '') +
         '<circle r="12" class="dm-dot"/>' +
         (isF ? '<text y="-34" text-anchor="middle" class="dm-tag-label">' + esc(t.tag) + '</text>' : '') + '</g>';
     }
@@ -846,6 +903,17 @@
     if (state.heatMode === 'followed') key.innerHTML = '<span class="demo-ramp is-follow"></span><span class="demo-ramp-label"><span>brief</span><span>long stay</span></span>';
     else if (state.heatMode === 'crowd') key.innerHTML = '<span class="demo-ramp is-crowd"></span><span class="demo-ramp-label"><span>few</span><span>crowded</span></span>';
     else key.innerHTML = '';
+  }
+
+  function renderIntentLegend(intentOf) {
+    const el = $('demo-intents');
+    $('demo-intent').checked = state.showIntent;
+    if (!state.showIntent || !intentOf.size) { el.hidden = true; el.innerHTML = ''; return; }
+    const n = {};
+    for (const k of intentOf.values()) n[k] = (n[k] || 0) + 1;
+    el.hidden = false;
+    el.innerHTML = Object.keys(INTENTS).map(k => '<li title="' + esc(INTENTS[k].tip) + '"><i class="lg-intent is-' + k + '"></i>' +
+      esc(INTENTS[k].name) + ' <span class="demo-muted">' + (n[k] || 0) + '</span></li>').join('');
   }
 
   let heatKey = '';
@@ -1077,7 +1145,7 @@
     if (!T || !state.venue || !canTest(s)) { say(TT_WHY + '.', true); return; }
     T.setRoom(state.venue.room.width, state.venue.room.depth);
     const name = T.nextName(s.tags.map(t => t.tag));
-    const k = testNames().length, door = state.venue.door || [0.5, 1.5];
+    const k = testNames().length, door = state.venue.door || [7.5, 8.5];
     T.set(name, (door[0] + door[1]) / 2, 0.5 + 0.25 * (k % 6), 'monitor');   // door = x range on y=0: just inside it, staggered down
     selectTest(name);
     renderTestTrue();
