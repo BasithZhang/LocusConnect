@@ -351,8 +351,9 @@ class LiveCrowd:
             return 0
         if self._size is None:
             self._size = cr.group_size(self.rng)
+        self._size = min(self._size, self.target)  # a group bigger than the whole target comes in cut to it
         if self._size > room and self.time >= self._wave_end:
-            return 0  # after the wave a group waits outside until there is room for all of it
+            return 0  # after the wave a group that fits the target waits outside until there is room for all of it
         size, self._size = min(self._size, room), None
         p = self._new_person(self._choose_booths())
         try:
@@ -411,8 +412,8 @@ class LiveCrowd:
             self._gather(p)
             return
         if p.phase == "stay":
-            if p.members and p.stay_until == math.inf:
-                self._all_in(p)
+            if p.stay_until == math.inf and p.group in (None, p.tag):
+                self._all_in(p)  # also a leader whose last member was dropped: its stay starts counting
             if self.time >= p.stay_until:
                 self._end_stay(p)
                 for m in self._members(p):

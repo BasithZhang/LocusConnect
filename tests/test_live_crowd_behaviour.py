@@ -309,6 +309,35 @@ def test_reset_clears_door_queue_and_waiters():
     assert not crowd.skipped and all(p.tag <= "S004" for p in crowd._door_queue)
 
 
+@pytest.mark.parametrize("target,seed", [(1, 2), (2, 3), (2, 4)])
+def test_low_target_keeps_getting_arrivals(target, seed):
+    """A group bigger than the target comes in cut to it; it must not wait outside for good (empty room)."""
+    crowd = LiveCrowd(load_venue(), people=target, seed=seed); empty = longest = 0.0
+    for _ in range(3000):                                # 600 s
+        crowd.step(0.2)
+        empty = empty + 0.2 if not crowd.people else 0.0
+        longest = max(longest, empty)
+    assert longest <= 30 and crowd.people
+
+
+def test_leader_whose_last_member_is_dropped_finishes_its_stay():
+    crowd = LiveCrowd(load_venue(), people=20, seed=40)
+    for _ in range(1500):                                # until a leader of a pair stands at its booth
+        crowd.step(0.2)
+        pair = next(((l, m[0]) for l, m in crowd.groups().items() if len(m) == 1
+                     and crowd.people[l].phase == "stay" and crowd.people[m[0]].phase == "stay"), None)
+        if pair:
+            break
+    leader, member = pair
+    crowd.place(member, 4.5, 2.0); crowd.step(0.2)       # the last member is dragged away
+    lead = crowd.people[leader]
+    assert lead.group is None and lead.phase == "stay"
+    t = 0.0
+    while t < 300 and leader in crowd.people and crowd.people[leader].phase == "stay":
+        crowd.step(0.2); t += 0.2
+    assert leader not in crowd.people or crowd.people[leader].phase != "stay"
+
+
 @pytest.fixture(scope="module")
 def sixty_people_frames():
     crowd = LiveCrowd(load_venue(), people=60, seed=37); frames = []
