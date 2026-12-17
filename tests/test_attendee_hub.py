@@ -363,7 +363,7 @@ def test_people_and_reset_queue_commands(hub):
     assert hub.people == 25
     hub.set_people(40)
     assert hub.people == 40
-    for bad in (0, 61, 2.5, True):
+    for bad in (0, hub.max_people + 1, 2.5, True):   # above Max people (was 61, the old limit)
         with pytest.raises(ValueError):
             hub.set_people(bad)
     hub.reset()
