@@ -342,3 +342,45 @@ def test_trial_child_runs_each_layout_and_seed(tmp_path):
     assert [(x["done"], x["seed"]) for x in done] == [("base", 1), ("base", 2)]
     assert done[0]["held"]["target"] == 8 and "door_jam_s" in done[0]["metrics"]
     assert lines[-1] == {"end": True} and any("progress" in x for x in lines)
+
+
+def test_trial_child_runs_as_the_fog_node_starts_it(tmp_path):
+    """With a stdin pipe and --exit-on-stdin-eof (Windows: a pending stdin read must not block importing JuPedSim)."""
+    pytest.importorskip("jupedsim")
+    import subprocess
+    from backend.demo_venue import VENUES_DIR
+    job = {"runs": [{"key": "base", "folder": str(VENUES_DIR / "classroom_9x7")}], "people": 6, "seconds": 6,
+           "warmup": 2, "seeds": [1], "density_every_s": 0.5}
+    (tmp_path / "job.json").write_text(json.dumps(job), encoding="utf-8")
+    script = Path(__file__).resolve().parent.parent / "scripts" / "layout_suggest.py"
+    p = subprocess.Popen([sys.executable, str(script), str(tmp_path / "job.json"), "--exit-on-stdin-eof"],
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    import threading
+    killer = threading.Timer(90, p.kill)          # a deadlocked child is killed, and the test fails
+    killer.start()
+    lines = []
+    try:
+        for line in p.stdout:                     # stdin stays open, as the fog node keeps it
+            lines.append(line)
+            if '"end"' in line:
+                break
+    finally:
+        killer.cancel()
+        p.stdin.close()                           # the fog node goes away: the child exits
+        p.wait(timeout=30)
+    assert any('"done": "base"' in x for x in lines), "".join(lines) + p.stderr.read()
+
+
+def test_a_stuck_child_is_stopped_and_reported(app, clock, tmp_path):
+    from test_analysis import crowd
+    stuck = tmp_path / "stuck_child.py"
+    stuck.write_text("import time, json\nprint(json.dumps({'start': 'base', 'seed': 1, 'i': 0, 'n': 2}), flush=True)\n"
+                     "time.sleep(60)\n", encoding="utf-8")
+    app.state.suggest.cmd = [sys.executable, str(stuck), "{job}"]
+    app.state.suggest.stall_s = 2.0
+    with TestClient(app, client=LOCAL) as c:
+        crowd(c, app, clock)
+        c.post("/api/demo/stop-analyse")
+        assert c.post("/api/layouts/suggestions", json={}).status_code == 200
+        st = wait_done(c)
+        assert st["state"] == "error" and "stopped answering" in st["error"]

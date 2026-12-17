@@ -48,6 +48,9 @@ def watch_stdin() -> None:
 def main(argv: list[str]) -> int:
     if "--exit-on-stdin-eof" in argv:
         argv = [a for a in argv if a != "--exit-on-stdin-eof"]
+        # import JuPedSim (and everything it loads) first: on Windows a pending read on the stdin pipe blocks other
+        # calls on that handle (GetFileType), and an import that asks about stdin would wait forever
+        import backend.live_crowd  # noqa: F401
         watch_stdin()
     job = json.loads(Path(argv[0]).read_text(encoding="utf-8"))
     runs, seeds = job["runs"], list(job.get("seeds") or [1])

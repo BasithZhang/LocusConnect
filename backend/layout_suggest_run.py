@@ -31,6 +31,7 @@ TRIAL_S = 100.0          # simulated seconds per trial: about 20 s on the weak P
 WARMUP_S = 40.0
 SEEDS = (1, 2)
 DENSITY_EVERY_S = 0.5
+STALL_S = 120.0          # no word from the child this long (it reports every simulated 10 s): it is stuck, stop it
 log = logging.getLogger(__name__)
 
 
@@ -46,6 +47,7 @@ class SuggestRunner:
         self.cmd = cmd                    # tests: a stand-in child; "{job}" is replaced by the job file
         self.seconds, self.warmup, self.seeds = TRIAL_S, WARMUP_S, SEEDS
         self.most = MAX_TRIED
+        self.stall_s = STALL_S
         self._lock = threading.Lock()
         self._proc: subprocess.Popen | None = None
         self._thread: threading.Thread | None = None
@@ -180,9 +182,21 @@ class SuggestRunner:
                                           stderr=err, cwd=str(ROOT), **kw)
             results: dict[str, list[dict]] = {}
             done = 0
+            heard = [time.monotonic()]
+            stalled = threading.Event()
+
+            def watchdog(proc=self._proc):
+                while proc.poll() is None:
+                    if time.monotonic() - heard[0] > self.stall_s:
+                        stalled.set()
+                        proc.kill()
+                        return
+                    time.sleep(1.0)
+            threading.Thread(target=watchdog, name="layout-suggest-watchdog", daemon=True).start()
             names = {k: c["title"] for k, c in self._cands.items()}
             order = ["base"] + list(self._cands)
             for raw in self._proc.stdout:
+                heard[0] = time.monotonic()
                 if self._cancel.is_set():
                     break
                 try:
@@ -208,6 +222,8 @@ class SuggestRunner:
         finally:
             err.close()
             self._kill()
+        if stalled.is_set() and not self._cancel.is_set():
+            raise RuntimeError(f"the trials stopped answering for {self.stall_s:.0f} s and were stopped.")
         if not self._cancel.is_set() and "base" not in results:
             tail = (tmp / "child.log").read_text(encoding="utf-8", errors="replace")[-400:]
             raise RuntimeError(f"the trial of the layout as it is did not finish. {tail.strip()}".strip())
