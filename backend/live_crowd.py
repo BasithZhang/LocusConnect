@@ -55,6 +55,11 @@ CATCH_UP_M = 0.4           # a follower this far behind its slot walks faster th
 HEADING_STEP_M = 0.4        # a leader's heading is updated after it has moved this far
 STAND_INSET = 0.2          # a standing person keeps this far from the strip's edge
 GATHER_MAX_S = 8.0       # a leader at the door waits at most this long for its members
+SLOW_M = 0.2               # someone who moved less than this in the last second is (nearly) standing ...
+BLOCK_S = 1.5              # ... and a mover that got no BLOCK_M closer to its waypoint in BLOCK_S re-plans
+BLOCK_M = 0.15             #     its way round everyone who is (nearly) standing
+CROWD_ROUTING_S = 1.0      # the routing round standing people is rebuilt at most this often
+YIELD_MAX_M = 0.5          # a standing person steps at most this far aside to let someone by
 
 
 @dataclass
@@ -95,6 +100,11 @@ class _Person:
     next_shuffle: float = 0.0
     wait_until: float = 0.0          # patience runs out (phase wait)
     stop_until: float = 0.0          # unplanned stop ends (phase stop)
+    sample: tuple[float, float] | None = None  # position a second ago (slow check)
+    slow: bool = False               # moved less than SLOW_M in the last second
+    blk_wp: tuple[float, float] | None = None  # waypoint the blocked check measures against ...
+    blk_d: float = math.inf          # ... the distance to it at blk_t
+    blk_t: float = 0.0
 
 
 class LiveCrowd:
@@ -116,7 +126,8 @@ class LiveCrowd:
         walk = room.difference(shapely.union_all([box(o.x0, o.y0, o.x1, o.y1) for o in venue.obstacles]))
         self.walkable = _largest(walk)
         self.safe = _largest(walk.buffer(-CLEARANCE))
-        self._inner = self.safe.buffer(-SNAP_INSET)  # snapping lands inside this, clear of the boundary
+        self._inner = self.safe.buffer(-SNAP_INSET)
+        self._floor = _largest(walk.buffer(-cr.RADIUS_RANGE[1]))  # where a body clears walls and tables  # snapping lands inside this, clear of the boundary
         self.routing = jps.RoutingEngine(self.safe)
         self.sim = jps.Simulation(model=self._spec.make(self.rng), geometry=self.walkable, dt=dt)
         self._stage = self.sim.add_direct_steering_stage()
@@ -193,6 +204,9 @@ class LiveCrowd:
         self.stops: list[tuple[str, str, float]] = []    # (tag, booth_id, seconds): unplanned stops started
         self.skipped: list[tuple[str, str, float]] = []  # (tag, booth_id, seconds waited): patience ran out
         self._door_queue: list[_Person] = []  # group members waiting to spawn at the door
+        self._crowd_routing: tuple | None = None  # (time, routing engine, its area, area inset) round standing people
+        self._next_sample = at
+        self._size: int | None = None  # the next arriving unit's size, drawn once and kept until it fits
         self._counter = 0
         self._next_arrival = at
         self._wave_end = at + cr.WAVE_S
@@ -205,6 +219,13 @@ class LiveCrowd:
             if p is None or self._readd(p, spot):
                 del self._pending[tag]  # otherwise the person stays pending and is retried next step
         self._spawn_member()
+        if self.time >= self._next_sample:
+            self._next_sample = self.time + 1.0
+            for p in self.people.values():
+                if p.aid is not None:
+                    pos = self.sim.agent(p.aid).position
+                    p.slow = p.sample is not None and math.dist(pos, p.sample) < SLOW_M
+                    p.sample = tuple(pos)
         for p in list(self.people.values()):
             if p.aid is not None and p.tag in self.people:
                 self._update(p)
@@ -224,7 +245,7 @@ class LiveCrowd:
             return self._follow_speed(p, pos)
         if p.phase == "wait" and p.anchor is None:  # still walking to the queue spot
             return cr.situation_speed(p.walk, "walk", False)
-        if p.phase in ("stay", "wait") and p.shuffle_to is not None:
+        if p.phase in STANDING and p.shuffle_to is not None:
             gap = math.dist(pos, p.shuffle_to)
             if gap > SHUFFLE_DONE:  # a short step: slow down into it so it does not overshoot the strip edge
                 return min(cr.BROWSE_FACTOR * p.walk, max(cr.BRAKE_FLOOR, 2.0 * gap))
@@ -289,11 +310,13 @@ class LiveCrowd:
                     self._end_stay(u)
                 u.plan = []
                 self._leave(u)
-        elif len(active) < self.target and self.time >= self._next_arrival and not self._door_queue:
-            made = self._arrive(self.target - len(active))
+        elif len(self.people) < self.target and self.time >= self._next_arrival and not self._door_queue:
+            # arrivals fill the room up to the target, counting people still on their way out: a room
+            # of `target` people plus everyone leaving overfills the aisles and the door jams
+            made = self._arrive(self.target - len(self.people))
             if made:
                 if self.time < self._wave_end:
-                    gap = cr.wave_gap(self.rng, self.time, self._wave_end, self.target - len(active) - made)
+                    gap = cr.wave_gap(self.rng, self.time, self._wave_end, self.target - len(self.people))
                 else:
                     gap = cr.arrival_gap(self.rng)
                 self._next_arrival = self.time + gap
@@ -326,7 +349,11 @@ class LiveCrowd:
         spot = self._entry_spot()
         if spot is None:
             return 0
-        size = min(cr.group_size(self.rng), room)
+        if self._size is None:
+            self._size = cr.group_size(self.rng)
+        if self._size > room and self.time >= self._wave_end:
+            return 0  # after the wave a group waits outside until there is room for all of it
+        size, self._size = min(self._size, room), None
         p = self._new_person(self._choose_booths())
         try:
             p.aid = self._add_agent(spot, p)
@@ -424,7 +451,9 @@ class LiveCrowd:
             p.still_pos = None
             self._unstick(p, pos)
             return
-
+        if self._occupied_waypoint(p, pos):
+            return
+        self._replan_if_blocked(p, pos)
         if len(p.path) > 1 and math.dist(pos, p.path[0]) < WAYPOINT_REACHED:
             p.path.pop(0)
             self.sim.agent(p.aid).target = p.path[0]
@@ -470,7 +499,7 @@ class LiveCrowd:
             p.rolled.add(b.id)
             if self.rng.random() < cr.STOP_PROB:
                 secs = cr.stop_duration(self.rng)
-                p.phase, p.stop_until = "stop", self.time + secs
+                p.phase, p.stop_until, p.shuffle_to = "stop", self.time + secs, None
                 self.sim.agent(p.aid).target = tuple(pos)
                 self.stops.append((p.tag, b.id, secs))
                 return True
@@ -500,7 +529,7 @@ class LiveCrowd:
     def _reached(self, p: _Person, pos) -> None:
         if p.phase == "leave":
             if self._members(p):
-                p.phase, p.stay_start = "gather", self.time  # wait at the door for the members
+                p.phase, p.stay_start, p.shuffle_to = "gather", self.time, None  # wait at the door for the members
                 self.sim.agent(p.aid).target = tuple(pos)
             else:
                 self._remove(p)
@@ -515,8 +544,6 @@ class LiveCrowd:
         if (p.phase == "walk" and booth is not None and _in_area(booth, *pos)
                 and booth.area.x0 + 0.1 <= pos[0] <= booth.area.x1 - 0.1 and booth.area.y0 + 0.1 <= pos[1] <= booth.area.y1 - 0.1):
             self._stay(p, pos)  # close enough: stand here (a neighbour's push must not take them out of the strip)
-        elif (p.phase == "leave" or (p.phase == "walk" and p.group in (None, p.tag))) and self._shove(p, pos):
-            return  # (a walking member that is stuck is dropped from its group instead) boxed in by standing people: squeezed out to a free spot
         elif p.phase == "leave":
             self._nudge(p, self._leave_point(p))
         elif p.phase == "wait" and booth is not None:
@@ -536,21 +563,6 @@ class LiveCrowd:
                 self._nudge(p, self._standing_point(booth, ignore=p.tag))
         else:
             self._next_leg(p, browse=False)
-
-    def _shove(self, p: _Person, pos) -> bool:
-        """Lift a boxed-in person to the nearest free spot (0.5-2 m, towards where they are heading) and carry on."""
-        gx, gy = p.path[0] if p.path else p.goal
-        base = math.atan2(gy - pos[1], gx - pos[0])
-        for r in (0.5, 0.7, 0.9, 1.2, 1.6, 2.0):
-            for k in (0, 1, -1, 2, -2, 3, -3, 4, -4):
-                a = base + k * math.pi / 8
-                cand = (pos[0] + r * math.cos(a), pos[1] + r * math.sin(a))
-                if self.safe.contains(Point(cand)) and self._is_free(cand, ignore=p.tag):
-                    self.sim.mark_agent_for_removal(p.aid)
-                    p.aid = None
-                    self._pending[p.tag] = cand
-                    return True
-        return False
 
     def _nudge(self, p: _Person, goal: tuple[float, float]) -> None:
         """Route to goal, first stepping aside to a free spot 0.8-1.5 m away: breaks a deadlock in a dense crowd."""
@@ -603,7 +615,9 @@ class LiveCrowd:
             p.booth = None
             self._route(p, self._random_point())
             return
-        booth = self._booths[p.plan.pop(0)]
+        # the first planned booth with room; when every one is full, queue for the first
+        i = next((k for k, b in enumerate(p.plan) if not self._full(self._booths[b], p)), 0)
+        booth = self._booths[p.plan.pop(i)]
         p.booth = booth.id
         if self._full(booth, p):  # full: queue nearby until room or patience ends
             spot = self._queue_spot(booth, p)
@@ -680,8 +694,6 @@ class LiveCrowd:
         gap = math.dist(pos, slot)
         if p.still_pos is None or math.dist(pos, p.still_pos) >= 0.15 or not 0.5 <= gap <= cr.FOLLOW_M:
             p.still_pos, p.still_t = tuple(pos), self.time
-        elif self.time - p.still_t > cr.MEMBER_STUCK_S and self._shove(p, pos):
-            return  # boxed in just short of its slot: squeezed out to a free spot
         agent = self.sim.agent(p.aid)
         if self.time >= p.follow_t:
             p.follow_t = self.time + FOLLOW_TICK_S
@@ -809,8 +821,125 @@ class LiveCrowd:
         except RuntimeError:
             path = []
         path = [self._jittered(w, p.offset) for w in path[:-1]] + path[-1:]
+        if frm != start:  # pushed off the routable area (against a wall or table): step back onto it first,
+            path.insert(0, frm)  # or the straight line to the first waypoint can run into a table corner
         p.path = path or [goal]
         self.sim.agent(p.aid).target = p.path[0]
+
+    def _occupied_waypoint(self, p: _Person, pos) -> bool:
+        """Someone stands (or has nearly stopped) on p's next waypoint: move the waypoint off them, or pick a new
+        goal when it is the goal itself. True when p was re-routed."""
+        wp = tuple(p.path[0] if p.path else p.goal)
+        for q in self.people.values():
+            if q is p or q.aid is None or not (q.slow or q.phase in STANDING):
+                continue
+            qp = self.sim.agent(q.aid).position
+            need = p.radius + q.radius + GAP_MARGIN
+            dq = math.dist(wp, qp)
+            if dq >= need:
+                continue
+            if len(p.path) > 1:  # a corner of the route: step round the person standing on it
+                base = math.atan2(wp[1] - qp[1], wp[0] - qp[0]) if dq > 1e-6 else math.atan2(pos[1] - qp[1], pos[0] - qp[0])
+                for k in (0, 1, -1, 2, -2, 3, -3):
+                    a = base + k * math.pi / 6
+                    cand = (qp[0] + need * math.cos(a), qp[1] + need * math.sin(a))
+                    if self._floor.contains(Point(cand)) and self._is_free(cand, ignore=p.tag, margin=0.0):
+                        p.path[0] = cand
+                        self.sim.agent(p.aid).target = cand
+                        return False
+                return False
+            if math.dist(pos, wp) > 3.0:
+                return False  # far off yet: they may have moved on by then
+            if p.phase == "leave":
+                self._route(p, self._leave_point(p))
+                return True
+            if p.phase == "walk" and p.booth is not None:
+                self._route(p, self._standing_point(self._booths[p.booth], ignore=p.tag))
+                return True
+            return False
+        return False
+
+    def _replan_if_blocked(self, p: _Person, pos) -> None:
+        """A mover that has not got closer to its waypoint for BLOCK_S re-plans round everyone (nearly) standing."""
+        wp = tuple(p.path[0] if p.path else p.goal)
+        d = math.dist(pos, wp)
+        if p.blk_wp != wp or d < p.blk_d - BLOCK_M:
+            p.blk_wp, p.blk_d, p.blk_t = wp, d, self.time
+            return
+        if self.time - p.blk_t < BLOCK_S or p.cmd < 0.2:
+            return
+        p.blk_d, p.blk_t = d, self.time
+        path = self._crowd_path(pos, p.goal)
+        if path:
+            p.path = path
+            p.blk_wp, p.blk_d = tuple(path[0]), math.dist(pos, path[0])
+            self.sim.agent(p.aid).target = path[0]
+        self._ask_way(p, pos, tuple(p.path[0] if p.path else p.goal))
+
+    def _ask_way(self, p: _Person, pos, wp) -> None:
+        """The nearest person standing right in front of blocked p steps just far enough aside for p to pass."""
+        n = math.dist(pos, wp)
+        if n < 0.05:
+            return
+        fx, fy = (wp[0] - pos[0]) / n, (wp[1] - pos[1]) / n
+        best = None
+        for q in self.people.values():
+            if q is p or q.aid is None or q.phase not in STANDING or (q.phase == "wait" and q.anchor is None):
+                continue
+            qp = self.sim.agent(q.aid).position
+            rx, ry = qp[0] - pos[0], qp[1] - pos[1]
+            along, cross = rx * fx + ry * fy, fx * ry - fy * rx  # cross > 0: q is to p's left
+            need = p.radius + q.radius + GAP_MARGIN
+            if 0 < along < n + q.radius and abs(cross) < need and along <= need + 0.6 and (best is None or along < best[0]):
+                best = (along, q, qp, cross, need)
+        if best is None:
+            return
+        _, q, qp, cross, need = best
+        booth = self._booths.get(q.booth) if q.phase == "stay" and q.booth else None
+        own = 1.0 if cross >= 0 else -1.0
+        for sgn in (own, -own):
+            shift = need - abs(cross) if sgn == own else need + abs(cross)
+            if shift > YIELD_MAX_M:
+                continue
+            cand = (qp[0] - sgn * fy * shift, qp[1] + sgn * fx * shift)
+            if booth is not None and not _in_area(booth, *cand):
+                continue
+            if self._floor.contains(Point(cand)) and self._is_free(cand, ignore=q.tag, margin=0.0):
+                q.shuffle_to = cand
+                self.sim.agent(q.aid).target = cand
+                return
+
+    def _crowd_path(self, start, goal) -> list[tuple[float, float]] | None:
+        """Waypoints from start to goal round everyone standing or nearly standing; None when there is no such way."""
+        if self._crowd_routing is None or self.time - self._crowd_routing[0] >= CROWD_ROUTING_S:
+            discs = [Point(self.sim.agent(q.aid).position).buffer(q.radius + cr.RADIUS_RANGE[1] - 0.03, quad_segs=3)
+                     for q in self.people.values() if q.aid is not None and (q.slow or q.phase in STANDING)]
+            area = _largest(self.safe.difference(shapely.union_all(discs))) if discs else self.safe
+            inner = _largest(area.buffer(-SNAP_INSET)) if area.area > 0.5 else None
+            engine = jps.RoutingEngine(area) if inner is not None and not inner.is_empty else None
+            self._crowd_routing = (self.time, engine, area, inner)
+        _, engine, area, inner = self._crowd_routing
+        if engine is None:
+            return None
+        ends = []
+        for pt, reach in ((start, 0.6), (goal, 1.0)):
+            pt = tuple(pt)
+            if engine.is_routable(pt):
+                ends.append(pt)
+                continue
+            near = nearest_points(inner, Point(pt))[0].coords[0]
+            if math.dist(near, pt) > reach or not engine.is_routable(near):
+                return None
+            ends.append(near)
+        try:
+            path = list(engine.compute_waypoints(ends[0], ends[1]))[1:]
+        except RuntimeError:
+            return None
+        if ends[0] != tuple(start):  # step onto the free floor first
+            path.insert(0, ends[0])
+        if ends[1] != tuple(goal):
+            path.append(tuple(goal))
+        return path or None
 
     # ------------------------------------------------------------ geometry helpers
 
@@ -882,14 +1011,20 @@ class LiveCrowd:
             cand = (self.rng.uniform(a.x0, a.x1), self.rng.uniform(a.y0, a.y1))
             if not _in_area(booth, *cand) or not self.safe.contains(Point(cand)):
                 continue
-            if all(math.dist(cand, t) >= MIN_GAP for t in taken):
-                return cand
+            if all(math.dist(cand, t) >= MIN_GAP for t in taken) and self._is_free(cand, ignore=ignore, margin=0.0):
+                return cand  # (nobody's goal and nobody standing there now)
             fallback = fallback or cand
         return fallback or self._snap((a.x0 + a.x1) / 2, (a.y0 + a.y1) / 2)
 
     def _door_point(self) -> tuple[float, float]:
         d0, d1 = self.venue.door
-        return (self.rng.uniform(d0 + CLEARANCE, d1 - CLEARANCE), CLEARANCE + 0.05)
+        x, y = self.rng.uniform(d0 + CLEARANCE, d1 - CLEARANCE), CLEARANCE + 0.05
+        if not self._is_free((x, y), ignore=None, margin=0.0):  # someone stands there: the nearest free spot along the door
+            for k in sorted(range(5), key=lambda k: abs(d0 + CLEARANCE + (d1 - d0 - 2 * CLEARANCE) * k / 4 - x)):
+                cand = (d0 + CLEARANCE + (d1 - d0 - 2 * CLEARANCE) * k / 4, y)
+                if self._is_free(cand, ignore=None, margin=0.0):
+                    return cand
+        return (x, y)
 
     def _random_point(self) -> tuple[float, float]:
         x0, y0, x1, y1 = self.safe.bounds
