@@ -526,3 +526,10 @@ html.demo-presenting .noise-switch button,html.demo-presenting .noise-switch-lab
 .demo-rec-ind[hidden]{display:none}
 .demo-recbox{display:inline-flex;align-items:center;gap:8px;margin-left:auto}
 .demo-ffwd[hidden]+.demo-recbox{margin-left:auto}
+/* Transient: float just under the bar so they never wrap it to a second row (the map would jump) */
+.demo-bar{position:relative}
+.demo-bar>.demo-ramp-chip,.demo-bar>.demo-rate-note{position:absolute;top:calc(100% + 4px);z-index:6;box-shadow:0 1px 4px rgba(20,40,70,.12)}
+.demo-bar>.demo-ramp-chip{left:10px}
+.demo-bar>.demo-rate-note{right:10px;background:#FFF6E5;border:1px solid #F2D9A6;border-radius:999px;padding:4px 9px}
+.demo-people input{-moz-appearance:textfield;appearance:textfield}
+.demo-people input::-webkit-inner-spin-button,.demo-people input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
