@@ -60,6 +60,14 @@ BLOCK_S = 1.5              # ... and a mover that got no BLOCK_M closer to its w
 BLOCK_M = 0.15             #     its way round everyone who is (nearly) standing
 CROWD_ROUTING_S = 1.0      # the routing round standing people is rebuilt at most this often
 YIELD_MAX_M = 0.5          # a standing person steps at most this far aside to let someone by
+LOOKAHEAD_M = 1.0          # a walker aims this far ahead along its route, so corners are rounded, not kinked ...
+AIM_PHASES = ("walk", "leave", "wait", "follow")  # ... in these phases (wait: while still walking to the queue spot)
+SLOT_TURN_RAD_S = math.radians(120)  # a follower's slot swings round its leader at most this fast
+SLOT_EASE_S = 0.5          # and its aim point eases to the slot (relative to the leader) with this time constant
+FOLLOW_GAIN = 0.8          # beside a walking leader a follower keeps its place with speed: leader's pace + this x
+                           # (metres it is behind its slot)
+PACE_S = 0.25              # net pace = distance moved over this window (jostling back and forth cancels out)
+PACE_MARGIN = 0.4          # someone hemmed in asks for at most their net pace + this (m/s): no full-speed pushing
 
 
 @dataclass
@@ -105,6 +113,12 @@ class _Person:
     blk_wp: tuple[float, float] | None = None  # waypoint the blocked check measures against ...
     blk_d: float = math.inf          # ... the distance to it at blk_t
     blk_t: float = 0.0
+    slot_heading: tuple[float, float] | None = None  # member only: the smoothed heading its slot hangs off
+    aim: tuple[float, float] | None = None  # member only: the eased point it walks to
+    aim_off: tuple[float, float] | None = None  # member only: that point's eased offset from the leader
+    aim_t: float = 0.0               # when slot_heading / aim were last eased
+    pace_from: tuple[float, float, float] | None = None  # (t, x, y) the net pace is measured from
+    pace: float = math.inf           # net pace over the last PACE_S (inf: not measured yet)
 
 
 class LiveCrowd:
@@ -126,6 +140,7 @@ class LiveCrowd:
         walk = room.difference(shapely.union_all([box(o.x0, o.y0, o.x1, o.y1) for o in venue.obstacles]))
         self.walkable = _largest(walk)
         self.safe = _largest(walk.buffer(-CLEARANCE))
+        shapely.prepare(self.safe)  # covers() checks of aim chords run every tick
         self._inner = self.safe.buffer(-SNAP_INSET)
         self._floor = _largest(walk.buffer(-cr.RADIUS_RANGE[1]))  # where a body clears walls and tables  # snapping lands inside this, clear of the boundary
         self.routing = jps.RoutingEngine(self.safe)
@@ -237,8 +252,36 @@ class LiveCrowd:
                 self._update(p)
         for p in self.people.values():
             if p.aid is not None:
+                self._steer(p)
                 self._control_speed(p)
         self._balance()
+
+    def _steer(self, p: _Person) -> None:
+        """Walkers aim at a point LOOKAHEAD_M ahead along their route (pure pursuit), so the heading turns smoothly
+        through a corner. The chord to that point must stay inside the safe area (CLEARANCE off walls and tables);
+        otherwise the aim falls back to the plain waypoint, as before."""
+        if p.phase not in AIM_PHASES or (p.phase == "wait" and p.anchor is not None) or not p.path:
+            return
+        if p.phase == "follow" and len(p.path) < 2:  # walking beside the leader: _follow aims
+            return
+        agent = self.sim.agent(p.aid)
+        agent.target = self._aim(p, agent.position)
+
+    def _aim(self, p: _Person, pos) -> tuple[float, float]:
+        wp = tuple(p.path[0])
+        d0 = math.dist(pos, wp)
+        if len(p.path) < 2 or d0 >= LOOKAHEAD_M:
+            return wp
+        nxt = p.path[1]
+        seg = math.dist(wp, nxt)
+        if seg < 1e-6:
+            return wp
+        ahead = min(LOOKAHEAD_M - d0, seg)
+        for r in (ahead, 0.5 * ahead):
+            cand = (wp[0] + (nxt[0] - wp[0]) * r / seg, wp[1] + (nxt[1] - wp[1]) * r / seg)
+            if self.safe.covers(LineString([tuple(pos), cand])):
+                return cand
+        return wp
 
     def _near_planned_booth(self, p: _Person, pos) -> bool:
         ids = ([p.booth] if p.booth else []) + p.plan
@@ -269,10 +312,18 @@ class LiveCrowd:
         if p.phase in BRAKING or (p.phase == "wait" and p.anchor is None):
             gap = max(0.0, math.dist(agent.position, p.goal) - REACHED)
             want = min(want, max(cr.BRAKE_FLOOR, math.sqrt(2 * cr.DECEL * gap)))
+        pos = agent.position
+        if p.pace_from is None or self.time - p.pace_from[0] >= PACE_S - 1e-9:
+            if p.pace_from is not None:
+                p.pace = math.dist(pos, p.pace_from[1:]) / (self.time - p.pace_from[0])
+            p.pace_from = (self.time, pos[0], pos[1])
+        # hemmed in: ask only a little more than the pace the crowd allows (a follower may push to keep up)
+        cap = math.inf if p.phase == "follow" else p.pace + PACE_MARGIN
         if want > p.cmd:
             cmd = min(want, p.cmd + cr.ACCEL * self.dt)
         else:
             cmd = max(want, p.cmd - cr.DECEL * self.dt)
+        cmd = min(cmd, max(cr.BRAKE_FLOOR, cap))   # the speed it walks at is already below the cap: no jolt
         if abs(cmd - p.cmd) > SPEED_EPS:
             p.cmd = cmd
             agent.model.desired_speed = cmd
@@ -297,6 +348,7 @@ class LiveCrowd:
 
     def _add_agent(self, spot: tuple[float, float], p: _Person) -> int:
         p.cmd = 0.0  # a newly added agent starts from rest; the speed controller ramps it up
+        p.pace_from, p.pace = None, math.inf
         aid = self.sim.add_agent(agent_parameters(
             self._spec, self.rng, spot, self._journey, self._stage, p.cmd, p.radius))
         self.sim.agent(aid).target = spot
@@ -677,7 +729,10 @@ class LiveCrowd:
             return min(cr.WALK_MAX, max(p.walk, leader.cmd) * FOLLOW_CATCH_UP)
         if leader.cmd < 0.05:  # the leader is standing: settle into the slot
             return 0.0 if gap <= 0.1 else min(cr.BROWSE_FACTOR * p.walk, max(cr.BRAKE_FLOOR, 2.0 * gap))
-        return leader.cmd
+        hx, hy = p.slot_heading or leader.heading
+        behind = (p.goal[0] - pos[0]) * hx + (p.goal[1] - pos[1]) * hy  # < 0: ahead of the slot
+        top = min(cr.WALK_MAX, max(p.walk, leader.cmd) * FOLLOW_CATCH_UP)
+        return max(0.0, min(top, leader.cmd + FOLLOW_GAIN * behind))
 
     def _follow(self, p: _Person, pos) -> None:
         """A member's tick while it follows its leader: keep to its slot, join the leader at a booth, drop out if stuck."""
@@ -693,9 +748,21 @@ class LiveCrowd:
         if math.hypot(hx, hy) > HEADING_STEP_M:  # the way the leader has actually been walking
             leader.heading = (hx / math.hypot(hx, hy), hy / math.hypot(hx, hy))
             leader.heading_from = lead
-        (hx, hy), (u, v) = leader.heading, p.slot
+        dt = max(0.0, self.time - p.aim_t)
+        p.aim_t = self.time
+        p.slot_heading = _turn_towards(p.slot_heading or leader.heading, leader.heading, SLOT_TURN_RAD_S * dt)
+        (hx, hy), (u, v) = p.slot_heading, p.slot
         slot = self._snap(lead[0] + u * hx - v * hy, lead[1] + u * hy + v * hx)
         p.goal = slot
+        off = (slot[0] - lead[0], slot[1] - lead[1])
+        if p.aim_off is None or dt > 1.0:
+            p.aim_off = off
+        else:  # low-pass of the slot's offset from the leader: it eases when the slot swings or is snapped, yet the
+            k = 1.0 - math.exp(-dt / SLOT_EASE_S)   # aim still moves with the leader (no lag behind a walking leader)
+            p.aim_off = (p.aim_off[0] + (off[0] - p.aim_off[0]) * k, p.aim_off[1] + (off[1] - p.aim_off[1]) * k)
+        p.aim = (lead[0] + p.aim_off[0], lead[1] + p.aim_off[1])
+        if not self.safe.covers(Point(p.aim)):  # eased across a table corner: back onto the safe area
+            p.aim = self._snap(*p.aim)
         if self._member_stuck(p, pos, slot):
             return
         gap = math.dist(pos, slot)
@@ -704,12 +771,14 @@ class LiveCrowd:
         agent = self.sim.agent(p.aid)
         if self.time >= p.follow_t:
             p.follow_t = self.time + FOLLOW_TICK_S
-            if math.dist(pos, lead) <= FAR_M and self.safe.covers(LineString([tuple(pos), slot])):
-                p.path = [slot]
-                agent.target = slot
+            if math.dist(pos, lead) <= FAR_M and self.safe.covers(LineString([tuple(pos), p.aim])):
+                p.path = [p.aim]
             elif self.time >= p.route_t + 1.0:  # far or round a table: route at most once a second
                 p.route_t = self.time
                 self._route(p, slot)
+        if len(p.path) == 1 and math.dist(pos, lead) <= FAR_M:  # walking straight to the slot: follow the eased aim
+            p.path[0] = p.aim
+            agent.target = p.aim
         if len(p.path) > 1 and math.dist(pos, p.path[0]) < WAYPOINT_REACHED:
             p.path.pop(0)
             agent.target = p.path[0]
@@ -1051,6 +1120,14 @@ def _largest(geom):
     if isinstance(geom, MultiPolygon):
         return max(geom.geoms, key=lambda g: g.area)
     return geom
+
+
+def _turn_towards(cur: tuple[float, float], want: tuple[float, float], max_rad: float) -> tuple[float, float]:
+    """Unit vector `cur` turned towards unit vector `want` by at most max_rad."""
+    a, b = math.atan2(cur[1], cur[0]), math.atan2(want[1], want[0])
+    d = (b - a + math.pi) % (2 * math.pi) - math.pi
+    a += max(-max_rad, min(max_rad, d))
+    return (math.cos(a), math.sin(a))
 
 
 def _clamp_people(n: int) -> int:
