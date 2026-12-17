@@ -79,7 +79,7 @@ PACE_S = 0.25              # net pace = distance moved over this window (jostlin
 # SWAY_M (per person) at the step frequency SWAY_HZ, faded in with the walking pace (none standing); the walking speed
 # carries a small, quickly changing stride fluctuation (STRIDE_SD, time constant STRIDE_TAU_S) on top of the slow
 # hurry / dawdle drift. Drawn from their own random stream, so the crowd's other choices stay as they were.
-SWAY_M = (0.03, 0.05)
+SWAY_M = (0.008, 0.012)     # was 0.03-0.05: at the 20 Hz stream that wobble showed (noise-Off heading-rate p95 30 -> 50)
 SWAY_HZ = (1.8, 2.0)
 SWAY_FULL_MPS = 0.5        # the sway is full from this walking pace up
 STRIDE_SD = 0.06
