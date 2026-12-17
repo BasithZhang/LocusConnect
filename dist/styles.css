@@ -44,6 +44,8 @@ html.demo-presenting #part-intro{display:none}
 .noise-switch button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
 .noise-switch button:disabled{opacity:.55;cursor:not-allowed}
 .noise-switch[aria-disabled=true] .noise-switch-label{opacity:.7}
+.noise-switch .demo-uwb-rate{margin-left:3px;padding:4px 3px;font-size:11px;font-weight:650;border:1px solid #D5E0EC;border-radius:6px;background:#fff;color:#526780}
+.noise-switch .demo-uwb-rate:disabled{opacity:.55}
 .noise-switch-note{font-size:12px;color:var(--muted)}
 .noise-switch-note.is-error{color:#B3261E}
 .venue-noise-host,#cc-noise-host{display:flex;align-items:flex-end}

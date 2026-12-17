@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
@@ -71,6 +71,8 @@ class UwbModel:
 # ------------------------------------------------------------------ LEAPS-calibrated model (the live simulator's)
 
 BURST_MIN_S = 0.25
+UWB_RATES_HZ = (10, 20)   # the Live demo's "UWB update rate": 10 Hz (the LEAPS kit, as fitted) or 20 Hz
+PHI_SLOT_S = 0.1          # phi (the slow error's lag-1 correlation) was fitted per 0.1 s
 # What the recordings measured (backend/track_stats.py, pooled), and what the fitted model gives on a 0.8 m/s walk:
 #                 rate Hz  gaps>0.3s/min  jitter median  jitter p95  outliers>0.5m  speed p95  lag-1  z sd
 #   recordings     7.66      12.5           0.143 m       0.594 m      8.0 %       7.1 m/s   0.32  0.78 m
@@ -85,12 +87,16 @@ class LeapsNoise:
     (leaps_tag_stream*.csv, a 9 x 7 m classroom, anchors in the corners; not in the repo). Re-run the script on new
     recordings and paste its "LeapsNoise(...)" line here.
 
-    Per 0.1 s slot a reading is lost with p_drop; a dropout burst (no reading at all) starts with burst_per_s per
+    Each reading is lost with p_drop; a dropout burst (no reading at all) starts with burst_per_s per
     second and lasts BURST_MIN_S plus an exponential, burst_mean_s on average (at most burst_max_s), so every burst is
     a gap of over 0.3 s between readings. The position error is a slow AR(1) part
-    (sigma_slow, lag-1 correlation phi per slot: the solve wanders, it does not flicker) plus white sigma_white; with
+    (sigma_slow, lag-1 correlation phi per 0.1 s: the solve wanders, it does not flicker) plus white sigma_white; with
     p_outlier (plus outlier_per_body for each body on a tag-anchor line) a reading jumps outlier_m off in a random
-    direction, for one reading or (outlier_two of them) two. z has a Gaussian error z_sd."""
+    direction, for one reading or (outlier_two of them) two. z has a Gaussian error z_sd.
+
+    At another rate_hz (LeapsUwbModel.set_rate: 20 Hz) the per-reading statistics stay as fitted (p_drop, p_outlier,
+    outlier_two, sigma_white: each reading is its own ranging solve) and the time-based ones keep their time scales
+    (the slow error's correlation per second, bursts per second and their length, the delay)."""
     # fitted 2026-12-17 by scripts/fit_uwb_noise.py on leaps_tag_stream.csv and leaps_tag_stream (2).csv
     # ("(1)" is the start of "(2)" and was skipped)
     rate_hz: float = 10.0
@@ -121,19 +127,33 @@ class _TagNoise:
 
 class LeapsUwbModel:
     """The live simulator's UWB: LeapsNoise when noise is On; with `exact` (noise Off) every reading is the true
-    point, every 1 / rate_hz seconds, never dropped, never moved, never delayed."""
+    point, every 1 / exact_rate_hz seconds (default: rate_hz), never dropped, never moved, never delayed."""
 
     def __init__(self, anchors=(), params: LeapsNoise | None = None, seed: int | None = None):
         self.anchors = [tuple(a) for a in anchors]
         self.params = params or LeapsNoise()
         self.exact = False
+        self.exact_rate_hz: float | None = None   # noise Off: this rate (the live simulator: its own step rate)
         self.rng = random.Random(seed)
         self._last: dict[str, float] = {}
         self._state: dict[str, _TagNoise] = {}
 
     @property
     def period(self) -> float:
+        if self.exact and self.exact_rate_hz:
+            return 1.0 / self.exact_rate_hz
         return 1.0 / self.params.rate_hz
+
+    def set_rate(self, hz: int) -> None:
+        """The UWB update rate with noise On: 10 Hz (the LEAPS kit, as fitted) or 20 Hz."""
+        if isinstance(hz, bool) or hz not in UWB_RATES_HZ:
+            raise ValueError(f"UWB rate must be one of {UWB_RATES_HZ} Hz")
+        self.params = replace(self.params, rate_hz=float(hz))
+
+    def due(self, tag: str, t: float) -> bool:
+        """Would measure() take a reading of that tag at t (the rate limit), before any loss?"""
+        last = self._last.get(tag)
+        return last is None or t - last >= self.period - 1e-6
 
     def measure(self, tag: str, x: float, y: float, t: float, bodies_between: int = 0,
                 z: float | None = None) -> Reading | None:
@@ -147,7 +167,7 @@ class LeapsUwbModel:
         st = self._state.setdefault(tag, _TagNoise())
         # the slow error wanders on even while readings are lost
         k = 1.0 if st.t is None else max(1.0, (t - st.t) / self.period)
-        a = P.phi ** k
+        a = P.phi ** (k * self.period / PHI_SLOT_S)
         sd = P.sigma_slow * math.sqrt(max(0.0, 1.0 - a * a)) if st.t is not None else P.sigma_slow
         st.ex = (a * st.ex if st.t is not None else 0.0) + rng.gauss(0.0, sd)
         st.ey = (a * st.ey if st.t is not None else 0.0) + rng.gauss(0.0, sd)

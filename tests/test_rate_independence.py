@@ -1,5 +1,5 @@
 """The hub's per-frame logic runs on real time, not on a frame count: the same 5 Hz position stream gives the same
-visits, dwell, crowding alerts, air and stats whether the snapshot loop runs at 4 Hz or 10 Hz."""
+visits, dwell, crowding alerts, air and stats whether the snapshot loop runs at 4 Hz, 10 Hz or 20 Hz (the live rate)."""
 import pytest
 
 from backend.attendee import DemoHub, IngestMessage
@@ -64,17 +64,18 @@ def _tmp():
 
 @pytest.fixture(scope="module")
 def runs():
-    yield {hz: drive(1.0 / hz) for hz in (4, 10)}
+    yield {hz: drive(1.0 / hz) for hz in (4, 10, 20)}
     for d in _dirs:
         d.cleanup()
 
 
-def test_live_rate_is_ten_hz():
-    assert FRAME_S == pytest.approx(0.1)
+def test_live_rate_is_twenty_hz():
+    assert FRAME_S == pytest.approx(0.05)
 
 
-def test_visit_timing_same_at_4_and_10_hz(runs):
-    (h4, _), (h10, _) = runs[4], runs[10]
+@pytest.mark.parametrize("fast", [10, 20])
+def test_visit_timing_same_at_4_and_10_or_20_hz(runs, fast):
+    (h4, _), (h10, _) = runs[4], runs[fast]
     v4 = sorted((v.tag, v.booth_id, v.start - 1000, v.end - 1000) for v in h4.store.visits() if v.end is not None)
     v10 = sorted((v.tag, v.booth_id, v.start - 1000, v.end - 1000) for v in h10.store.visits() if v.end is not None)
     assert len(v4) == len(v10) == 7 and v4[-1][:2] == ("W1", "edgemind")   # W1 at EdgeMind, the cluster at RoboForge
@@ -84,8 +85,9 @@ def test_visit_timing_same_at_4_and_10_hz(runs):
         assert abs((a[3] - a[2]) - (b[3] - b[2])) <= 0.25                # same dwell
 
 
-def test_alert_on_and_off_timing_same_at_4_and_10_hz(runs):
-    (_, a4), (_, a10) = runs[4], runs[10]
+@pytest.mark.parametrize("fast", [10, 20])
+def test_alert_on_and_off_timing_same_at_4_and_10_or_20_hz(runs, fast):
+    (_, a4), (_, a10) = runs[4], runs[fast]
     assert [k for k, _ in a4] == [k for k, _ in a10] == ["alert", "clear"]
     for (_, t4), (_, t10) in zip(a4, a10):
         assert abs(t4 - t10) <= 0.25
@@ -93,8 +95,9 @@ def test_alert_on_and_off_timing_same_at_4_and_10_hz(runs):
     assert 2.0 <= on <= 2.0 + 0.2 + 0.1 + 1e-6        # ALERT_ON_S after the cluster forms, give or take a frame
 
 
-def test_stats_air_and_dwell_heat_same_at_4_and_10_hz(runs):
-    (h4, _), (h10, _) = runs[4], runs[10]
+@pytest.mark.parametrize("fast", [10, 20])
+def test_stats_air_and_dwell_heat_same_at_4_and_10_or_20_hz(runs, fast):
+    (h4, _), (h10, _) = runs[4], runs[fast]
     e4, e10 = h4._st.event, h10._st.event
     assert e10.air.co2_ppm == pytest.approx(e4.air.co2_ppm, rel=1e-3)
     assert e10.air.temp_c == pytest.approx(e4.air.temp_c, abs=0.01)
@@ -106,7 +109,8 @@ def test_stats_air_and_dwell_heat_same_at_4_and_10_hz(runs):
     assert len(h10.trails()["W1"]) == pytest.approx(len(h4.trails()["W1"]), abs=2)   # thinned to 2 per second
 
 
-def test_dwell_memory_does_not_grow_with_the_rate(runs):
-    (h4, _), (h10, _) = runs[4], runs[10]
+@pytest.mark.parametrize("fast", [10, 20])
+def test_dwell_memory_does_not_grow_with_the_rate(runs, fast):
+    (h4, _), (h10, _) = runs[4], runs[fast]
     n4, n10 = len(h4._st.heat._dwell["W1"]), len(h10._st.heat._dwell["W1"])
     assert n10 <= n4 * 1.1, (n4, n10)

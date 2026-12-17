@@ -208,7 +208,7 @@ def test_photo_roundtrip_and_413(client, app, clock):
 def test_control_validation(client, app):
     hub = app.state.attendee
     assert control(client, action="people", n=0).status_code == 422
-    assert control(client, action="people", n=61).status_code == 422
+    assert control(client, action="people", n=hub.max_people + 1).status_code == 422   # above Max people (was 61)
     assert control(client, action="people", n="30").status_code == 422
     assert control(client, action="people").status_code == 422
     assert control(client, action="sources", actual=False, simulated=False).status_code == 422

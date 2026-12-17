@@ -27,7 +27,12 @@
   const MAX_EVENTS = 60;
   const PLACE_EVERY_MS = 100;             // ~10 Hz while dragging
   const FEED_EMPTY = 'Nothing yet. Visits, crowding alerts, reviews and photos appear here as they happen.';
-  const LEVELS = [{ name: 'Quiet', n: 10 }, { name: 'Easy', n: 20 }, { name: 'Busy', n: 40 }, { name: 'Crowded', n: 60 }];
+  // Crowd levels are shares of Max people (backend/crowd_rules.LEVEL_SHARES); the hub sends the counts (snapshot.crowd).
+  const LEVELS = [{ id: 'quiet', name: 'Quiet', share: 0.10 }, { id: 'easy', name: 'Easy', share: 0.25 },
+    { id: 'busy', name: 'Busy', share: 0.50 }, { id: 'crowded', name: 'Crowded', share: 0.75 }];
+  const MAX_TIP = 'Max people (10-300): the crowd levels are shares of it (Quiet 10 %, Easy 25 %, Busy 50 %, Crowded 75 %). This 9 m x 7 m classroom holds about 60-75 simulated people before the doorway jams; above that the room stays full.';
+  const levelCounts = cap => Object.fromEntries(LEVELS.map(l => [l.id, Math.max(1, Math.ceil(l.share * cap - 1e-9))]));
+  let crowdCap = 100, crowdLevels = levelCounts(100);
   const INTENTS = {
     pitch: { name: 'Pitch listener', tip: 'Goes to Startup Alley and stays for the current talk, maybe one booth, then leaves.' },
     talker: { name: 'Exhibitor talker', tip: '1-3 booths, long talks with the exhibitors (about 90 s each).' },
@@ -37,6 +42,7 @@
   };
   const GRID_DESC = 'counts people in each 0.5 m square of the floor. With UWB noise On it can show extra, noise-made outlines in dense crowds.';
 
+  const UWB_RATE_TIP = 'UWB update rate with noise On. 10 Hz: the LEAPS kit, with the dropouts, delays and outliers fitted to its recordings (about 8 readings a second arrive). 20 Hz: twice as many readings with the same per-reading error, dropout and outlier chances. Noise Off sends the exact positions 20 times a second either way. The display smooths either through the fog node\'s tracker.';
   const listeners = new Set();
   const state = {
     venue: null,
@@ -54,8 +60,9 @@
   };
   function stored(key, dflt) { try { return localStorage.getItem(key) || dflt; } catch (_) { return dflt; } }
   function store(key, v) { try { localStorage.setItem(key, v); } catch (_) { /* session only */ } }
-  // Honest drawing (dist/live-motion.js): with Smooth display a dot glides between two real samples (never across a
-  // dropout) and trails get a light 3-point smoothing; off, every dot and trail point is exactly as received.
+  // Drawing (dist/live-motion.js): with Smooth display a noisy tag's dot follows the fog node's tracker (outliers gated,
+  // Kalman-smoothed, a dropout bridged for up to 0.6 s), an exact one glides between samples, and trails get a light
+  // 3-point smoothing; off, every dot and trail point is exactly as received.
   const Motion = window.LocusMotion;
   const motion = Motion ? Motion.create() : null;
   const truthMotion = Motion ? Motion.create() : null;
@@ -186,7 +193,7 @@
       if (hf.tag !== state.followed.tag) { clearFollowedCache(); state.followed.tag = hf.tag; }
       if (fin(hf.cell)) state.followed.cell = hf.cell;
       if (hf.grid) state.followed.grid = hf.grid;
-      if (hf.path) state.followed.path = hf.path;
+      if (hf.path) { state.followed.path = hf.path; state.followed.pathSmooth = hf.path_smooth || null; }
     }
 
     autoFollow(snap);
@@ -196,7 +203,7 @@
     if (!page.hidden) render();
   }
   function clearFollowedCache() {
-    state.followed.tag = null; state.followed.grid = null; state.followed.path = null;
+    state.followed.tag = null; state.followed.grid = null; state.followed.path = null; state.followed.pathSmooth = null;
   }
 
   // Simulation: follow the first simulated person when nobody (or a person who left) is followed.
@@ -238,16 +245,21 @@
         '<span class="demo-chip" id="demo-src-status" title="">Sources: —</span>' +
         '<span class="demo-sim"><span class="demo-chip" id="demo-sim-chip">Simulator —</span>' +
           '<button type="button" class="button demo-small" id="demo-sim-restart">Restart</button></span>' +
-        '<div class="demo-seg demo-seg-sm demo-levels" role="group" aria-label="Crowd level" id="demo-levels" title="Pick how busy the room gets. It changes gradually: people keep arriving (or drift home) over 2-3 minutes.">' +
-          LEVELS.map(l => '<button type="button" data-level="' + l.n + '" aria-pressed="false" title="About ' + l.n + ' people">' + l.name + '</button>').join('') + '</div>' +
+        '<div class="demo-seg demo-seg-sm demo-levels" role="group" aria-label="Crowd level" id="demo-levels" title="Pick how busy the room gets (a share of Max people). It changes gradually: people stream in at the door (or drift home) over about half a minute to a minute.">' +
+          LEVELS.map(l => '<button type="button" data-level="' + l.id + '" aria-pressed="false" title="About ' + crowdLevels[l.id] + ' people">' + l.name + ' <span class="lv-n">' + crowdLevels[l.id] + '</span></button>').join('') + '</div>' +
         '<span class="demo-chip demo-ramp-chip" id="demo-level-status" hidden></span>' +
-        '<label class="demo-people" for="demo-people"><span class="demo-label">People</span>' +
-          '<input type="number" id="demo-people" min="1" max="60" step="1" value="25" inputmode="numeric"></label>' +
+        '<span class="demo-people"><label for="demo-people" title="People: a custom crowd size, up to Max people"><span class="demo-label">Ppl</span>' +
+          '<input type="number" id="demo-people" min="1" max="100" step="1" value="25" inputmode="numeric"></label>' +
+          '<label class="demo-max" for="demo-max-people" title="' + MAX_TIP + '"><span class="demo-label">Max</span>' +
+          '<input type="number" id="demo-max-people" min="10" max="300" step="1" value="100" inputmode="numeric"></label></span>' +
+        '<span class="demo-rate-note" id="demo-rate-note" hidden></span>' +
         '<div class="noise-switch" role="group" aria-label="UWB noise" id="demo-noise" title="On: simulated UWB error (jitter, blocked links, dropouts, delay). Off: exact positions.">' +
           '<span class="noise-switch-label">UWB noise</span>' +
           '<button type="button" data-noise="on" aria-pressed="true">On</button>' +
-          '<button type="button" data-noise="off" aria-pressed="false">Off</button></div>' +
-        '<span class="demo-test" id="demo-test"><button type="button" class="button demo-small" id="demo-add-test">Add test tag</button>' +
+          '<button type="button" data-noise="off" aria-pressed="false">Off</button>' +
+          '<select id="demo-uwb-rate" class="demo-uwb-rate" aria-label="UWB update rate" title="' + UWB_RATE_TIP + '">' +
+            '<option value="10">10 Hz</option><option value="20">20 Hz</option></select></div>' +
+        '<span class="demo-test" id="demo-test"><button type="button" class="button demo-small" id="demo-add-test" title="Add test tag">+ Test tag</button>' +
           '<span class="demo-test-list" id="demo-test-list" aria-label="Test tags"></span></span>' +
         '<span class="demo-bar-end">' +
           '<span class="demo-plink"><button type="button" class="button demo-small" id="demo-phone-link" aria-expanded="false" aria-controls="demo-qr-pop">Phone link</button>' +
@@ -289,7 +301,7 @@
                 '<span class="demo-label">Density</span><button type="button" data-method="grid" aria-pressed="true">Grid</button></div>' +
               '<label class="demo-follow demo-thr" for="demo-threshold"><span class="demo-label">Alert at</span><input type="number" id="demo-threshold" min="1" max="6" step="0.5" value="2" title="Density in people per m² at which a crowded spot alerts after 2 s; it clears after 3 s below. 1 to 6, default 2."> /m²</label>' +
               '<span class="demo-strip-end">' +
-                '<label class="demo-truth" title="On: a dot glides between two real UWB samples (never across a dropout of more than 0.3 s: it holds, then jumps), and with noise On shows the mean of the last 3 readings; trails get a light 3-point smoothing. Off: every dot and trail point exactly as received."><input type="checkbox" id="demo-smooth"> Smooth display</label>' +
+                '<label class="demo-truth" title="On: with UWB noise On (or a real kit) each dot follows the fog node&#39;s tracker, like a real UWB system: readings that would need an impossible speed or stand out from the recent ones are dropped, a Kalman filter smooths the rest, and a dropout is bridged by prediction for up to 0.6 s (the dot slows to a stop, then catches up smoothly). With noise Off a dot glides between the exact samples. Trails get a light 3-point smoothing. Off: every dot and trail point exactly as received."><input type="checkbox" id="demo-smooth"> Smooth display</label>' +
                 '<div class="demo-seg demo-seg-sm" role="group" aria-label="Map height" id="demo-mapsize" title="Make the map smaller (or hide it) to see the booths, live feed and trends below it.">' +
                   '<span class="demo-label">Map size</span>' +
                   '<button type="button" data-map="l" aria-pressed="true" title="Large map (the default)" aria-label="Large">L</button>' +
@@ -318,7 +330,7 @@
                 '<div class="demo-side-block"><span class="mini-label">LEGEND</span><ul class="demo-legend">' +
                   '<li><i class="lg-actual"></i>Actual tag</li><li><i class="lg-sim"></i>Simulated person</li>' +
                   '<li><i class="lg-follow"></i>Followed · drag to move</li><li><i class="lg-truth"></i>True position</li>' +
-                  '<li title="With UWB noise On the faint small dot is the raw UWB reading. With Smooth display On the person\'s dot is the mean of the last 3 readings (within 0.5 s); Off, it is the newest reading. Density, alerts and visits use the readings, never the display."><i class="lg-raw"></i>Raw UWB reading (noise On)</li>' +
+                  '<li title="With UWB noise On the faint small dot is the raw UWB reading. With Smooth display On the person\'s dot is the fog node\'s tracked estimate (outliers dropped, Kalman-smoothed); Off, it is the newest reading. Density, alerts and visits use the readings, never the display."><i class="lg-raw"></i>Raw UWB reading (noise On)</li>' +
                   '<li><i class="lg-area"></i>Booth presence area</li><li><i class="lg-anchor"></i>UWB anchor</li></ul>' +
                   '<ul class="demo-intents" id="demo-intents" aria-label="Intentions"></ul>' +
                   '<div class="demo-heat-key" id="demo-heat-key"></div></div>' +
@@ -393,6 +405,11 @@
       setNoiseButtons(on);
       act('noise', { on }, on ? 'Noise on: positions carry simulated UWB error.' : 'Noise off: positions are exact.');
     });
+    $('demo-uwb-rate').addEventListener('change', e => {
+      const hz = Number(e.target.value);
+      ratePendingUntil = Date.now() + 1500;
+      act('uwb_rate', { hz }, 'UWB update rate: ' + hz + ' Hz' + (hz === 10 ? ' (the LEAPS kit).' : '.'));
+    });
     $('demo-present').addEventListener('click', () => setPresenting(!presenting));
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape' || !presenting || !$('demo-qr-pop').hidden) return;   // Esc closes the phone-link popup first
@@ -403,15 +420,29 @@
     $('demo-people').addEventListener('change', () => {
       const el = $('demo-people');
       const n = Math.round(Number(el.value));
-      if (!Number.isFinite(n) || n < 1 || n > 60) { say('People must be between 1 and 60.', true); return; }
+      if (!Number.isFinite(n) || n < 1 || n > crowdCap) { say('People must be between 1 and ' + crowdCap + ' (Max people).', true); return; }
       el.value = n;
       setLevel(n, 'Crowd size set to ' + n + '.');
     });
     $('demo-levels').addEventListener('click', e => {
       const b = e.target.closest('[data-level]');
       if (!b) return;
-      const l = LEVELS.find(x => String(x.n) === b.dataset.level);
-      setLevel(l.n, l.name + ': the room fills (or empties) to about ' + l.n + ' people over 2-3 minutes.');
+      const l = LEVELS.find(x => x.id === b.dataset.level);
+      const n = crowdLevels[l.id];
+      setLevel(n, l.name + ': the room fills (or empties) to about ' + n + ' people within about a minute.', l.id);
+    });
+    $('demo-max-people').addEventListener('change', async () => {
+      const el = $('demo-max-people');
+      const asked = Math.round(Number(el.value));
+      if (!Number.isFinite(asked)) { say('Max people must be a number from 10 to 300.', true); return; }
+      const before = state.snapshot ? crowdCount(state.snapshot) : null;
+      const r = await act('max_people', { max_people: asked });
+      if (!r) return;
+      el.value = r.max_people;
+      applyCrowd({ max_people: r.max_people, levels: r.levels, level: r.level });
+      say('Max people: ' + r.max_people + (r.max_people !== asked ? ' (kept within 10-300)' : '') + '.' +
+        (r.level ? ' ' + r.level[0].toUpperCase() + r.level.slice(1) + ' is now ' + r.people + ' people.' : ''), false);
+      if (before !== null && r.people !== before) { state.ramp = { from: before, to: r.people }; rampStall = null; }
     });
     $('demo-intent').addEventListener('change', e => { state.showIntent = e.target.checked; render(); });
     $('demo-clear').addEventListener('click', async () => {
@@ -444,7 +475,7 @@
     $('demo-smooth').addEventListener('change', e => {
       state.smooth = e.target.checked;
       store('locus.demo.smooth', state.smooth ? '1' : '0');
-      say(state.smooth ? 'Smooth display on: dots glide between real samples, never across a dropout.' : 'Smooth display off: raw points, exactly as received.');
+      say(state.smooth ? 'Smooth display on: dots follow the fog node\'s tracker (outliers dropped, dropouts bridged up to 0.6 s).' : 'Smooth display off: raw points, exactly as received.');
       render();
     });
     setMapSize(state.mapSize);
@@ -600,7 +631,7 @@
     const b = state.venue && state.venue.booths.find(x => x.id === id);
     return b ? b.name : String(id ?? '');
   };
-  let sourcesPendingUntil = 0, autoPendingUntil = 0, noisePendingUntil = 0, densityPendingUntil = 0;
+  let sourcesPendingUntil = 0, autoPendingUntil = 0, noisePendingUntil = 0, densityPendingUntil = 0, ratePendingUntil = 0;
 
   // ------------------------------------------------------------ crowd density: method, alert level, outlines
   const fmtNum = v => String(Math.round(v * 100) / 100);
@@ -771,6 +802,9 @@
     $('demo-sources').hidden = !rt;
     syncSources(false);
     if (Date.now() >= noisePendingUntil) setNoiseButtons(s.noise !== false);
+    const rate = $('demo-uwb-rate');
+    if (Date.now() >= ratePendingUntil && fin(s.uwb_rate) && document.activeElement !== rate) rate.value = String(s.uwb_rate);
+    rate.disabled = s.noise === false;
     syncDensity(s);
     if (Date.now() >= autoPendingUntil) $('demo-auto-reset').checked = !!s.auto_reset;
 
@@ -779,9 +813,9 @@
     const unused = st.filter(x => !x.used);
     const chip = $('demo-src-status');
     chip.textContent = (live.length ? live.length + (live.length === 1 ? ' source live' : ' sources live') : 'No source live') +
-      (unused.length ? ' · ' + unused.length + ' not used in ' + (rt ? 'Real-time' : 'Simulation') : '');
+      (unused.length ? ' · ' + unused.length + ' unused' : '');
     chip.className = 'demo-chip ' + (live.length ? 'is-ok' : 'is-idle');
-    chip.title = st.length ? st.map(x => x.source + ' (' + x.kind + ') · ' + (fin(x.last_age) ? x.last_age.toFixed(1) + ' s ago' : '—') + (x.used ? '' : ' · not used')).join('\n') : 'Nothing is sending positions.';
+    chip.title = st.length ? (unused.length ? unused.length + ' not used in ' + (rt ? 'Real-time' : 'Simulation') + '\n' : '') + st.map(x => x.source + ' (' + x.kind + ') · ' + (fin(x.last_age) ? x.last_age.toFixed(1) + ' s ago' : '—') + (x.used ? '' : ' · not used')).join('\n') : 'Nothing is sending positions.';
 
     renderSourceList(st);
     renderTestUi(s);
@@ -790,7 +824,7 @@
     const simChip = $('demo-sim-chip');
     const reason = sim.reason ? ': ' + sim.reason : '';
     if (sim.status === 'running') {
-      simChip.textContent = 'Simulator running' + (fin(sim.people) ? ' · ' + sim.people + ' people' : '');
+      simChip.textContent = 'Sim' + (fin(sim.people) ? ' · ' + sim.people : ' on');
       simChip.className = 'demo-chip is-ok';
     } else if (sim.status === 'missing') {
       simChip.textContent = 'Simulator missing' + reason;
@@ -799,19 +833,26 @@
       simChip.textContent = 'Simulator stopped' + reason;
       simChip.className = 'demo-chip is-idle';
     }
-    simChip.title = simChip.textContent;
+    simChip.title = sim.status === 'running' ? 'Simulator running' + (fin(sim.people) ? ', ' + sim.people + ' people' : '') : simChip.textContent;
     const people = $('demo-people');
     if (document.activeElement !== people && fin(sim.people) && sim.people >= 1) people.value = sim.people;
     people.disabled = rt && !s.sources.simulated;
+    applyCrowd(s.crowd);
+    $('demo-max-people').disabled = people.disabled;
     const target = fin(sim.people) ? sim.people : null;
-    const lk = target + '|' + people.disabled;
-    if (lk !== levelKey) {     // only touch the DOM when it changes (the bar renders 10 times a second)
+    const picked = s.crowd && s.crowd.level;
+    const lk = target + '|' + picked + '|' + people.disabled;
+    if (lk !== levelKey) {     // only touch the DOM when it changes (the bar renders 20 times a second)
       levelKey = lk;
       $('demo-levels').querySelectorAll('[data-level]').forEach(b => {
-        b.setAttribute('aria-pressed', String(Number(b.dataset.level) === target));
+        b.setAttribute('aria-pressed', String(picked ? b.dataset.level === picked : crowdLevels[b.dataset.level] === target));
         b.disabled = people.disabled;
       });
     }
+    const note = $('demo-rate-note');
+    const slow = sim.status === 'running' && fin(s.sim_rate) && s.sim_rate < 15;
+    const noteText = slow ? 'Your machine is running behind at ' + crowdCount(s) + ' people — updates slowed to ' + Math.round(s.sim_rate) + ' Hz' : '';
+    if (note.textContent !== noteText) { note.textContent = noteText; note.hidden = !slow; }
     renderRamp(s);
   }
 
@@ -821,23 +862,53 @@
     const truth = s.truth || [];
     return truth.length ? truth.length : (s.tags || []).filter(t => t.kind === 'simulated').length;
   }
-  async function setLevel(n, okText) {
+  async function setLevel(n, okText, level) {
     const from = state.snapshot ? crowdCount(state.snapshot) : null;
-    try { await control('people', { n }); } catch (e) { say(e.message, true); return; }
+    try { await (level ? control('level', { level }) : control('people', { n })); } catch (e) { say(e.message, true); return; }
     say(okText, false);
     state.ramp = { from, to: n };
+    rampStall = null;
     if (state.snapshot) renderRamp(state.snapshot);
   }
+  // Max people and the level counts (snapshot.crowd or a control reply): chip labels, input limits.
+  function applyCrowd(c) {
+    if (!c || !fin(c.max_people)) return;
+    const key = c.max_people + '|' + c.level;
+    if (key === crowdKey) return;
+    crowdKey = key;
+    crowdCap = c.max_people;
+    crowdLevels = c.levels || levelCounts(crowdCap);
+    const max = $('demo-max-people');
+    if (document.activeElement !== max) max.value = crowdCap;
+    $('demo-people').max = crowdCap;
+    $('demo-levels').querySelectorAll('[data-level]').forEach(b => {
+      const l = LEVELS.find(x => x.id === b.dataset.level);
+      b.innerHTML = l.name + ' <span class="lv-n">' + crowdLevels[l.id] + '</span>';
+      b.title = 'About ' + crowdLevels[l.id] + ' people (' + Math.round(l.share * 100) + ' % of Max people ' + crowdCap + ')';
+    });
+    levelKey = '';
+  }
+  // "Filling up… 34 → 60" until the room is there; if it has not grown for STALL_S the room is full (the doorway
+  // jams before the target in a small room): say so instead of promising more.
+  const STALL_S = 20;
+  let rampStall = null, crowdKey = '';
   function renderRamp(s) {
     const el = $('demo-level-status');
     const r = state.ramp, now = crowdCount(s);
     if (r && (Math.abs(now - r.to) <= 1 || (r.from !== null && (r.to - r.from) * (r.to - now) < 0))) state.ramp = null;
-    const text = state.ramp ? (now < r.to ? 'Filling up… ' : 'Emptying… ') + now + ' → ' + r.to : '';
+    let text = '', stalled = false;
+    if (state.ramp) {
+      const t = Date.now() / 1000;
+      if (!rampStall || now > rampStall.best) rampStall = { best: now, since: t };
+      stalled = now < r.to && t - rampStall.since >= STALL_S;
+      text = stalled ? 'Room full at ' + now + ' (asked ' + r.to + ')' : (now < r.to ? 'Filling up… ' : 'Emptying… ') + now + ' → ' + r.to;
+    }
     if (text === rampKey) return;
     rampKey = text;
     el.hidden = !text;
     el.textContent = text;
-    el.title = 'People in the room now → the crowd level you picked. It changes gradually.';
+    el.title = stalled ? 'No more people have fitted in for ' + STALL_S + ' s: the doorway is jammed. The simulator keeps letting people in as others leave.'
+      : 'People in the room now → the crowd level you picked. It changes gradually.';
   }
 
   function heldPos(tag) {     // where the presenter holds (or just dropped) a dragged tag
@@ -916,8 +987,10 @@
     renderAlerts(s);
 
     // followed trail on top: a polyline through the recorded points (2 a second), broken at gaps; Smooth display
-    // averages each point with its neighbours. The tail joins the last point to the dot while the person has a fix.
-    const path = state.followed.path;
+    // draws the fog node's tracked estimate (when it sends one) with each point averaged with its neighbours. The
+    // tail joins the last point to the dot while the person has a fix.
+    const ps = state.followed.pathSmooth;
+    const path = state.smooth && ps && ps.length > 1 ? ps : state.followed.path;
     let pathSvg = '';
     if (followTag && path && path.length > 1 && state.heatMode !== 'off' && Motion) {
       const tp = Motion.trailPath(path, { smooth: state.smooth, toUnits: u });

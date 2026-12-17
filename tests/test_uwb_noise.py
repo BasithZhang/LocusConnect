@@ -119,3 +119,35 @@ def test_fit_script_recovers_a_known_model(tmp_path, capsys):
     out = __import__("json").loads(capsys.readouterr().out)
     assert out["simulated"]["jitter_median"] == pytest.approx(out["real"]["jitter_median"], rel=0.3)
     assert out["params"]["p_drop"] == pytest.approx(params.p_drop, abs=0.03)
+
+
+def test_uwb_rate_setting_scales_the_model():
+    """20 Hz: twice the readings with the same per-reading outlier share; bursts keep their rate per minute."""
+    slow, fast = LeapsUwbModel(seed=21), LeapsUwbModel(seed=21)
+    fast.set_rate(20)
+    assert fast.period == pytest.approx(0.05) and slow.period == pytest.approx(0.1)
+    stats = {}
+    for name, model in (("slow", slow), ("fast", fast)):
+        _, got = _run(model, 600.0)
+        ok = [(r, p) for r, p in got if r is not None]
+        times = [p[0] for _, p in ok]
+        gaps = [b - a for a, b in zip(times, times[1:])]
+        stats[name] = {"hz": len(ok) / 600.0,
+                       "out": sum(1 for r, (_, x, y) in ok if math.hypot(r.x - x, r.y - y) > 0.5) / len(ok),
+                       "bursts": sum(1 for g in gaps if g > 0.3) / 10.0}
+    assert stats["fast"]["hz"] == pytest.approx(2 * stats["slow"]["hz"], rel=0.1)
+    assert stats["fast"]["out"] == pytest.approx(stats["slow"]["out"], rel=0.35)
+    assert stats["fast"]["bursts"] == pytest.approx(stats["slow"]["bursts"], rel=0.4)
+    for bad in (5, 15, True, "20"):
+        with pytest.raises(ValueError):
+            fast.set_rate(bad)
+
+
+def test_noise_off_follows_the_exact_rate_when_set():
+    """The live simulator sets exact_rate_hz to its 20 Hz step: noise Off is the exact truth every 0.05 s."""
+    model = LeapsUwbModel(seed=22)
+    model.exact, model.exact_rate_hz = True, 20.0
+    got = [model.measure("A", 1.0, 2.0, round(i * 0.05, 6)) for i in range(100)]
+    assert all(r is not None and (r.x, r.y, r.t_arrive) == (1.0, 2.0, r.t_measured) for r in got)
+    model.exact = False                                  # noise On: back to the UWB rate (10 Hz)
+    assert model.period == pytest.approx(0.1)

@@ -34,10 +34,14 @@ REACHED = 0.3            # goal reached within this distance
 WAYPOINT_REACHED = 0.4
 STUCK_S = 6.0            # no progress this long -> pick another point
 BOOTHS_PER_PERSON = (2, 5)
-ENTRY_DEPTHS = (CLEARANCE + 0.05, 0.8, 1.2, 1.6)  # arrival spots, metres inside the door wall
+ENTRY_DEPTHS = (CLEARANCE + 0.05, 0.75, 1.15, 1.55)  # arrival spots, metres inside the door wall ...
+ENTRY_SIDE_M = 0.0         # ... across the door and this far beside it (people fan out as they step in) ...
+ENTRY_SPOTS_X = 8          # ... at this many places across
+ARRIVALS_PER_TICK = 2      # up to this many units (or group members) step in at once, side by side
+LEAVING_ALLOWANCE = 1.15   # the room holds at most this x the target, counting people on their way out
 ENTRY_MARGIN_Y = 0.1      # the doorway zone reaches this far past the deepest arrival spot ...
 ENTRY_MARGIN_X = 0.3      # ... and this far beside the door
-PEOPLE_MIN, PEOPLE_MAX = 1, 60
+PEOPLE_MIN, PEOPLE_MAX = 1, 300   # 300: the hard ceiling of the Live demo's Max people setting
 DEFAULT_MODEL = "cfsm"
 SHUFFLE_DONE = 0.05      # a shuffle is finished within this of its target
 SPEED_EPS = 1e-4         # write desired_speed only when it changed by more than this
@@ -75,7 +79,7 @@ PACE_S = 0.25              # net pace = distance moved over this window (jostlin
 # SWAY_M (per person) at the step frequency SWAY_HZ, faded in with the walking pace (none standing); the walking speed
 # carries a small, quickly changing stride fluctuation (STRIDE_SD, time constant STRIDE_TAU_S) on top of the slow
 # hurry / dawdle drift. Drawn from their own random stream, so the crowd's other choices stay as they were.
-SWAY_M = (0.03, 0.05)
+SWAY_M = (0.008, 0.012)     # was 0.03-0.05: at the 20 Hz stream that wobble showed (noise-Off heading-rate p95 30 -> 50)
 SWAY_HZ = (1.8, 2.0)
 SWAY_FULL_MPS = 0.5        # the sway is full from this walking pace up
 STRIDE_SD = 0.06
@@ -246,12 +250,14 @@ class LiveCrowd:
         self._pending[tag] = spot  # re-added at the nearest free spot as soon as there is one
 
     def set_people(self, n: int) -> None:
-        """A new crowd level. Never sudden: a higher target is reached over about RAMP_S (the opening wave is only for
-        the start or a reset); a lower one sends people home one group at a time."""
+        """A new crowd level. Never sudden: a higher target streams in at the door over cr.ramp_s(deficit) (the
+        opening wave is only for the start or a reset); a lower one sends people home one group at a time, over
+        about cr.LOWER_S."""
         n = _clamp_people(n)
         if n > self.target:
             self._wave_end = min(self._wave_end, self.time)
-            self._ramp = (self.time, min(self.level(), self.target), n)
+            c0 = min(self.level(), self.target)
+            self._ramp = (self.time, c0, n, cr.ramp_s(n - c0))
         elif n < self.target:
             self._ramp = None
         self.target = n
@@ -291,7 +297,7 @@ class LiveCrowd:
         self.looks: list[tuple[str, float, float]] = []       # (tag, start, seconds): look-around pauses
         self.turn_backs: list[tuple[str, str, float]] = []    # (tag, booth_id, when): went back to a booth passed
         self.drifts: list[tuple[str, float, float]] = []      # (member tag, start, seconds): drifted off its group
-        self._ramp: tuple[float, int, int] | None = None      # (start, people then, target) while filling up
+        self._ramp: tuple[float, int, int, float] | None = None   # (start, people then, target, seconds) filling up
         self._t0 = at                 # start of this run: the talk timetable counts from here
         self._next_leave = at
         self._door_queue: list[_Person] = []  # group members waiting to spawn at the door
@@ -437,11 +443,11 @@ class LiveCrowd:
         return aid
 
     def _cap(self) -> int:
-        """How many people the room may hold now: the target, or while filling up a count that climbs to it over RAMP_S."""
+        """How many people the room may hold now: the target, or while filling up a count that climbs to it."""
         if self._ramp is None:
             return self.target
-        t0, c0, goal = self._ramp
-        k = (self.time - t0) / cr.RAMP_S
+        t0, c0, goal, dur = self._ramp
+        k = (self.time - t0) / dur
         if k >= 1.0 or goal != self.target:
             self._ramp = None
             return self.target
@@ -449,7 +455,7 @@ class LiveCrowd:
 
     def _balance(self) -> None:
         active = [p for p in self.people.values() if p.phase not in ("leave", "gather")]  # leavers have already left the count
-        if len(active) > self.target:  # early leavers: one whole unit (a group or a solo person) every LEAVE_GAP_S
+        if len(active) > self.target:  # early leavers: one whole unit (a group or a solo person) every leave_gap()
             if self.time < self._next_leave:
                 return
             units = [p for p in active if p.group in (None, p.tag)]
@@ -461,28 +467,41 @@ class LiveCrowd:
                     self._end_stay(u)
                 u.plan = []
                 self._leave(u)
-                self._next_leave = self.time + cr.LEAVE_GAP_S
+                excess = len(active) - self.target
+                self._next_leave = self.time + cr.leave_gap(math.ceil(excess / 1.6))   # ~1.6 people per unit
             return
         cap = self._cap()
-        if len(self.people) < cap and self.time >= self._next_arrival and not self._door_queue:
-            # arrivals fill the room up to the target, counting people still on their way out: a room
-            # of `target` people plus everyone leaving overfills the aisles and the door jams
-            made = self._arrive(cap - len(self.people))
+        for _ in range(ARRIVALS_PER_TICK):     # side by side: up to two units step in through the 1 m door at once
+            if not self._arrival(cap, len(active)):
+                break
+            active = [p for p in self.people.values() if p.phase not in ("leave", "gather")]
+
+    def _arrival(self, cap: int, active: int) -> bool:
+        """One arriving unit if one is due and fits (and a door spot is free); True when one came in."""
+        # arrivals keep the people who are staying at the target (those on their way out are replaced), but never
+        # let the room hold more than LEAVING_ALLOWANCE over it: a room full of leavers and arrivals jams the door
+        room = min(cap - active, math.floor(cap * LEAVING_ALLOWANCE) + 2 - len(self.people))
+        if room > 0 and self.time >= self._next_arrival and len(self._door_queue) <= 1:
+            made = self._arrive(room)
             if made:
                 if self.time < self._wave_end:
-                    gap = cr.wave_gap(self.rng, self.time, self._wave_end, self.target - len(self.people))
+                    gap = cr.wave_gap(self.rng, self.time, self._wave_end, self.target - active)
                 elif self._ramp is not None:
-                    gap = cr.ramp_gap(self.rng, self.target - len(self.people), self._ramp[0] + cr.RAMP_S - self.time)
+                    gap = cr.ramp_gap(self.rng, self.target - active, self._ramp[0] + self._ramp[3] - self.time)
+                    gap = 0.0 if gap <= cr.GAP_MIN and self.rng.random() < 0.5 else gap   # sometimes two at once
                 else:
                     gap = cr.arrival_gap(self.rng)
                 self._next_arrival = self.time + gap
+                return True
+        return False
 
     def _entry_spot(self) -> tuple[float, float] | None:
         """First free, walkable spot just inside the door: across its width, a few depths in.
 
         No random draws, so a blocked retry costs none and the run stays deterministic."""
         d0, d1 = self.venue.door
-        xs = [d0 + CLEARANCE + (d1 - d0 - 2 * CLEARANCE) * k / 4 for k in range(5)]
+        n = ENTRY_SPOTS_X
+        xs = [d0 - ENTRY_SIDE_M + (d1 - d0 + 2 * ENTRY_SIDE_M) * k / (n - 1) for k in range(n)]
         for y in ENTRY_DEPTHS:
             for x in xs:
                 spot = (x, y)
@@ -536,19 +555,20 @@ class LiveCrowd:
         return size
 
     def _spawn_member(self) -> None:
-        """At most one queued group member enters per tick, when a door spot is free."""
-        if not self._door_queue:
-            return
-        spot = self._entry_spot()
-        if spot is None:
-            return
-        m = self._door_queue[0]
-        try:
-            m.aid = self._add_agent(spot, m)
-        except RuntimeError:
-            return
-        self._door_queue.pop(0)
-        m.goal, m.path, m.ref_d, m.ref_t = spot, [spot], math.inf, self.time
+        """At most ARRIVALS_PER_TICK queued group members enter per tick (side by side), when a door spot is free."""
+        for _ in range(ARRIVALS_PER_TICK):
+            if not self._door_queue:
+                return
+            spot = self._entry_spot()
+            if spot is None:
+                return
+            m = self._door_queue[0]
+            try:
+                m.aid = self._add_agent(spot, m)
+            except RuntimeError:
+                return
+            self._door_queue.pop(0)
+            m.goal, m.path, m.ref_d, m.ref_t = spot, [spot], math.inf, self.time
 
     def _choose_booths(self, intent: str = "browser") -> list[str]:
         """The booths an arrival plans to visit, by its intention (popularity x a random interest picks which)."""

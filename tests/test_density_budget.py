@@ -8,26 +8,30 @@ from backend.density import ALL_METHODS, make_method
 from density_sets import A, B, room
 
 
-def sixty(seed=7):
-    """30 people spread over the free floor (rejection sampling), plus two packed groups of 15."""
+N = 75   # Crowded at the default Max people (100); was 60, the old people limit
+
+
+def crowd(seed=7, n=N):
+    """Half the people spread over the free floor (rejection sampling), plus two packed groups of a quarter each."""
     rng, rm, pts = random.Random(seed), room(), []
-    while len(pts) < 30:
+    while len(pts) < n - 2 * (n // 4):
         p = (rng.uniform(0, rm.width), rng.uniform(0, rm.depth))
         if rm.free(*p):
             pts.append(p)
     for c in (A, B):
-        n = 0
-        while n < 15:
+        k = 0
+        while k < n // 4:
             p = (c[0] + rng.uniform(-0.45, 0.45), c[1] + rng.uniform(-0.45, 0.45))
             if rm.free(*p):
                 pts.append(p)
-                n += 1
+                k += 1
     return pts
 
 
 @pytest.mark.parametrize("name", ALL_METHODS)
-def test_method_within_budget_at_sixty_people(name):
-    m, pts = make_method(name, room()), sixty()
+def test_method_within_budget_at_crowded_level(name):
+    """Each density method within its 20 ms per frame at N people (the hub frames at 20 Hz: 50 ms a frame)."""
+    m, pts = make_method(name, room()), crowd()
     for _ in range(3):
         m.analyze(pts, 2.0)
     ms = []

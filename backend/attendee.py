@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import logging
 import math
 import os
 import secrets
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote
@@ -21,6 +23,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from backend.attendee_store import ModeStore
+from backend.crowd_rules import LEVEL_SHARES, level_counts
 from backend import alignment as uwb_alignment
 from backend.demo_venue import ROOT, DemoVenue, nearest_booth  # noqa: F401  (re-exported)
 from backend.density import DEFAULT_THRESHOLD, LIVE_METHODS, LABELS, THRESHOLD_RANGE, Result, make_method
@@ -29,6 +32,7 @@ from backend.density_geom import Room
 from backend.environment import ACH_DEFAULT, RoomAir
 from backend.event_stats import DT_MAX as EVENT_DT_MAX, EventStats
 from backend.heatmap import TrailMap, crowd_grid
+from backend.uwb_tracker import DisplayTracker
 from backend.report_archive import ReportArchive, person_key
 from backend.sim_clock import SimClock
 from backend.talks import SIM_CLOCK_SPEED, timetable_of
@@ -50,7 +54,13 @@ TRAIL_KEEP_S = 30 * 60.0
 DWELL_DT_MAX = 1.0     # longest time one tick may add to a dwell cell
 FOLLOW_GRID_EVERY_S = 1.0
 FEED_LEN = 30
-PEOPLE_MIN, PEOPLE_MAX, PEOPLE_DEFAULT = 1, 60, 25
+PEOPLE_MIN, PEOPLE_MAX, PEOPLE_DEFAULT = 1, 300, 25   # PEOPLE_MAX: the hard ceiling of the Max people setting
+MAX_PEOPLE_RANGE = (10, 300)   # the Live demo's "Max people" setting (the crowd levels are shares of it) ...
+MAX_PEOPLE_DEFAULT = 100       # ... by default (this 9 x 7 m classroom holds about 60-75 people before the door jams)
+SETTINGS_FILE = "demo-settings.json"   # settings kept across a restart (in the attendee folder)
+UWB_RATES = (10, 20)   # the simulated UWB update rate with noise On (Hz): 10 = the LEAPS kit (the fitted model)
+UWB_RATE_DEFAULT = 10
+SIM_RATE_WINDOW_S = 2.0   # the live simulator's update rate is measured over this much wall time
 MAX_STARS = 5
 MAX_TEXT = 280
 MAX_PHOTO_BYTES = 2 * 1024 * 1024
@@ -141,6 +151,8 @@ class _ModeState:
     event: EventStats | None = None          # this mode's current event (None until its first tick)
     event_id: str | None = None
     summarised: set[str] = field(default_factory=set)   # tags whose personal summary is current
+    display: DisplayTracker | None = None    # display-only track of each tag's fixes (backend/uwb_tracker.py)
+    shown: dict[str, tuple] = field(default_factory=dict)   # tag -> (x, y, vx, vy) the last tick's display estimate
 
 
 class DemoHub:
@@ -156,8 +168,13 @@ class DemoHub:
         self._grid_sent: float | None = None  # when the followed grid was last included in a snapshot
         self.sim: dict = {"status": "stopped", "reason": "", "people": 0}  # filled by the simulator runner
         self.people: int = PEOPLE_DEFAULT  # crowd size asked of the live simulator
+        self.max_people: int = self._load_settings().get("max_people", MAX_PEOPLE_DEFAULT)
+        self.people = min(self.people, self.max_people)
+        self.level: str | None = None      # the crowd level picked (quiet / easy / busy / crowded), None: a custom count
         self.noise_touched = False         # noise was turned Off at some point: new ingest sockets are told the state
         self.noise: bool = True            # False: simulated crowd, test tags and Move me send exact positions
+        self.uwb_rate: int = UWB_RATE_DEFAULT   # the simulated UWB update rate with noise On (Hz)
+        self._sim_msgs: deque = deque()         # wall times of the live simulator's truth messages (its update rate)
         # Commands for the live simulator ({"cmd": "place" | "people" | "noise" | "reset", ...}); the API drains this list
         # and sends each one to every open /ws/positions/ingest socket.
         self.commands: list[dict] = []
@@ -199,7 +216,7 @@ class DemoHub:
         return self.sim_clock.status()
 
     def _dt_max(self, base: float) -> float:
-        """The longest one frame may add to a duration: frames are 0.1 wall seconds, so N times that at xN."""
+        """The longest one frame may add to a duration: `base` wall seconds, so N times that at xN."""
         return base * self.speed
 
     def set_venue(self, venue: DemoVenue, layout: str, now: float | None = None) -> None:
@@ -225,7 +242,8 @@ class DemoHub:
 
     def _new_state(self, mode: str) -> _ModeState:
         return _ModeState(ModeStore(self.root / mode), PresenceTracker(self.venue),
-                          heat=TrailMap(self.venue.width, self.venue.depth, 0.25, TRAIL_KEEP_S))
+                          heat=TrailMap(self.venue.width, self.venue.depth, 0.25, TRAIL_KEEP_S),
+                          display=DisplayTracker(self.venue.width, self.venue.depth, self.venue.obstacles))
 
     @property
     def _st(self) -> _ModeState:
@@ -276,6 +294,8 @@ class DemoHub:
         st.latest.clear()
         st.truth.clear()
         st.heat.clear()
+        st.display.clear()
+        st.shown.clear()
         st.last_tick = None
         self._grid_sent = None
         st.open.clear()
@@ -295,6 +315,23 @@ class DemoHub:
         self.noise = on
         self.noise_touched = self.noise_touched or not on
         self.commands.append({"cmd": "noise", "on": on})
+
+    def set_uwb_rate(self, hz: int) -> None:
+        """The simulated UWB update rate with noise On: 10 Hz (the LEAPS kit; dropouts and outliers as fitted) or
+        20 Hz (the same per-reading statistics, twice as many readings)."""
+        if isinstance(hz, bool) or hz not in UWB_RATES:
+            raise ValueError(f"UWB update rate must be one of {', '.join(map(str, UWB_RATES))} Hz")
+        self.uwb_rate = hz
+        self.commands.append({"cmd": "uwb_rate", "hz": hz})
+
+    def sim_rate(self) -> float | None:
+        """How many updates a second the live simulator sends (wall clock, last SIM_RATE_WINDOW_S); None when idle."""
+        q, now = self._sim_msgs, time.monotonic()
+        while q and now - q[0] > SIM_RATE_WINDOW_S:
+            q.popleft()
+        if len(q) < 3 or q[-1] - q[0] <= 0:
+            return None
+        return (len(q) - 1) / (q[-1] - q[0])
 
     def set_density(self, method: str, threshold: float) -> None:
         """Choose the crowd density method and the alert level (people per m2). Clears the alerts of both modes
@@ -317,11 +354,52 @@ class DemoHub:
             m = self._methods[self.density_method] = make_method(self.density_method, self._room)
         return m
 
-    def set_people(self, n: int) -> None:
-        if type(n) is not int or not PEOPLE_MIN <= n <= PEOPLE_MAX:
-            raise ValueError(f"people must be an integer from {PEOPLE_MIN} to {PEOPLE_MAX}")
+    def set_people(self, n: int, level: str | None = None) -> None:
+        if type(n) is not int or not PEOPLE_MIN <= n <= self.max_people:
+            raise ValueError(f"people must be an integer from {PEOPLE_MIN} to {self.max_people} (Max people)")
         self.people = n
+        self.level = level
         self.commands.append({"cmd": "people", "n": n})
+
+    def levels(self) -> dict[str, int]:
+        """People per crowd level: shares of Max people (crowd_rules.LEVEL_SHARES), rounded up."""
+        return level_counts(self.max_people)
+
+    def set_level(self, name: str) -> None:
+        """Pick a crowd level; it follows Max people when that changes."""
+        if name not in LEVEL_SHARES:
+            raise ValueError(f"unknown crowd level {name!r}")
+        self.set_people(self.levels()[name], level=name)
+
+    def set_max_people(self, n) -> int:
+        """The Max people setting, clamped to MAX_PEOPLE_RANGE; kept across a restart. A picked level follows it and
+        a custom count above it comes down to it; either way the simulator ramps there (never sudden)."""
+        if isinstance(n, bool) or not isinstance(n, (int, float)) or not math.isfinite(n):
+            raise ValueError("Max people must be a number")
+        lo, hi = MAX_PEOPLE_RANGE
+        self.max_people = int(min(hi, max(lo, round(n))))
+        self._save_settings()
+        if self.level is not None:
+            self.set_level(self.level)
+        elif self.people > self.max_people:
+            self.set_people(self.max_people)
+        return self.max_people
+
+    def _load_settings(self) -> dict:
+        try:
+            data = json.loads((self.root / SETTINGS_FILE).read_text(encoding="utf-8"))
+            n = data.get("max_people")
+            lo, hi = MAX_PEOPLE_RANGE
+            return {"max_people": int(min(hi, max(lo, n)))} if isinstance(n, int) and not isinstance(n, bool) else {}
+        except (OSError, ValueError, AttributeError):
+            return {}
+
+    def _save_settings(self) -> None:
+        try:
+            self.root.mkdir(parents=True, exist_ok=True)
+            (self.root / SETTINGS_FILE).write_text(json.dumps({"max_people": self.max_people}), encoding="utf-8")
+        except OSError as error:   # a read-only folder: the setting lasts until the restart
+            log.warning("could not save %s: %s", SETTINGS_FILE, error)
 
     def _used(self, kind: str) -> bool:
         """Mode routing (spec 7.2)."""
@@ -335,6 +413,9 @@ class DemoHub:
 
     def ingest(self, msg: IngestMessage, arrival: float) -> None:
         self._note_source(msg, arrival)
+        if msg.kind == "truth" and msg.clock is not None:   # the live simulator: one truth message per update
+            if not self._sim_msgs or time.monotonic() - self._sim_msgs[-1] > 1e-3:   # (chunks of one update count once)
+                self._sim_msgs.append(time.monotonic())
         if not self._used(msg.kind):
             return
         if msg.clock is not None and self.mode == "simulation":
@@ -354,6 +435,8 @@ class DemoHub:
                 if arrival - st.dragging[p.tag] <= FRESH_S:
                     continue  # the presenter is dragging this tag: the dragged position wins
                 del st.dragging[p.tag]  # the drag was abandoned (no place call for > 1 s)
+            if target is st.latest:
+                st.display.add(p.tag, x, y, t)   # display only (outliers gated, Kalman-smoothed); never fed back
             prev = target.get(p.tag)
             if prev is not None and t < prev.t:
                 continue  # a delayed, older position: the newest one stays
@@ -370,6 +453,7 @@ class DemoHub:
         prev = st.latest.get(tag)
         st.latest[tag] = _Latest(prev.kind if prev else "actual", prev.source if prev else "place",
                                  float(x), float(y), now, now)
+        st.display.reset(tag, float(x), float(y), now)
         if dragging:
             st.dragging[tag] = now
         else:
@@ -384,6 +468,7 @@ class DemoHub:
     def clear_trails(self) -> None:
         """Empty the current mode's dwell cells and paths."""
         self._st.heat.clear()
+        self._st.display.clear_paths()
         self._grid_sent = None
 
     def trails(self) -> dict[str, list[tuple[float, float, float]]]:
@@ -391,6 +476,15 @@ class DemoHub:
         return self._st.heat.trails()
 
     # ---------------------------------------------------------- output
+
+    def _filtered(self, kind: str) -> bool:  # noqa: ARG002 - one rule for every kind today
+        """Whose dots the display tracker smooths: every tag while UWB noise is On. Noise Off means exact positions
+        (the simulated crowd, test tags, Move me), drawn as they are."""
+        return self.noise
+
+    def display_path(self, tag: str) -> list[tuple[float, float, float]]:
+        """The display trail of that tag in the current mode: [(x, y, t)] of the tracker's estimate, 2 per second."""
+        return self._st.display.path(tag)
 
     def _fresh(self, rec: _Latest, now: float) -> bool:
         return now - rec.arrival <= FRESH_S and self._used(rec.kind)
@@ -408,6 +502,13 @@ class DemoHub:
         for tag, f in fixes.items():
             st.heat.add(tag, f.x, f.y, dt, t=now)
         st.heat.prune(now)
+        st.shown = {}
+        for tag, f in fixes.items():
+            if self._filtered(f.kind):
+                e = st.display.estimate(tag, now)
+                if e is not None:
+                    st.shown[tag] = e
+                    st.display.record(tag, now)
         events: list[PresenceEvent] = []
         for tag, rec in list(st.latest.items()):
             f = fixes.get(tag)
@@ -424,6 +525,7 @@ class DemoHub:
             events += evs
             if now - rec.arrival > TAG_FORGET_S and st.tracker.at_booth(tag) is None:
                 del st.latest[tag]
+                st.display.forget(tag)
         st.pending += events
         res = self._method().analyze([(f.x, f.y) for f in fixes.values()], self.density_threshold)
         st.density = res
@@ -718,12 +820,15 @@ class DemoHub:
         followed = None
         if self.follow is not None:
             send_grid = self._grid_sent is None or now - self._grid_sent >= FOLLOW_GRID_EVERY_S
-            grid = path = None
+            grid = path = smooth = None
             if send_grid:
                 grid = [[round(v, 2) for v in row] for row in st.heat.grid(self.follow)]
                 path = [[round(x, 3), round(y, 3), round(t, 3)] for x, y, t in st.heat.path(self.follow)]
+                rec = st.latest.get(self.follow)
+                if rec is not None and self._filtered(rec.kind):
+                    smooth = [[round(x, 3), round(y, 3), round(t, 3)] for x, y, t in st.display.path(self.follow)]
                 self._grid_sent = now
-            followed = {"tag": self.follow, "cell": st.heat.cell, "grid": grid, "path": path}
+            followed = {"tag": self.follow, "cell": st.heat.cell, "grid": grid, "path": path, "path_smooth": smooth}
         crowd = crowd_grid(self.fixes(now), self.venue.width, self.venue.depth, 0.5)
         return {"followed": followed,
                 "crowd": {"cell": 0.5, "grid": [[round(v, 2) for v in row] for row in crowd]}}
@@ -754,8 +859,12 @@ class DemoHub:
             if not self._used(r.kind) or age > TAG_SHOW_S:
                 continue
             fresh = age <= FRESH_S
-            tags.append({"tag": tag, "kind": r.kind, "x": r.x if fresh else None, "y": r.y if fresh else None,
-                         "age": round(age, 3), "booth": st.tracker.at_booth(tag)})
+            item = {"tag": tag, "kind": r.kind, "x": r.x if fresh else None, "y": r.y if fresh else None,
+                    "age": round(age, 3), "booth": st.tracker.at_booth(tag)}
+            e = st.shown.get(tag) if fresh else None
+            if e is not None:   # the display estimate (ex, ey) and its velocity: the browser draws the dot there
+                item.update(ex=round(e[0], 3), ey=round(e[1], 3), evx=round(e[2], 3), evy=round(e[3], 3))
+            tags.append(item)
         truth = [{"tag": tag, "x": r.x, "y": r.y, **({"intent": r.intent} if r.intent else {})}
                  for tag, r in st.truth.items() if self._fresh(r, now)]
         events = [{"kind": e.kind, "tag": e.tag, "booth_id": e.booth_id, "t": e.t} for e in st.pending]
@@ -776,6 +885,9 @@ class DemoHub:
             "sources": dict(self.sources),
             "auto_reset": self.auto_reset,
             "noise": self.noise,
+            "uwb_rate": self.uwb_rate,
+            "crowd": {"max_people": self.max_people, "levels": self.levels(), "level": self.level},
+            "sim_rate": None if (r := self.sim_rate()) is None else round(r, 1),
             "follow": self.follow,
             "tags": tags,
             "truth": truth,

@@ -149,28 +149,33 @@ def test_group_member_drifts_off_and_regroups(lively):
 
 
 def test_level_ramps_up_gradually_then_down():
-    """Quiet (10) -> Crowded (60): at most +10 people in any 10 s and most of the way within 3 min; then -> Easy (20):
-    people go home one group at a time, never all at once."""
-    crowd = LiveCrowd(load_venue(), people=10, seed=2)
-    crowd.step(90.0)
-    crowd.set_people(60)
-    counts = [len(crowd.positions())]
-    for _ in range(18):                         # 180 s
-        crowd.step(10.0)
-        counts.append(len(crowd.positions()))
+    """Quiet -> Busy at the default Max people (100: 10 -> 50) streams in at the door in about 30-45 s (was 2-3 min:
+    the user found it too slow), never as a wave; then -> Easy (25): people go home a unit at a time, in about
+    30-45 s, never all at once."""
+    levels = cr.level_counts(100)
+    crowd = LiveCrowd(load_venue(), people=levels["quiet"], seed=2)
+    crowd.step(60.0)
+    crowd.set_people(levels["busy"])
+    counts, reached = [crowd.level()], None
+    for k in range(1, 61):                      # 60 s, one sample a second
+        crowd.step(1.0)
+        counts.append(crowd.level())
+        if reached is None and counts[-1] >= levels["busy"] - 1:
+            reached = k
     ups = [b - a for a, b in zip(counts, counts[1:])]
-    assert max(ups) <= 10, counts
-    assert counts[3] <= 10 + 50 * 30 / cr.RAMP_S + 8, counts      # not sudden: 30 s in, well short of 60
-    assert max(counts[-4:]) >= 55, counts                          # there within about 3 minutes
-    assert crowd.ramping() is None or crowd.ramping()[1] == 60
-    crowd.set_people(20)
-    levels = [crowd.level()]
-    for _ in range(12):
-        crowd.step(10.0)
-        levels.append(crowd.level())
-    downs = [a - b for a, b in zip(levels, levels[1:])]
-    assert max(downs) <= 4 * 4 + 2, levels                         # one unit (<= 4 people) per LEAVE_GAP_S
-    assert levels[-1] <= 21, levels
+    assert max(ups) <= 8, counts                                   # a few side by side at the door, never a wave
+    assert counts[10] < levels["busy"] - 10, counts                 # gradual: 10 s in, well short of the target
+    assert reached is not None and 20 <= reached <= 50, (reached, counts)
+    crowd.set_people(levels["easy"])
+    downs, levels_down, done = [], [crowd.level()], None
+    for k in range(1, 61):
+        crowd.step(1.0)
+        levels_down.append(crowd.level())
+        if done is None and levels_down[-1] <= levels["easy"] + 1:
+            done = k
+    downs = [a - b for a, b in zip(levels_down, levels_down[1:])]
+    assert max(downs) <= 4 * 3, levels_down                       # a few units (<= 4 people each) a second at most
+    assert done is not None and 15 <= done <= 50, (done, levels_down)
 
 
 def test_door_right_of_the_desk_and_people_use_it():

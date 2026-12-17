@@ -32,7 +32,7 @@ STAY_S = (20.0, 120.0)
 BOOTHS_PER_PERSON = (2, 5)
 ARRIVAL_GAP_S = (1.0, 3.0)
 BROWSE_PROB = 0.25       # chance of a short wander between two booths
-PEOPLE_MIN, PEOPLE_MAX = 1, 60
+PEOPLE_MIN, PEOPLE_MAX = 1, 300   # 300: the hard ceiling of the Live demo's Max people setting
 
 
 @dataclass
