@@ -113,6 +113,15 @@ class Plan:
         return Plan(float(width), float(depth), (_num(door[0], "door"), _num(door[1], "door")), desk, tuple(booths))
 
 
+def plan_of(venue) -> Plan:
+    """The running layout (a DemoVenue) as a Plan, so its aisles can be checked like an edited one (Stop & analyse)."""
+    rect = lambda r: (r.x0, r.y0, r.x1, r.y1)  # noqa: E731
+    tables = {rect(b.table) for b in venue.booths}
+    desk = next((rect(o) for o in venue.obstacles if rect(o) not in tables), None)
+    return Plan(float(venue.width), float(venue.depth), (float(venue.door[0]), float(venue.door[1])), desk,
+                tuple(PlanBooth(b.id, b.name, rect(b.table), rect(b.area)) for b in venue.booths))
+
+
 # ------------------------------------------------------------------ geometry
 
 def _overlap(a, b) -> bool:

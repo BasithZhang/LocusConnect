@@ -491,7 +491,7 @@ class DemoHub:
         reviews, photos = st.store.reviews(), st.store.photos()
         tags = set(ev.people)
         report = event_report(ev, now, venue=self.venue, event_id=st.event_id, mode=self.mode,
-                              reviews=reviews, photos=photos)
+                              reviews=reviews, photos=photos, talks=self.talk_windows(ev, now))
         if self._check_private(report, tags, "event"):
             self.archive.write(self.mode, st.event_id, "event", report)
         for b in self.venue.booths:
@@ -503,6 +503,45 @@ class DemoHub:
             if tag not in st.summarised:
                 self._summarise(tag, now)
         return st.event_id
+
+    def stop_and_analyse(self, now: float | None = None) -> str:
+        """Stop & analyse (Simulation): end the run like End event (by "stop") and put fast-forward back to x1.
+        Pressed again after the event has ended, it returns that event. Returns the event id; the analysis is in
+        its event report ("analysis")."""
+        if self.mode != "simulation":
+            raise EventEnded("Stop & analyse is for the Simulation. In Real-time use End event; its report holds "
+                             "the same analysis.")
+        st = self._st
+        if st.event is not None and st.event.ended is not None and st.event_id is not None:
+            eid = st.event_id
+        else:
+            eid = self.end_event(now, by="stop")
+        if self.sim_clock.speed != 1:
+            self.set_speed(1)
+        return eid
+
+    def talk_windows(self, ev: EventStats, now: float) -> list[tuple[float, float]]:
+        """The Startup Alley talks as (start, end) on this mode's clock, from the event's start to `now`. Simulation:
+        the day clock starts at the first talk when the event starts and runs SIM_CLOCK_SPEED times faster.
+        Real-time: the computer's time of day."""
+        tt = self.timetable
+        if not tt:
+            return []
+        out = []
+        if self.mode == "simulation":
+            for t in tt.talks:
+                a = ev.started + (t.start * 60.0 - tt.day_start_s) / SIM_CLOCK_SPEED
+                b = ev.started + (t.end * 60.0 - tt.day_start_s) / SIM_CLOCK_SPEED
+                if b > ev.started and a < now:
+                    out.append((a, b))
+            return out
+        lt = time.localtime(ev.started)
+        midnight = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+        for t in tt.talks:
+            a, b = midnight + t.start * 60.0, midnight + t.end * 60.0
+            if b > ev.started and a < now:
+                out.append((a, b))
+        return out
 
     def end_live_events(self, now: float | None = None, by: str = "shutdown") -> list[str]:
         """End every mode's running event that has seen anyone (server shutdown), so its reports are not lost.

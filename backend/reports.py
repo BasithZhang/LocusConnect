@@ -34,18 +34,59 @@ def _since(items: list[dict], started: float) -> list[dict]:
 
 # ---------------------------------------------------------------- layout
 
-def _layout(stats: EventStats) -> dict:
-    venue, c, rows, cols = stats.venue, stats.layout_cell, stats.rows, stats.cols
-    occ, spd = stats.occ, stats.spd
+def aisle_cells(stats: EventStats) -> tuple[set, set]:
+    """(walkable cells, aisle cells): layout-grid cells (iy, ix) whose centre is walkable, and those of them outside
+    every booth's presence strip."""
+    venue, c = stats.venue, stats.layout_cell
     free, aisle = set(), set()
-    for iy in range(rows):
-        for ix in range(cols):
+    for iy in range(stats.rows):
+        for ix in range(stats.cols):
             x, y = (ix + 0.5) * c, (iy + 0.5) * c
             if not stats.room.free(x, y):
                 continue
             free.add((iy, ix))
             if not any(b.area.contains(x, y) for b in venue.booths):
                 aisle.add((iy, ix))
+    return free, aisle
+
+
+def regions(cells: set) -> list[list[tuple[int, int]]]:
+    """Groups of touching cells (8-neighbours), in a stable order."""
+    out, seen = [], set()
+    for start in sorted(cells):
+        if start in seen:
+            continue
+        stack, members = [start], []
+        seen.add(start)
+        while stack:
+            iy, ix = stack.pop()
+            members.append((iy, ix))
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    nb = (iy + dy, ix + dx)
+                    if nb in cells and nb not in seen:
+                        seen.add(nb)
+                        stack.append(nb)
+        out.append(members)
+    return out
+
+
+def bottleneck_cells(stats: EventStats, aisle: set) -> list[tuple[int, int]]:
+    """Aisle cells among the busiest tenth whose people moved at under 0.6 x the aisles' median speed."""
+    occ, spd = stats.occ, stats.spd
+    used = [(iy, ix) for iy, ix in aisle if occ[iy][ix] > 0]
+    if not used:
+        return []
+    speeds = {k: spd[k[0]][k[1]] / occ[k[0]][k[1]] for k in used}
+    med = percentile(list(speeds.values()), 50)
+    p90 = percentile([occ[iy][ix] for iy, ix in aisle], BOTTLENECK_PCT)
+    return [(iy, ix) for iy, ix in used if occ[iy][ix] >= p90 and speeds[(iy, ix)] < BOTTLENECK_SPEED * med]
+
+
+def _layout(stats: EventStats) -> dict:
+    venue, c, rows, cols = stats.venue, stats.layout_cell, stats.rows, stats.cols
+    occ = stats.occ
+    free, aisle = aisle_cells(stats)
     grid = [[round(occ[iy][ix] / 60.0, 2) for ix in range(cols)] for iy in range(rows)]
     top = max((occ[iy][ix] for iy, ix in free), default=0.0)
     out = {"cell": c, "grid": grid, "busiest_aisles": [], "bottlenecks": [], "unused_share": None, "blocking": []}
@@ -56,36 +97,20 @@ def _layout(stats: EventStats) -> dict:
     if used:
         p75 = percentile([occ[iy][ix] for iy, ix in aisle], AISLE_PCT)
         hot = {(iy, ix) for iy, ix in used if occ[iy][ix] >= p75}
-        regions, seen = [], set()
-        for start in sorted(hot):
-            if start in seen:
-                continue
-            stack, members = [start], []
-            seen.add(start)
-            while stack:
-                iy, ix = stack.pop()
-                members.append((iy, ix))
-                for dy in (-1, 0, 1):
-                    for dx in (-1, 0, 1):
-                        nb = (iy + dy, ix + dx)
-                        if nb in hot and nb not in seen:
-                            seen.add(nb)
-                            stack.append(nb)
+        found = []
+        for members in regions(hot):
             total = sum(occ[iy][ix] for iy, ix in members)
             cx = sum((ix + 0.5) * c * occ[iy][ix] for iy, ix in members) / total
             cy = sum((iy + 0.5) * c * occ[iy][ix] for iy, ix in members) / total
-            regions.append((total, cx, cy))
-        regions.sort(reverse=True)
+            found.append((total, cx, cy))
+        found.sort(reverse=True)
         names = {b.id: b.name for b in venue.booths}
         out["busiest_aisles"] = [{"near": f"aisle near {names[nearest_booth(venue, x, y)]}",
                                   "person_min": round(tot / 60.0, 1), "at": [round(x, 2), round(y, 2)]}
-                                 for tot, x, y in regions[:3]]
-        speeds = {k: spd[k[0]][k[1]] / occ[k[0]][k[1]] for k in used}
-        med = percentile(list(speeds.values()), 50)
-        p90 = percentile([occ[iy][ix] for iy, ix in aisle], BOTTLENECK_PCT)
-        bn = [(iy, ix) for iy, ix in used if occ[iy][ix] >= p90 and speeds[(iy, ix)] < BOTTLENECK_SPEED * med]
+                                 for tot, x, y in found[:3]]
         out["bottlenecks"] = [{"near": f"aisle near {names[nearest_booth(venue, (ix + .5) * c, (iy + .5) * c)]}",
-                               "at": [round((ix + 0.5) * c, 2), round((iy + 0.5) * c, 2)]} for iy, ix in sorted(bn)]
+                               "at": [round((ix + 0.5) * c, 2), round((iy + 0.5) * c, 2)]}
+                              for iy, ix in sorted(bottleneck_cells(stats, aisle))]
     out["blocking"] = [{"a": a, "b": b, "seconds": round(s, 1)}
                        for (a, b), s in sorted(stats.block_s.items(), key=lambda kv: -kv[1]) if s >= BLOCK_LIST_S]
     return out
@@ -109,7 +134,9 @@ def _speed_stats(stats: EventStats) -> tuple[float | None, float | None]:
 
 
 def event_report(stats: EventStats, now: float, *, venue, event_id: str, mode: str, reviews: list[dict],
-                 photos: list[dict]) -> dict:
+                 photos: list[dict], talks=()) -> dict:
+    """`talks`: (start, end) of each Startup Alley talk on the event's clock, for the pitch listeners' outcome."""
+    from backend.analysis import analyse   # analysis builds on this module's layout helpers
     started = stats.started
     ended = stats.ended if stats.ended is not None else now
     duration = max(0.0, ended - started)
@@ -145,6 +172,7 @@ def event_report(stats: EventStats, now: float, *, venue, event_id: str, mode: s
         "A visit is 4 s or more in a booth's strip; a passer-by came within 1.5 m of the booth without a visit.",
         "The time to clear the room assumes 1.3 people per metre of door per second.",
     ]
+    layout = _layout(stats)
     return {
         "schema": REPORT_SCHEMA,
         "meta": {"event_id": event_id, "mode": mode, "venue": venue.name, "started": started, "ended": stats.ended,
@@ -163,11 +191,12 @@ def event_report(stats: EventStats, now: float, *, venue, event_id: str, mode: s
                    "peak_t": pk["t"] if pk else None, "above2_min": round(stats.above2_s / 60, 2),
                    "above4_min": round(stats.above4_s / 60, 2), "alerts": [dict(a) for a in stats.alerts],
                    "clear_s_at_peak": round(stats.clear_s(stats.peak), 1)},
-        "layout": _layout(stats),
+        "layout": layout,
         "environment": {"curve": curve, "above_1000_min": round(stats.above_1000_s / 60, 2),
                         "above_1400_min": round(stats.above_1400_s / 60, 2), "peak_co2": round(max(co2s)),
                         "peak_temp": round(max(temps), 1), "assumptions": stats.air.assumptions()},
         "assumptions": assumptions,
+        "analysis": analyse(stats, now=ended, talks=talks, layout=layout),
     }
 
 

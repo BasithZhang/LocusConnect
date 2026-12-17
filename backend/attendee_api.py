@@ -1,7 +1,8 @@
 """HTTP and WebSocket API of the attendee demo (spec 7.1-7.7).
 
 Routes: GET /api/demo/venue, POST /api/positions/ingest, WS /ws/positions/ingest, WS /ws/demo,
-POST /api/demo/control, POST /api/demo/review, POST /api/demo/photo, GET /api/demo/photo/{id}, GET /api/demo/lan.
+POST /api/demo/control, POST /api/demo/review, POST /api/demo/photo, GET /api/demo/photo/{id}, GET /api/demo/lan;
+Stop & analyse in backend/analysis_api.py.
 
 `DemoStream.frame()` is the only caller of `hub.snapshot()`: the 10 Hz producer in app.py calls it, it ticks the hub,
 takes one snapshot and puts that same object on every /ws/demo client's queue. Commands the hub queues for the live
@@ -23,7 +24,7 @@ from typing import Any, Literal
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from starlette.requests import HTTPConnection
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, model_validator
 
 from backend.talks import schedule_json
 from backend.roles import attendee_frame, check_code, exhibitor_frame
@@ -83,7 +84,7 @@ class DemoControl(BaseModel):
     method: Literal["grid", "dbscan", "kde", "voronoi", "knn"] | None = None
     threshold: float | None = Field(default=None, ge=1, le=6, allow_inf_nan=False)
     ach: float | int | None = Field(default=None, ge=0.5, le=12, allow_inf_nan=False)
-    speed: Literal[1, 2, 5, 10] | None = None       # fast-forward (Simulation only)
+    speed: StrictInt | None = None                  # fast-forward x1/x2/x5/x10 (Simulation only; the hub checks it)
 
     @model_validator(mode="after")
     def valid_payload(self):
@@ -460,4 +461,6 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
 
     from backend.role_api import register_roles
     register_roles(application, hub, stream)
+    from backend.analysis_api import register_analysis
+    register_analysis(application, hub, stream)
     return stream
