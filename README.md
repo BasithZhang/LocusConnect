@@ -313,7 +313,7 @@ deployment, authentication, cloud database, or tracking of real participants.
 ## Crowd realism (live simulator)
 
 <!-- crowd-realism:start -->
-Model: **cfsm** (fallback: yes). no model beat cfsm cleanly (avm: overlaps 2; sfm: excluded (standing people pushed 0.4-0.8 m by passers-by; spec says shuffle within 0.3 m); cfsm_v3: overlaps 705, stuck 95 above cfsm 53).
+Model: **cfsm** (fallback: yes). No model beat cfsm cleanly (avm: overlaps 2; sfm: excluded (fails test_standing_people_shuffle_inside_the_strip (seed 24: 0.094 m outside strip, limit 0.05); passers-by push standing people 0.4-0.8 m); cfsm_v3: overlaps 705, stuck 95 above cfsm 53).
 
 | Measure | Old crowd | New crowd (cfsm) | Target | Met |
 |---|---|---|---|---|
@@ -323,14 +323,18 @@ Model: **cfsm** (fallback: yes). no model beat cfsm cleanly (avm: overlaps 2; sf
 | Overlaps | 0 | 0 | 0 | yes |
 | Stuck people | 94 | 53 | below old crowd | yes |
 | Stuck agents (spec target 0) | 94 | 53 | 0 | no |
-| Share in groups | 0.00 | 0.64 | about 0.4 | - |
+| Share in groups | 0.00 | 0.64 | - (40% of arrivals are groups, about 0.6 of people) | - |
 | Dwell median (s) | 65.47 | 43.06 | 45 +/- 9 | yes |
 | Dwell KS distance | 0.26 | 0.13 | <= 0.15 | yes |
 | Sim ms per step | 1.01 | 10.55 | <= 15 | yes |
 
-Excluded: sfm (standing people pushed 0.4-0.8 m by passers-by; spec says shuffle within 0.3 m).
+Excluded: sfm (fails test_standing_people_shuffle_inside_the_strip (seed 24: 0.094 m outside strip, limit 0.05); passers-by push standing people 0.4-0.8 m).
 
-Ruling: the spec's 0 stuck is not reachable in this venue by any JuPedSim model, so the model is chosen on stuck no worse than cfsm and judged on stuck below the old crowd.
+Ruling: the spec's 0 stuck was not reached by any of the 4 benchmarked JuPedSim models with the current crowd logic, so the model is chosen on stuck no worse than cfsm and judged on stuck below the old crowd.
+
+Also unmet with cfsm: the 60 s opening-wave target is missed on some seeds (8 of 12 seeds reach 49 or more arrivals, minimum 40).
+
+The smoothness gain is mainly in sharp turns (about 78 to 22 per minute); acceleration p95 improves only slightly (8.81 to 8.47).
 
 Benchmark per model:
 

@@ -350,8 +350,8 @@ def test_sixty_people_no_overlaps(sixty_people_frames):
     assert cm.overlaps(sixty_people_frames) == 0
 
 
-@pytest.mark.xfail(strict=False, reason="Spec target stuck==0 at 60 people is unreachable in this venue for every "
-                   "JuPedSim model (controller ruling, natural-crowd T7); Task 9 adds a hard bound for the chosen model")
+@pytest.mark.xfail(strict=False, reason="Spec target stuck==0 at 60 people is not reached by any of the 4 benchmarked "
+                   "JuPedSim models with the current crowd logic (controller ruling, natural-crowd T7); Task 9 adds a hard bound for the chosen model")
 def test_sixty_people_no_stuck(sixty_people_frames):
     assert cm.stuck_agents(sixty_people_frames) == 0
 

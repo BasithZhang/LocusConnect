@@ -34,7 +34,8 @@ MARK_START = "<!-- crowd-realism:start -->"
 MARK_END = "<!-- crowd-realism:end -->"
 CANDIDATES = ("avm", "sfm", "cfsm_v3")
 # models ruled out for a realism defect the metrics do not measure (controller ruling, natural-crowd T9)
-EXCLUDED = {"sfm": "standing people pushed 0.4-0.8 m by passers-by; spec says shuffle within 0.3 m"}
+EXCLUDED = {"sfm": "fails test_standing_people_shuffle_inside_the_strip (seed 24: 0.094 m outside strip, limit 0.05); "
+                   "passers-by push standing people 0.4-0.8 m"}
 NAN = float("nan")
 
 
@@ -180,19 +181,24 @@ def readme_block(report: dict) -> str:
         ("Overlaps", "overlaps", "i", "0", "overlaps"),
         ("Stuck people", "stuck", "i", "below old crowd", "stuck"),
         ("Stuck agents (spec target 0)", "stuck", "i", "0", "spec_stuck"),
-        ("Share in groups", "group_share", "f", "about 0.4", None),
+        ("Share in groups", "group_share", "f", "- (40% of arrivals are groups, about 0.6 of people)", None),
         ("Dwell median (s)", "dwell_median", "f", "45 +/- 9", "dwell"),
         ("Dwell KS distance", "dwell_ks", "f", "<= 0.15", "dwell"),
         ("Sim ms per step", "ms_per_step_mean", "f", f"<= {BUDGET_MS:g}", "perf"),
     ]
-    lines = [f"Model: **{ch['chosen']}** (fallback: {'yes' if ch['fallback'] else 'no'}). {ch['reason']}.", "",
+    lines = [f"Model: **{ch['chosen']}** (fallback: {'yes' if ch['fallback'] else 'no'}). {ch['reason'][:1].upper() + ch['reason'][1:]}.", "",
              f"| Measure | Old crowd | New crowd ({ch['chosen']}) | Target | Met |", "|---|---|---|---|---|"]
     for label, key, _, target, ck in rows:
         lines.append(f"| {label} | {_f(old.get(key, NAN))} | {_f(new[key])} | {target} | {met(ck)} |")
     for name, why in report.get("excluded", {}).items():
         lines += ["", f"Excluded: {name} ({why})."]
-    lines += ["", "Ruling: the spec's 0 stuck is not reachable in this venue by any JuPedSim model, so the model is "
-                  "chosen on stuck no worse than cfsm and judged on stuck below the old crowd.",
+    lines += ["", "Ruling: the spec's 0 stuck was not reached by any of the 4 benchmarked JuPedSim models with the "
+                  "current crowd logic, so the model is chosen on stuck no worse than cfsm and judged on stuck below "
+                  "the old crowd.",
+              "", "Also unmet with cfsm: the 60 s opening-wave target is missed on some seeds (8 of 12 seeds reach "
+                  "49 or more arrivals, minimum 40).",
+              "", "The smoothness gain is mainly in sharp turns (about 78 to 22 per minute); acceleration p95 "
+                  "improves only slightly (8.81 to 8.47).",
               "", "Benchmark per model:", ""]
     for name, r in runs.items():
         lines.append(f"- {name}: accel p95 {_f(r['accel_p95'])}, sharp turns/min {_f(r['sharp_turns_per_min'])}, "
@@ -235,7 +241,18 @@ def main(argv=None) -> int:
     ap.add_argument("--readme", default="README.md")
     ap.add_argument("--no-readme", action="store_true")
     ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--from-json", metavar="PATH", help="rescore and rewrite the README block from an existing "
+                    "report, without running a benchmark")
     a = ap.parse_args(argv)
+    if a.from_json:
+        report = json.loads(Path(a.from_json).read_text(encoding="utf-8"))
+        report["excluded"] = dict(EXCLUDED)
+        report["model_choice"] = choose_model(report["runs"], EXCLUDED)
+        Path(a.out).write_text(json.dumps(_clean(report), indent=2), encoding="utf-8")
+        if not a.no_readme:
+            write_readme(Path(a.readme), readme_block(report))
+        print(f"model: {report['model_choice']['chosen']} ({report['model_choice']['reason']})")
+        return 0
     warm_s, ticks = 90.0, 400
     if a.quick:
         a.seeds, a.seconds, a.people, warm_s, ticks = 1, 60.0, 10, 20.0, 40

@@ -463,11 +463,11 @@
     }
   },
   "excluded": {
-    "sfm": "standing people pushed 0.4-0.8 m by passers-by; spec says shuffle within 0.3 m"
+    "sfm": "fails test_standing_people_shuffle_inside_the_strip (seed 24: 0.094 m outside strip, limit 0.05); passers-by push standing people 0.4-0.8 m"
   },
   "model_choice": {
     "chosen": "cfsm",
     "fallback": true,
-    "reason": "no model beat cfsm cleanly (avm: overlaps 2; sfm: excluded (standing people pushed 0.4-0.8 m by passers-by; spec says shuffle within 0.3 m); cfsm_v3: overlaps 705, stuck 95 above cfsm 53)"
+    "reason": "no model beat cfsm cleanly (avm: overlaps 2; sfm: excluded (fails test_standing_people_shuffle_inside_the_strip (seed 24: 0.094 m outside strip, limit 0.05); passers-by push standing people 0.4-0.8 m); cfsm_v3: overlaps 705, stuck 95 above cfsm 53)"
   }
 }

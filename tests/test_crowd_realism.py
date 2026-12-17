@@ -76,3 +76,14 @@ def test_default_model_is_the_recorded_choice_and_meets_the_spec():
     assert set(rep["runs"]) >= {"classic", "cfsm", "avm", "sfm", "cfsm_v3"}
     assert all(rep["criteria"][chosen].values()), rep["criteria"][chosen]
     assert rep["config"]["perf_people"] == 60 and rep["config"]["seeds"] >= 3
+
+
+def test_from_json_rewrites_readme_without_benchmark(tmp_path):
+    m = pytest.importorskip("jupedsim") and _mod()
+    src = ROOT / "evaluation" / "crowd_realism.json"
+    out, readme = tmp_path / "r.json", tmp_path / "README.md"
+    readme.write_text(f"x\n{m.MARK_START}\nold\n{m.MARK_END}\ny\n", encoding="utf-8")
+    assert m.main(["--from-json", str(src), "--out", str(out), "--readme", str(readme)]) == 0
+    text = readme.read_text(encoding="utf-8")
+    assert "not reached by any of the 4" in text and "40% of arrivals" in text and "opening-wave" in text
+    assert "seed 24" in json.loads(out.read_text(encoding="utf-8"))["excluded"]["sfm"]
