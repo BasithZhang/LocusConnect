@@ -138,6 +138,15 @@ design documents are listed once below. Generated evidence folders are one row e
 | `requirements/PHASE0_DESIGN_SPEC_v1.md` | Package | Same reasoning (source of truth, `docs/` and the README rely on its decisions); identical copy also under `reference/phase1/requirements/` | keep |
 | `requirements/PHASE2_INDEPENDENT_AUDIT.md` | Research lab | `README.md:256` | keep |
 | `requirements/PHASE1_REVIEW_AND_PHASE2_ADDENDUM.md` | Package | Named by no file except plans (not uses) | unused |
+| `backend/density_geom.py` | Live demo | Room, bucket index, hulls and clipping for `backend/density.py` and `backend/density_score.py` (pure Python) | keep |
+| `backend/density.py` | Live demo | The five density methods and two grid baselines; `backend/attendee.py` (`DemoHub.tick`), `scripts/density_compare.py` | keep |
+| `backend/density_alerts.py` | Live demo | Crowding alerts (2 s on, 3 s off); `backend/attendee.py`, `backend/density_score.py`, `scripts/density_compare.py` | keep |
+| `backend/density_score.py` | Research lab | Shared 1 m reference and the scorer; `scripts/density_compare.py` | keep |
+| `scripts/density_compare.py` | Research lab | Writes `evaluation/density_methods.json` and the README `density-methods` block; `tests/test_density_compare.py` | keep |
+| `evaluation/density_methods.json` | Research lab | `GET /api/density-methods` (`backend/app.py`), the Density methods page, the README block | keep |
+| `dist/density-methods.js` | Research lab | Density methods page `#density`, loaded by `dist/index.html` | keep |
+| `tests/density_sets.py` | Package | Shared point sets for the `tests/test_density_*.py` files | keep |
+| `tests/test_density_geom.py`, `tests/test_density_methods.py`, `tests/test_density_budget.py`, `tests/test_density_alerts.py`, `tests/test_density_score.py`, `tests/test_density_hub.py`, `tests/test_density_api.py`, `tests/test_density_ui.py`, `tests/test_density_compare.py` | Package | The suite (`pytest`) for the density methods, alerts, scorer, hub, API, UI and compare script | keep |
 
 ### Summary of `unused` rows (what Task 2 deletes)
 
@@ -165,6 +174,7 @@ Removed in Task 2: every `unused` row above (the files are gone from the tree).
 | Monitor `#demo` (+ `/phone.html`) | Live demo | yes | enabled (done: `#demo-noise`) | `/api/demo/control` action `noise`; phone follows the demo's state, no own switch |
 | Live Monitor `#live` | Research lab | yes | enabled for JuPedSim replays; disabled for scripted runs ("exact paths, no UWB track") (done: `#live-noise`) | `/api/control` `fog_input` `uwb`/`truth` (`simulator.Session.set_fog_input`) |
 | Experiments & Results `#experiments` | Research lab | no (tables, sigma study) | none | none |
+| Density methods `#density` | Research lab | no (scores from `evaluation/density_methods.json`) | none: shows UWB noise On and Off side by side | none |
 | Architecture & configuration `#configuration` | Research lab | no | none | none |
 | Venue Simulation `#venue` | Venue replay | yes | enabled when a run is loaded (every run has `truth.bin` and `readings.bin`) (done: `#venue-noise`) | `/api/venue/control` `fog_input` |
 | Crowd Insights `#insights` | Venue replay | yes (booth map from positions) | enabled iff `insights.json` has `sources.uwb` (done: `#insights-noise`) | client-side: render `sources.uwb` vs `sources.truth` |

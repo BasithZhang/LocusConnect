@@ -7,7 +7,7 @@
     { id: 'venue', name: 'Venue replay', pages: ['venue', 'insights', 'operations', 'companion', 'portal'],
       purpose: 'Replay recorded venue crowds: density, insights for organizers and booths, a visitor app.',
       needs: 'the data/ folder (venue recordings, not in git)' },
-    { id: 'lab', name: 'Research lab', pages: ['live', 'experiments', 'configuration'],
+    { id: 'lab', name: 'Research lab', pages: ['live', 'experiments', 'density', 'configuration'],
       purpose: 'Test the fog node\'s crowd counting with controlled runs and measured accuracy.',
       needs: 'nothing for scripted runs; JuPedSim replays need data/jupedsim' }
   ];

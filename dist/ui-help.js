@@ -1,21 +1,25 @@
 /* How-to hints, tooltips and a plain-language glossary, shared by every page. Load last. */
 (() => {
   'use strict';
-  const PAGES = ['demo', 'venue', 'insights', 'operations', 'companion', 'portal', 'live', 'experiments', 'configuration'];
+  const PAGES = ['demo', 'venue', 'insights', 'operations', 'companion', 'portal', 'live', 'experiments', 'density', 'configuration'];
 
   const GLOSSARY = {
     'σ': 'Sigma: the typical size of the position error, in metres.',
     'NLOS': 'Non-line-of-sight: a wall or body blocks the radio path between a tag and an anchor, so the distance reads too long.',
-    'DBSCAN': 'A clustering method that groups people standing close together.',
-    'KDE': 'Kernel density estimate: a smooth crowd-density map made by spreading each person over a small area.',
+    'DBSCAN': 'Groups people who stand within 1 m of each other (at least 3); nearby groups merge into one, and a group\'s density is its size divided by the floor it covers.',
+    'KDE': 'Kernel density estimate: spreads each person over a soft circle about 1.5 m across and adds the circles up, giving a smooth crowd map.',
+    'Voronoi': 'Gives each person the floor that is closer to them than to anyone else, up to 2 m away; a small share means a crowded spot.',
+    'k-NN': 'Nearest neighbours: how far you must go from a spot to reach 4 people; a short distance means a dense spot.',
     'MAE': 'Mean absolute error: the average size of the difference from the true value.',
+    'Precision': 'The share of alerts that matched real crowding.',
+    'Recall': 'The share of real crowding that raised an alert.',
     'F1': 'One score from 0 to 1 combining how many real crowding cases were caught and how many alerts were right.',
     'UWB': 'Ultra-wideband: short-range radio tags and wall anchors that locate each person to about half a metre.',
     'fog node': 'The local computer at the venue that counts people per cell and raises alerts; positions never leave it.'
   };
 
   const HINTS = {
-    demo: 'Pick a mode, then walk into a booth.',
+    demo: 'Pick a mode, then walk into a booth. Choose a density Method and an Alert at level beside the heatmap; a crowded spot gets a red outline and a Live feed item.',
     venue: 'Choose a location and crowd behaviour, read the Plan tab, then open Live run and press Start to replay the crowd. Click a zone to see its numbers.',
     insights: 'Pick a venue run, then read booth footfall, visitor journeys and gate flow. Use the UWB noise switch to compare simulated readings with exact positions.',
     operations: 'This is the organizer\'s control room: each zone shows its risk now, with a 2 to 5 minute forecast. Click a zone for details.',
@@ -23,6 +27,7 @@
     portal: 'This is one exhibitor\'s booth report, next to the venue median. Change the booth in the address (booth=...) or open it from Crowd Insights.',
     live: 'Press Start to run the 12 by 6 m lab. Choose a scenario and a cell size, then watch cells that reach the threshold turn red and appear under Threshold events.',
     experiments: 'Read the measured results of the 20 controlled cases, or press Run controlled evaluation and keep this tab open for about 135 seconds.',
+    density: 'Pick a crowd size to read how each density method scored on the simulated runs, with UWB noise On and Off side by side. Time-F1 is the main score; the notes explain the surprises. The numbers come from scripts/density_compare.py.',
     configuration: 'Set the alert threshold here and read how the geometry, the pipeline and the simulation are configured.'
   };
 
@@ -64,6 +69,7 @@
     '#noise-ds': 'Choose which set of runs the noise table summarises.',
     '#lat-ds': 'Choose which set of runs the alert-delay table summarises.',
     '#lat-cell': 'Choose the cell size used to judge crowding in the alert-delay table.',
+    '#dm-size': 'Show the scores for this many simulated people.',
     '#threshold-input': 'Persons per m² at which a cell raises a crowding alert (default 5).',
     '#threshold-submit': 'Apply the threshold and restart the simulation clock and events.',
     // Venue replay

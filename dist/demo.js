@@ -15,6 +15,8 @@
   const clock = t => fin(t) ? new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—';
   const MAX_EVENTS = 60;
   const PLACE_EVERY_MS = 100;             // ~10 Hz while dragging
+  const FEED_EMPTY = 'Nothing yet. Visits, crowding alerts, reviews and photos appear here as they happen.';
+  const GRID_DESC = 'counts people in each 0.5 m square of the floor. With UWB noise On it can show extra, noise-made outlines in dense crowds.';
 
   const listeners = new Set();
   const state = {
@@ -135,6 +137,9 @@
     for (const e of snap.events || []) {
       if (e && (e.kind === 'arrive' || e.kind === 'leave')) state.events.unshift(e);
     }
+    for (const e of (snap.density && snap.density.events) || []) {   // crowding alerts; a clear only removes the outline
+      if (e && e.kind === 'alert') state.events.unshift({ kind: 'crowded', id: e.id, t: e.t, booth_id: e.booth_id, people: e.people, density: e.density });
+    }
     if (state.events.length > MAX_EVENTS) state.events.length = MAX_EVENTS;
 
     const hf = snap.heat && snap.heat.followed;
@@ -230,6 +235,10 @@
                   '<button type="button" data-heat="followed" aria-pressed="true">Followed person</button>' +
                   '<button type="button" data-heat="crowd" aria-pressed="false">Crowd</button>' +
                   '<button type="button" data-heat="off" aria-pressed="false">Off</button></div>' +
+                '<span class="demo-density" id="demo-density">' +
+                  '<label class="demo-follow" for="demo-method"><span class="demo-label">Method</span><select id="demo-method" title="How the fog node measures crowd density for the heatmap and the alerts."><option value="grid">Grid</option></select></label>' +
+                  '<label class="demo-follow demo-thr" for="demo-threshold"><span class="demo-label">Alert at</span><input type="number" id="demo-threshold" min="1" max="6" step="0.5" value="2" title="Density in people per m² at which a crowded spot alerts after 2 s; it clears after 3 s below. 1 to 6, default 2."> /m²</label>' +
+                '</span>' +
                 '<label class="demo-follow" for="demo-follow"><span class="demo-label">Follow</span><select id="demo-follow"><option value="">Nobody</option></select></label>' +
                 '<label class="demo-truth"><input type="checkbox" id="demo-truth"> Truth</label>' +
               '</div></div>' +
@@ -237,7 +246,7 @@
               '<div class="demo-map-wrap"><svg id="demo-map" class="demo-map" viewBox="-30 -42 960 784" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Classroom map with booths, tags and heatmap">' +
                 '<defs><filter id="demo-blur-crowd" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="9"/></filter>' +
                 '<filter id="demo-blur-follow" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="4"/></filter></defs>' +
-                '<g id="demo-l-base"></g><g id="demo-l-booths"></g><g id="demo-l-heat"></g><g id="demo-l-furniture"></g>' +
+                '<g id="demo-l-base"></g><g id="demo-l-booths"></g><g id="demo-l-heat"></g><g id="demo-l-furniture"></g><g id="demo-l-alerts"></g>' +
                 '<g id="demo-l-counts"></g><g id="demo-l-path"></g><g id="demo-l-truth"></g><g id="demo-l-test"></g><g id="demo-l-tags"></g>' +
               '</svg><span class="demo-offline" id="demo-offline" hidden>Disconnected · reconnecting…</span></div>' +
               '<aside class="demo-map-side" aria-label="Map legend and followed person">' +
@@ -247,6 +256,8 @@
                   '<li><i class="lg-follow"></i>Followed · drag to move</li><li><i class="lg-truth"></i>True position</li>' +
                   '<li><i class="lg-area"></i>Booth presence area</li><li><i class="lg-anchor"></i>UWB anchor</li></ul>' +
                   '<div class="demo-heat-key" id="demo-heat-key"></div></div>' +
+                '<div class="demo-side-block" id="demo-density-block"><span class="mini-label">DENSITY</span><div id="demo-method-desc"></div>' +
+                  '<ul class="demo-alerts" id="demo-alerts"></ul></div>' +
                 '<div class="demo-side-block" id="demo-nofix-block" hidden><span class="mini-label">NO FIX</span><div id="demo-nofix"></div></div>' +
               '</aside>' +
             '</div>' +
@@ -261,8 +272,8 @@
               '<div class="demo-scroll"><table class="demo-table"><thead><tr><th>Booth</th><th>Now</th><th>Visits</th><th>★ Avg</th></tr></thead><tbody id="demo-booth-rows"></tbody></table></div>' +
             '</section>' +
             '<section class="panel demo-feed-panel" id="demo-feed-panel" aria-labelledby="demo-feed-title">' +
-              '<div class="demo-panel-head"><h2 id="demo-feed-title">Live feed</h2><span class="mini-label">VISITS · REVIEWS · PHOTOS</span></div>' +
-              '<div class="demo-scroll"><ul class="demo-feed" id="demo-feed"><li class="demo-empty">Nothing yet. Visits, reviews and photos appear here as they happen.</li></ul></div>' +
+              '<div class="demo-panel-head"><h2 id="demo-feed-title">Live feed</h2><span class="mini-label">VISITS · ALERTS · REVIEWS · PHOTOS</span></div>' +
+              '<div class="demo-scroll"><ul class="demo-feed" id="demo-feed"><li class="demo-empty">' + FEED_EMPTY + '</li></ul></div>' +
             '</section>' +
           '</div>' +
         '</div>' +
@@ -333,6 +344,8 @@
       render();
     });
     $('demo-truth').addEventListener('change', e => { state.showTruth = e.target.checked; render(); });
+    $('demo-method').addEventListener('change', sendDensity);
+    $('demo-threshold').addEventListener('change', sendDensity);
     $('demo-follow').addEventListener('change', e => {
       followPendingUntil = Date.now() + 2000;
       manualFollow = e.target.value || null;
@@ -461,7 +474,81 @@
     const b = state.venue && state.venue.booths.find(x => x.id === id);
     return b ? b.name : String(id ?? '');
   };
-  let sourcesPendingUntil = 0, autoPendingUntil = 0, noisePendingUntil = 0;
+  let sourcesPendingUntil = 0, autoPendingUntil = 0, noisePendingUntil = 0, densityPendingUntil = 0;
+
+  // ------------------------------------------------------------ crowd density: method, alert level, outlines
+  const fmtNum = v => String(Math.round(v * 100) / 100);
+  const methodLabel = id => {
+    const d = state.snapshot && state.snapshot.density;
+    const m = d && (d.methods || []).find(x => x.id === id);
+    return m ? m.label : String(id);
+  };
+  const glossary = label => (window.LocusHelp && window.LocusHelp.GLOSSARY[label]) || '';
+  const methodSentence = label => label === 'Grid' ? 'Counts people in each 0.5 m square of the floor.' : glossary(label);
+  function restoreDensity() {
+    const d = state.snapshot && state.snapshot.density;
+    if (!d) return;
+    $('demo-method').value = d.method;
+    $('demo-threshold').value = fmtNum(d.threshold);
+  }
+  async function sendDensity() {
+    const method = $('demo-method').value;
+    const raw = String($('demo-threshold').value).trim();
+    const threshold = Number(raw);
+    if (!raw || !Number.isFinite(threshold) || threshold < 1 || threshold > 6) {
+      say('Alert at must be a number from 1 to 6.', true);
+      restoreDensity();
+      return;
+    }
+    densityPendingUntil = Date.now() + 1500;
+    const res = await act('density', { method, threshold },
+      'Density method: ' + methodLabel(method) + '. Alerts at ' + fmtNum(threshold) + ' /m².');
+    if (!res) { densityPendingUntil = 0; restoreDensity(); }
+  }
+  let methodOptsKey = '', methodDescKey = '';
+  function syncDensity(s) {
+    const d = s.density;
+    if (!d) return;
+    const sel = $('demo-method'), thr = $('demo-threshold');
+    const k = (d.methods || []).map(m => m.id + ':' + m.label).join(',');
+    if (k !== methodOptsKey) {
+      methodOptsKey = k;
+      sel.innerHTML = (d.methods || []).map(m => '<option value="' + esc(m.id) + '" title="' + esc(methodSentence(m.label)) + '">' + esc(m.label) + '</option>').join('');
+      sel.value = d.method;
+    }
+    if (Date.now() >= densityPendingUntil) {
+      if (document.activeElement !== sel) sel.value = d.method;
+      if (document.activeElement !== thr) thr.value = fmtNum(d.threshold);
+    }
+    const label = methodLabel(d.method);
+    if (label !== methodDescKey) {
+      methodDescKey = label;
+      const g = glossary(label);
+      $('demo-method-desc').innerHTML = label === 'Grid'
+        ? '<strong>Grid</strong>: ' + esc(GRID_DESC)
+        : '<strong><abbr class="term" title="' + esc(g) + '">' + esc(label) + '</abbr></strong>: ' + esc(g);
+    }
+    const ul = $('demo-alerts');
+    const alerts = d.alerts || [];
+    ul.innerHTML = alerts.length
+      ? alerts.map(a => '<li class="is-alert">Crowded near <strong>' + esc(boothName(a.booth_id)) + '</strong> · ' + (a.people | 0) + ' people · ' + (fin(a.density) ? a.density.toFixed(1) : '—') + ' /m²</li>').join('')
+      : '<li class="demo-empty">No crowded spots. A spot alerts after 2 s at or above ' + esc(fmtNum(d.threshold)) + ' /m² (Alert at).</li>';
+  }
+  function renderAlerts(s) {
+    const d = s.density;
+    let out = '';
+    for (const a of (d && d.alerts) || []) {
+      const pts = (a.outline || []).filter(p => fin(p[0]) && fin(p[1]));
+      if (pts.length < 3) continue;
+      const top = Math.min(...pts.map(p => p[1]));
+      const cx = pts.reduce((acc, p) => acc + p[0], 0) / pts.length;
+      const label = (a.people | 0) + ' people · ' + (fin(a.density) ? a.density.toFixed(1) : '—') + ' /m²';
+      out += '<g class="dm-alert" data-alert="' + esc(a.id) + '"><title>Crowded near ' + esc(boothName(a.booth_id)) + ': ' + esc(label) + '</title>' +
+        '<polygon points="' + pts.map(p => u(p[0]) + ',' + u(p[1])).join(' ') + '"/>' +
+        '<text class="dm-alert-label" x="' + u(cx) + '" y="' + (u(top) - 8) + '" text-anchor="middle">' + esc(label) + '</text></g>';
+    }
+    $('demo-l-alerts').innerHTML = out;
+  }
   function setNoiseButtons(on) {
     $('demo-noise').querySelectorAll('[data-noise]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.noise === 'on') === on)));
   }
@@ -543,6 +630,7 @@
     $('demo-sources').hidden = !rt;
     syncSources(false);
     if (Date.now() >= noisePendingUntil) setNoiseButtons(s.noise !== false);
+    syncDensity(s);
     if (Date.now() >= autoPendingUntil) $('demo-auto-reset').checked = !!s.auto_reset;
 
     const st = Array.isArray(s.sources_status) ? s.sources_status : [];
@@ -611,8 +699,9 @@
     $('demo-l-booths').innerHTML = hl;
     $('demo-l-counts').innerHTML = counts;
 
-    // heatmap
+    // heatmap, then the crowding alert outlines (shown in every heatmap mode: they are a safety signal)
     renderHeat(s);
+    renderAlerts(s);
 
     // followed trail on top
     const path = state.followed.path;
@@ -682,6 +771,7 @@
     const layer = $('demo-l-heat');
     let grid = null, cell = 0.25, kind = state.heatMode;
     if (kind === 'followed') { grid = state.followed.grid; cell = state.followed.cell || 0.25; }
+    else if (kind === 'crowd' && s.density && s.density.field) { grid = s.density.field.grid; cell = s.density.field.cell || 0.5; }
     else if (kind === 'crowd' && s.heat && s.heat.crowd) { grid = s.heat.crowd.grid; cell = s.heat.crowd.cell || 0.5; }
     // repaint only when the grid object changed (the followed grid arrives at most once per second)
     const k = kind + '|' + (grid ? '' : 'none');
@@ -692,7 +782,10 @@
     let max = 0;
     for (const row of grid) for (const val of row) if (fin(val) && val > max) max = val;
     if (max <= 0) { layer.innerHTML = ''; return; }
-    const scale = kind === 'crowd' ? Math.max(max, 8) : max;
+    // Grid keeps today's colour scale; the smooth methods scale to twice the alert level
+    const d = s.density;
+    const smooth = d && d.field && d.method !== 'grid';
+    const scale = kind === 'crowd' ? Math.max(max, smooth ? 2 * (d.threshold || 2) : 8) : max;
     const w = u(cell);
     let out = '<g filter="url(#' + (kind === 'crowd' ? 'demo-blur-crowd' : 'demo-blur-follow') + ')" class="' + (kind === 'crowd' ? 'dm-heat-crowd' : 'dm-heat-follow') + '">';
     for (let r = 0; r < grid.length; r++) {
@@ -746,16 +839,22 @@
     for (const e of state.events) items.push({ src: 'visit', t: e.t, e });
     items.sort((a, b) => (b.t || 0) - (a.t || 0));
     items.length = Math.min(items.length, 40);
-    const k = items.map(i => i.src === 'server' ? i.f.id : 'v' + i.e.kind + i.e.tag + i.e.booth_id + i.e.t).join('|') + '|' + (state.venue ? 1 : 0);
+    const k = items.map(i => i.src === 'server' ? i.f.id : 'v' + i.e.kind + (i.e.tag || i.e.id) + i.e.booth_id + i.e.t).join('|') + '|' + (state.venue ? 1 : 0);
     $('demo-feed-count').textContent = items.length ? String(items.length) : '';
     if (k === feedKey) return;
     feedKey = k;
     const ul = $('demo-feed');
     if (!items.length) {
-      ul.innerHTML = '<li class="demo-empty">Nothing yet. Visits, reviews and photos appear here as they happen.</li>';
+      ul.innerHTML = '<li class="demo-empty">' + FEED_EMPTY + '</li>';
       return;
     }
     ul.innerHTML = items.map(i => {
+      if (i.src === 'visit' && i.e.kind === 'crowded') {
+        const e = i.e;
+        return '<li class="demo-item is-alert"><span class="demo-ico" aria-hidden="true">!</span><div class="demo-item-body">' +
+          '<span>Crowded near <strong>' + esc(boothName(e.booth_id)) + '</strong></span>' +
+          '<span class="demo-meta">' + (e.people | 0) + ' people · ' + (fin(e.density) ? e.density.toFixed(1) : '—') + ' /m² · Alert · ' + esc(clock(e.t)) + '</span></div></li>';
+      }
       if (i.src === 'visit') {
         const e = i.e;
         const left = e.kind === 'leave';

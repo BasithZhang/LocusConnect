@@ -22,7 +22,9 @@ or photos, against auto-reset being on, or against a non-loopback --base-url.
 --allow-nonempty overrides all of that (it WILL wipe that data). Groups: layout
 (4 viewports), simulation crowd, review flow, drag release, reset,
 test tag (Add test tag, arrow keys, drag, remove), move me (phone: embedded and stand-alone), presentation, noise
-switch, test tag noise (exact positions while Noise is Off), real-time crowd layer (a real tag auto-followed beside simulated people). The JSON
+switch, test tag noise (exact positions while Noise is Off), real-time crowd layer (a real tag auto-followed beside simulated people),
+density method picker (each of the five methods reaches the hub; the Crowd heatmap draws), density alert (six tags at
+RoboForge raise an outline and a "Crowded near RoboForge" feed item, which clears when they leave). The JSON
 report and screenshots go to verification/demo/. Exit code 0 only if every
 group passes. At the end the server is put back in Simulation, actual on /
 simulated off.
@@ -44,6 +46,8 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 VIEWPORTS = [(1920, 1080), (1280, 800), (1024, 768), (390, 844)]
 EDGEMIND_XY = (1.3, 2.8)          # the middle of EdgeMind AI's presence strip
+RF6 = [(1.2, 5.3), (1.3, 5.3), (1.4, 5.3), (1.2, 5.45), (1.3, 5.45), (1.4, 5.45)]   # six people in RoboForge's strip
+DENSITY_METHODS = ('grid', 'dbscan', 'kde', 'voronoi', 'knn')
 FEED = '#demo-feed .demo-item'
 
 
@@ -621,6 +625,41 @@ def run(base_url, output):
                     sender.stop.set()
             group('real-time crowd layer', crowd_layer)
 
+            # 11. Density method picker: each method reaches the hub; the Crowd heatmap draws its field
+            def density_picker():
+                set_mode(page, 'simulation')
+                # the simulated crowd restarts on a mode switch: wait until it is back before reading the heatmap
+                wait_for(page, lambda: page.locator('#demo-map .dm-tag.is-sim').count() >= 5, '>= 5 simulated people', 60)
+                try:
+                    for m in DENSITY_METHODS:
+                        page.select_option('#demo-method', m)
+                        wait_for(page, lambda m=m: ws_snapshot(base, 'simulation')['density']['method'] == m,
+                                 'the hub using method ' + m, 10)
+                        if m == 'kde':
+                            page.click('[data-heat="crowd"]')
+                            wait_for(page, lambda: page.locator('#demo-l-heat *').count() > 0, 'the KDE crowd heatmap', 10)
+                            shot(page, 'density-kde.png')
+                finally:
+                    control(base, 'density', method='grid', threshold=2)
+            group('density method picker', density_picker)
+
+            # 12. Density alert: six tags at RoboForge raise an outline and a feed item; the outline clears when they go
+            def density_alert():
+                set_mode(page, 'realtime', actual=True, simulated=False)
+                group_senders = [Sender(base, 'TESTD%d' % (i + 1), xy) for i, xy in enumerate(RF6)]
+                senders.extend(group_senders)
+                for sd in group_senders:
+                    sd.start()
+                try:
+                    wait_for(page, lambda: page.locator('#demo-l-alerts .dm-alert').count() >= 1, 'an alert outline', 10)
+                    wait_for(page, lambda: 'Crowded near RoboForge' in feed_text(page), 'the Crowded near RoboForge feed item', 10)
+                    shot(page, 'density-alert.png')
+                finally:
+                    for sd in group_senders:
+                        sd.stop.set()
+                wait_for(page, lambda: page.locator('#demo-l-alerts .dm-alert').count() == 0, 'the alert outline clearing', 10)
+            group('density alert', density_alert)
+
             browser.close()
         # a page or console error anywhere in the run is a failure
         if report['page_errors'] or report['console_errors']:
@@ -639,7 +678,7 @@ def run(base_url, output):
             print('Could not restore the server state:', error, file=sys.stderr)
         report['place_requests_last'] = place_requests[-3:]
         report['finished_at'] = datetime.now(timezone.utc).isoformat()
-        report['all_passed'] = not report['failed'] and not report['fatal'] and len(report['groups']) == 11
+        report['all_passed'] = not report['failed'] and not report['fatal'] and len(report['groups']) == 13
         (output / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
         print('Report:', output / 'report.json')
     return 0 if report['all_passed'] else 1
