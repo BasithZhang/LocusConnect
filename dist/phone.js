@@ -461,7 +461,8 @@
       const tables = new Set(v.booths.map(b => b.table.join(',')));
       for (const o of v.obstacles || []) {
         if (tables.has(o.join(','))) continue;
-        g += '<rect x="' + u(o[0]) + '" y="' + u(o[1]) + '" width="' + u(o[2] - o[0]) + '" height="' + u(o[3] - o[1]) + '" rx="5" class="pm-desk"/>';
+        g += '<rect x="' + u(o[0]) + '" y="' + u(o[1]) + '" width="' + u(o[2] - o[0]) + '" height="' + u(o[3] - o[1]) + '" rx="5" class="pm-stage"/>' +
+          '<text x="' + u((o[0] + o[2]) / 2) + '" y="' + (u((o[1] + o[3]) / 2) + 8) + '" text-anchor="middle" class="pm-stage-label">STAGE</text>';
       }
       if (Array.isArray(v.door) && v.door.length === 2) {
         g += '<line x1="' + u(v.door[0]) + '" y1="0" x2="' + u(v.door[1]) + '" y2="0" class="pm-door"/>' +

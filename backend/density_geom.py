@@ -16,7 +16,7 @@ Point = tuple[float, float]
 class Room:
     width: float
     depth: float
-    obstacles: tuple[tuple[float, float, float, float], ...]   # (x0, y0, x1, y1): the desk and the booth tables
+    obstacles: tuple[tuple[float, float, float, float], ...]   # (x0, y0, x1, y1): the stage and the booth tables
 
     @classmethod
     def from_venue(cls, venue) -> "Room":

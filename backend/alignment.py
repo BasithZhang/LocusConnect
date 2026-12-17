@@ -10,7 +10,7 @@ and scripts send room coordinates already and are never moved. No saved alignmen
 Presets put the kit's origin on the room centre or on one of the four anchors (installed in the corners). Auto-fit
 tries every preset with the four 90-degree turns, with and without a y flip (that also covers an x flip), and shifts of
 up to SHIFT_M around each, and keeps the one that puts the most points where a person can be (inside the room, not in
-a table or the desk). Scale stays 1 unless no fit gets FIT_OK of the points in; then a few scales are tried too.
+a table or the stage). Scale stays 1 unless no fit gets FIT_OK of the points in; then a few scales are tried too.
 """
 from __future__ import annotations
 

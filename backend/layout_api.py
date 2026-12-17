@@ -3,8 +3,8 @@ client, like every other organizer route.
 
 GET  /api/layouts                -> {"active": name, "layouts": [{name, title, readonly, booths}]}
 GET  /api/layouts/{name}         -> the layout as the planner edits it (backend.layout_planner.LayoutStore.read)
-POST /api/layouts/check          {base, door, desk, booths}        -> {ok, errors, warnings, narrow, unreachable}
-POST /api/layouts/save           {name, title?, base, door, desk, booths} -> the check; 422 with errors, 409 read-only
+POST /api/layouts/check          {base, door, stage, booths}        -> {ok, errors, warnings, narrow, unreachable}
+POST /api/layouts/save           {name, title?, base, door, stage, booths} -> the check; 422 with errors, 409 read-only
 POST /api/layouts/switch         {name} -> the live crowd restarts on that layout
 """
 from __future__ import annotations

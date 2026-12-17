@@ -102,8 +102,9 @@ body:has(#page-demo:not([hidden])) .workspace-footer{display:none}
 .dm-area{fill:rgba(37,99,235,.035);stroke:rgba(37,99,235,.32);stroke-width:1.6;stroke-dasharray:7 6}
 .dm-area-on{fill:rgba(14,148,136,.12);stroke:rgba(14,148,136,.55);stroke-width:2}
 .dm-table{fill:#E4EBF4;stroke:#9DB0C6;stroke-width:2}
-.dm-desk{fill:#F1F4F8;stroke:#B9C6D6;stroke-width:2;stroke-dasharray:4 4}
-.dm-desk-label{font-size:19px;fill:#8597AD;font-weight:600}
+.dm-stage{fill:#D3DDEA;stroke:#8FA3BA;stroke-width:2}
+.dm-stage-front{stroke:#5F7794;stroke-width:6;stroke-linecap:round}
+.dm-stage-label{font-size:17px;fill:#41586F;font-weight:700;letter-spacing:3px}
 .dm-booth{font-size:23px;font-weight:700;fill:var(--navy);letter-spacing:-.2px}
 .dm-cat{font-size:16px;fill:#66788F;font-weight:550}
 .dm-anchor{fill:var(--navy);stroke:#fff;stroke-width:2}
@@ -325,7 +326,7 @@ html.demo-presenting .noise-switch button,html.demo-presenting .noise-switch-lab
 .lp-booth.is-selected .lp-table{stroke:#2563EB;stroke-width:4}
 .lp-booth.is-selected .lp-area{stroke:#2563EB}
 .lp-booth.is-unreachable .lp-area{fill:rgba(220,38,38,.10);stroke:#DC2626}
-.lp-desk{fill:#F1F4F8;stroke:#8597AD;stroke-width:2;stroke-dasharray:4 4;cursor:move}
+.lp-stage{fill:#D3DDEA;stroke:#5F7794;stroke-width:2;cursor:move}
 .lp-label{font-size:18px;font-weight:650;fill:#33475F;pointer-events:none}
 .lp-handle{fill:#fff;stroke:#2563EB;stroke-width:2;cursor:nwse-resize}
 .lp-narrow{fill:rgba(220,38,38,.32);stroke:#DC2626;stroke-width:1.5;pointer-events:none}

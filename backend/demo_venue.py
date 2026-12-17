@@ -180,6 +180,12 @@ def nearest_booth(venue: DemoVenue, x: float, y: float) -> str:
     return min(venue.booths, key=lambda b: b.area.distance_outside(x, y)).id
 
 
+def room_stage(room: dict):
+    """The stage rectangle of a room.json / layout dict: the "stage" key, or the legacy "desk" key of layouts saved
+    before the rename; None when the room has none."""
+    return room.get("stage") or room.get("desk") or None
+
+
 def load_venue(name: str = "classroom_9x7", folder: Path | None = None) -> DemoVenue:
     """venues/<name>/, or an explicit layout folder (a layout saved by the planner, backend/layout_planner.py)."""
     folder = Path(folder) if folder is not None else VENUES_DIR / name
@@ -204,7 +210,8 @@ def load_venue(name: str = "classroom_9x7", folder: Path | None = None) -> DemoV
         )
         for bid, b in _read(folder / "booths.json")["booths"].items()
     ]
-    obstacles = [Rect(*room["desk"])] if "desk" in room else []
+    stage = room_stage(room)
+    obstacles = [Rect(*stage)] if stage else []
     obstacles += [b.table for b in booths]
     return DemoVenue(
         name=room["name"],

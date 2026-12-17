@@ -3,7 +3,7 @@
 Each method turns the current positions into a density field (people per m2) and a list of hotspots:
 `make_method(name, room).analyze(points, threshold) -> Result`. Pure Python; no numpy.
 
-Points outside the room (or not finite) are dropped. Points inside a table or the desk are kept as people, but a
+Points outside the room (or not finite) are dropped. Points inside a table or the stage are kept as people, but a
 raster cell whose centre lies inside an obstacle holds 0 and never joins a hotspot region.
 """
 from __future__ import annotations

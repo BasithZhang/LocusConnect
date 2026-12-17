@@ -308,7 +308,7 @@
           '<article class="panel demo-map-panel">' +
             '<div class="demo-map-head"><div><h2>Organizer monitor</h2><p id="demo-map-sub">Classroom · 9 m × 7 m</p></div>' +
               '<div class="demo-map-tools">' +
-                '<button type="button" class="button demo-small" id="demo-edit-layout" aria-pressed="false" title="Plan the room: drag and resize booths, move the door and desk, add or remove booths, then save a named layout and run the crowd on it.">Edit layout</button>' +
+                '<button type="button" class="button demo-small" id="demo-edit-layout" aria-pressed="false" title="Plan the room: drag and resize booths, move the door and stage, add or remove booths, then save a named layout and run the crowd on it.">Edit layout</button>' +
                 '<button type="button" class="button demo-small" id="demo-uwb" aria-pressed="false" aria-controls="uwb-panel" title="Real UWB data: play a LEAPS recording as a tag in Real-time, and line the kit\'s own frame up with the room (origin, turn, flips, shift, scale).">UWB data</button>' +
                 '<div class="demo-seg demo-seg-sm" role="group" aria-label="Heatmap" id="demo-heat">' +
                   '<span class="demo-label">Heatmap</span>' +
@@ -666,8 +666,11 @@
     for (const o of v.obstacles) {
       if (tables.has(o.join(','))) continue;
       const [x0, y0, x1, y1] = o;
-      fur += '<rect x="' + u(x0) + '" y="' + u(y0) + '" width="' + u(x1 - x0) + '" height="' + u(y1 - y0) + '" rx="4" class="dm-desk"/>' +
-        '<text x="' + u((x0 + x1) / 2) + '" y="' + (u((y0 + y1) / 2) + 6) + '" text-anchor="middle" class="dm-desk-label">Desk</text>';
+      // the stage: a raised platform, a solid darker block with a heavier front edge (the side facing the room)
+      fur += '<g class="dm-stage-g"><title>Stage</title>' +
+        '<rect x="' + u(x0) + '" y="' + u(y0) + '" width="' + u(x1 - x0) + '" height="' + u(y1 - y0) + '" rx="4" class="dm-stage"/>' +
+        '<line x1="' + u(x0) + '" y1="' + u(y1) + '" x2="' + u(x1) + '" y2="' + u(y1) + '" class="dm-stage-front"/>' +
+        '<text x="' + u((x0 + x1) / 2) + '" y="' + (u((y0 + y1) / 2) + 6) + '" text-anchor="middle" class="dm-stage-label">STAGE</text></g>';
     }
     for (const b of v.booths) {
       const [x0, y0, x1, y1] = b.table;
