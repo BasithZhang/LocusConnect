@@ -22,7 +22,7 @@ def clock(app):
 
 @pytest.fixture
 def client(app):
-    with TestClient(app) as c:
+    with TestClient(app, client=("127.0.0.1", 50000)) as c:
         c.post("/api/demo/control", json={"action": "mode", "mode": "realtime"})
         yield c
 
@@ -85,7 +85,7 @@ def test_ws_attendee_gets_summary_url_after_leaving(client, app, clock):
         step(client, app, clock, {"L1": (1.0, 0.5)}, 1)
         step(client, app, clock, {}, 6)
         f = receive_until(ws, lambda f: f["summary"]["ready"])
-    assert f["summary"]["url"].startswith("/reports/me/realtime/") and f["summary"]["url"].endswith("/L1.html")
+    assert f["summary"]["url"].startswith("/reports/me/realtime/") and "/L1.html?key=" in f["summary"]["url"]
 
 
 def test_organizer_snapshot_keeps_everything(client, app, clock):

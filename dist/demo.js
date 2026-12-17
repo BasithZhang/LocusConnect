@@ -8,6 +8,17 @@
   if (!page || !root) return;
 
   const $ = id => document.getElementById(id);
+  // The organizer token (printed in the server console) for opening the organizer pages from another device: kept
+  // from the page URL (?token=) for this tab and added to /ws/demo, /api/demo/control and the other organizer
+  // requests and report links. The organizer's own computer (loopback) needs none, so the local demo is unchanged.
+  const orgToken = (() => {
+    try {
+      const t = new URLSearchParams(location.search).get('token');
+      if (t) sessionStorage.setItem('lc-organizer-token', t);
+      return t || sessionStorage.getItem('lc-organizer-token') || '';
+    } catch (_) { return ''; }
+  })();
+  const withToken = url => orgToken && url ? url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(orgToken) : url;
   const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const S = 100;                          // SVG user units per metre
   const u = m => Math.round(m * S * 10) / 10;
@@ -32,7 +43,7 @@
 
   // ------------------------------------------------------------ control API
   async function control(action, body) {
-    const r = await fetch('/api/demo/control', {
+    const r = await fetch(withToken('/api/demo/control'), {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ action }, body || {})),
     });
@@ -72,7 +83,7 @@
     clearTimeout(retryTimer);
     let ws;
     try {
-      ws = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/ws/demo');
+      ws = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + withToken('/ws/demo'));
     } catch (_) { scheduleReconnect(); return; }
     socket = ws;
     ws.onopen = () => { retryMs = 1000; state.connected = true; renderConnection(); };
@@ -1204,6 +1215,7 @@
       return () => listeners.delete(fn);
     },
     control,
+    withToken,
     say,
     render: () => { if (state.snapshot) renderFeed(state.snapshot); },
     lanUrl,

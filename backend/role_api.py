@@ -5,7 +5,6 @@ code), report pages and downloads, links and the events list. `register_roles` i
 from __future__ import annotations
 
 import asyncio
-import hmac
 import json
 import os
 import sys
@@ -15,7 +14,8 @@ from urllib.parse import quote
 from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
-from backend.attendee_api import CLOSE_KEY, QUEUE_LEN, SEND_TIMEOUT_S, DemoStream, _run_both, _until_disconnect
+from backend.attendee_api import (CLOSE_KEY, LOOPBACK, ORGANIZER_ONLY, QUEUE_LEN, SEND_TIMEOUT_S,  # noqa: F401
+                                  DemoStream, _run_both, _until_disconnect, is_loopback, is_organizer, token_ok)
 from backend.attendee import MODES, TAG_SHOW_S, DemoHub
 from backend.demo_venue import ROOT
 from backend.report_archive import BOOTH_ID_RE, person_key
@@ -23,10 +23,6 @@ from backend.report_html import render
 from backend.roles import check_code, exhibitor_frame
 
 TAG_MAX = 32
-# Organizer routes (links with every booth code, the events list, the event report) answer the organizer's own
-# computer (a loopback client) or a request with ?token=<the organizer token printed in the console at start>.
-LOOPBACK = frozenset({"127.0.0.1", "::1", "::ffff:127.0.0.1"})
-ORGANIZER_ONLY = "Organizer only. Open the organizer link printed in the server console, or use this computer."
 EXHIBITOR_HTML = ROOT / "dist" / "exhibitor.html"
 NOT_VALID = "This exhibitor link is not valid. Ask the organizer for your booth's QR code."
 REFUSED_PAGE = ("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" "
@@ -35,18 +31,6 @@ REFUSED_PAGE = ("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">
                 "margin:40px auto;padding:0 20px\"><h1>Exhibitor link</h1><p id=\"ex-not-valid\">" + NOT_VALID
                 + "</p><p><a href=\"/\" title=\"Go to the LocusConnect start page.\">Go to the start page</a>"
                 "</p></main></body></html>")
-
-
-def token_ok(token: str | None, organizer_token: str) -> bool:
-    return token is not None and hmac.compare_digest(token.encode("utf-8"), organizer_token.encode("utf-8"))
-
-
-def is_organizer(request: Request, token: str | None, organizer_token: str) -> bool:
-    """The right token, or a loopback client. Starlette's TestClient reports the host "testclient", which is
-    deliberately not loopback: tests that play the organizer's computer pass client=("127.0.0.1", port)."""
-    if token_ok(token, organizer_token):
-        return True
-    return request.client is not None and request.client.host in LOOPBACK
 
 
 def _cli_arg(argv: list[str], name: str) -> str | None:
@@ -122,7 +106,8 @@ def register_roles(application: FastAPI, hub: DemoHub, stream: DemoStream) -> No
         people = []
         if eid:
             tags = sorted(st.summarised) if current and eid == st.event_id else []
-            people = [{"tag": t, "url": f"/reports/me/{mode}/{eid}/{quote(t, safe='')}.html"} for t in tags]
+            people = [{"tag": t, "url": f"/reports/me/{mode}/{eid}/{quote(t, safe='')}.html"
+                                       f"?key={hub.summary_key(mode, eid, t)}"} for t in tags]
         return {"id": eid, "started": ev.get("started"), "ended": ev.get("ended"), "ended_by": ev.get("ended_by"),
                 "people": ev.get("people"),
                 "report": f"/reports/event/{mode}/{eid}.html" if "event" in on_disk else None,
@@ -213,13 +198,20 @@ def register_roles(application: FastAPI, hub: DemoHub, stream: DemoStream) -> No
                                 f"code={code}", hub.venue)
 
     @application.get("/reports/me/{mode}/{event_id}/{rest:path}")
-    async def report_me(mode: str, event_id: str, rest: str, download: int = 0):
+    async def report_me(request: Request, mode: str, event_id: str, rest: str, download: int = 0,
+                        key: str | None = None, token: str | None = None):
         tag, fmt = _split(rest)
         if not 1 <= len(tag) <= TAG_MAX:
             raise HTTPException(status_code=404, detail="Report not found.")
+        # The key reaches only this person, on their own /ws/attendee?tag= stream; the organizer may open it too.
+        key_valid = hub.summary_key_ok(mode, event_id, tag, key)
+        if not key_valid and not is_organizer(request, token, hub.organizer_token):
+            raise HTTPException(status_code=403, detail="This summary link is not valid.")
+        keep = f"key={key}" if key_valid else (f"token={quote(token, safe='')}" if token_ok(token, hub.organizer_token)
+                                               else "")
         return _report_response(hub.archive.read(mode, event_id, person_key(tag)), "person", fmt, bool(download),
                                 f"locusconnect-me-{event_id}", f"/reports/me/{mode}/{event_id}/{quote(tag, safe='')}",
-                                "", hub.venue)
+                                keep, hub.venue)
 
     @application.websocket("/ws/attendee")
     async def attendee_ws(websocket: WebSocket):

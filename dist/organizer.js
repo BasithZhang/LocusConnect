@@ -6,18 +6,7 @@
   const demo = window.LocusDemo;
   if (!demo) return;
   const $ = id => document.getElementById(id);
-  // The organizer token (printed in the server console) for opening this page from another device: kept from the
-  // page URL (?token=) for this tab and added to every organizer request and event report link. The organizer's own
-  // computer (loopback) needs none.
-  const orgToken = (() => {
-    try {
-      const t = new URLSearchParams(location.search).get('token');
-      if (t) sessionStorage.setItem('lc-organizer-token', t);
-      return t || sessionStorage.getItem('lc-organizer-token') || '';
-    } catch (_) { return ''; }
-  })();
-  const withToken = u => orgToken && u ? u + (u.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(orgToken) : u;
-  demo.withToken = withToken;
+  const withToken = demo.withToken;       // demo.js: adds the organizer token when the page URL has one
   const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const fin = v => typeof v === 'number' && Number.isFinite(v);
   const hhmm = t => fin(t) ? new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';

@@ -6,6 +6,8 @@ Plain object; the FastAPI routes and the 4 Hz loop live in attendee_api.py and a
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 import math
 import os
@@ -33,6 +35,7 @@ from backend.presence import PresenceEvent, PresenceTracker, Visit
 
 Mode = Literal["simulation", "realtime"]
 MODES = ("simulation", "realtime")
+SECRET_FILE = "report-secret.key"
 
 FRESH_S = 1.0          # a position counts while at most this old
 CLOCK_TOLERANCE_S = 5.0  # sender time further than this from arrival -> use arrival
@@ -157,6 +160,7 @@ class DemoHub:
         self.archive = ReportArchive(self.root)
         self.codes: dict[str, str] = new_codes(b.id for b in venue.booths)   # exhibitor codes, per server start
         self.organizer_token: str = secrets.token_urlsafe(18)   # organizer routes from the network, per server start
+        self._summary_secret: bytes | None = None                # personal-summary link keys; see _secret()
         self._items: dict[str, list[dict]] = {}   # booth -> visible reviews and photos this event (per frame)
         self.ach: float = ACH_DEFAULT          # ventilation (air changes per hour): a room property, kept across Reset
 
@@ -442,10 +446,43 @@ class DemoHub:
                 if ev is None or ev.ended is not None or ev.so_far() == 0:
                     continue
                 self.mode = mode          # end_event works on the current mode; set directly, so no auto-reset
-                done.append(self.end_event(now, by))
+                try:                      # one mode's failure must not lose the other mode's event
+                    done.append(self.end_event(now, by))
+                except Exception:
+                    log.exception("Ending the %s event (%s) failed", mode, by)
         finally:
             self.mode = keep
         return done
+
+    def _secret(self) -> bytes:
+        """The key for personal-summary links, kept next to the reports (report-secret.key, created once with owner-only
+        permissions where the OS supports it), so archived summaries still open after a restart. If it cannot be
+        stored, a per-start key is used and old personal links stop working at the next restart."""
+        if self._summary_secret is None:
+            path = self.root / SECRET_FILE
+            try:
+                self._summary_secret = bytes.fromhex(path.read_text("ascii").strip())
+            except (OSError, ValueError):
+                key = secrets.token_bytes(32)
+                try:
+                    self.root.mkdir(parents=True, exist_ok=True)
+                    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                    with os.fdopen(fd, "w", encoding="ascii") as f:
+                        f.write(key.hex())
+                except FileExistsError:
+                    key = bytes.fromhex(path.read_text("ascii").strip())
+                except OSError:
+                    log.warning("Could not store %s: personal summary links expire on restart", path)
+                self._summary_secret = key
+        return self._summary_secret
+
+    def summary_key(self, mode: str, event_id: str, tag: str) -> str:
+        """HMAC-SHA256 of the server secret over "mode/event/tag", hex, first 16 characters."""
+        return hmac.new(self._secret(), f"{mode}/{event_id}/{tag}".encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+
+    def summary_key_ok(self, mode: str, event_id: str, tag: str, key: str | None) -> bool:
+        return key is not None and hmac.compare_digest(key.encode("utf-8"),
+                                                       self.summary_key(mode, event_id, tag).encode("utf-8"))
 
     def set_ventilation(self, ach) -> None:
         RoomAir(1.0).set_ach(ach)          # validates (ValueError)
@@ -458,7 +495,8 @@ class DemoHub:
         st = self._st
         if tag is None or tag not in st.summarised or st.event_id is None:
             return None
-        return f"/reports/me/{self.mode}/{st.event_id}/{quote(tag, safe='')}.html"
+        key = self.summary_key(self.mode, st.event_id, tag)
+        return f"/reports/me/{self.mode}/{st.event_id}/{quote(tag, safe='')}.html?key={key}"
 
     def event_info(self) -> dict:
         st = self._st

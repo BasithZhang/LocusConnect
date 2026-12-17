@@ -440,12 +440,20 @@ every page labels them that way, with the assumptions one click away.
 position or tag). `/ws/exhibitor` and the exhibitor API carry counts for one booth only, with no positions and no tag ids,
 and the event and booth reports hold no tag ids and no paths (checked in tests). The exhibitor code is a new random
 6-character code per server start, checked on every request and socket; a socket whose code is no longer valid is closed.
-No accounts or passwords: this is a demo. The organizer routes (`/api/demo/links` with every booth's code, `/api/demo/events`
-and the event report) answer the server's own computer, or a request carrying the organizer token, a random token per
-server start printed in the console with the organizer link; anyone else gets 403. Other routes stay open to anyone who
-can reach the server: the organizer's live view and controls (`/ws/demo`, `/api/demo/control`), and a personal summary
-to anyone who knows the tag and the event id. In Real-time `/api/attendee/people` lists no tags. With
-`LOCUSCONNECT_HOST=0.0.0.0`, keep the server on a network you trust.
+No accounts or passwords: this is a demo. The organizer routes (the live view `/ws/demo` with every tag and position,
+the controls `/api/demo/control`, `/api/demo/links` with every booth's code, `/api/demo/events` and the event report)
+answer the server's own computer (a loopback client: 127.0.0.1 or ::1), or a request carrying the organizer token, a
+random token per server start printed in the console with the organizer link. Anyone else gets 403, or the socket is
+closed with 1008. In Real-time `/api/attendee/people` lists no tags. A personal summary
+(`/reports/me/<mode>/<event>/<tag>.html`) needs its `key`, an HMAC of the tag, event and mode with a server secret
+(`report-secret.key` in the attendee folder, created once, so archived summaries keep opening after a restart). The key
+is sent only on that person's own `/ws/attendee?tag=` stream; the organizer's computer or token also opens it.
+
+**Caution.** A tunnel or reverse proxy on the same machine (ngrok, cloudflared, nginx) makes every client look like
+loopback, so the gate lets everyone in. Do not put one in front of the server, or bind it to a different host. With
+`LOCUSCONNECT_HOST=0.0.0.0`, keep the server on a network you trust and check the firewall. One gap remains, because
+this project has no login system: anyone who already knows a real tag id can open that tag's live attendee stream
+(`/ws/attendee?tag=`), with its position and, after it leaves, its summary link.
 
 **UWB noise per app.** Organizer and the dashboard's Attendee page: the **UWB noise** On/Off switch (the whole room).
 Exhibitor app: a read-only chip (its numbers are counts only). Stand-alone Attendee app: a read-only chip ("Set by the
