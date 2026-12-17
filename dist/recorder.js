@@ -1,4 +1,4 @@
-// Live demo recording (#demo): "● Record" beside the run controls, in Simulation and Real-time (LEAPS CSV replays
+// Live demo recording (#demo): "● Record" on the run-controls line, in Simulation and Real-time (LEAPS CSV replays
 // included). "■ Stop" asks for a name and saves the recording for Venue replay; "● REC 02:13" shows while recording
 // (event time: a x5 run counts x5). The fog node records (backend/recordings.py); this file only sends the controls
 // and reads the "recording" field of each /ws/demo frame.
@@ -13,8 +13,12 @@
 
   function build() {
     if (btn) return true;
-    const end = $('demo-end-event');
-    if (!end) return false;
+    // on the run-controls line (dist/ffwd-analysis.js: speed and Stop & analyse), so the bar keeps one row at 1920
+    const row = document.querySelector('#page-demo .demo-runrow');
+    if (!row) return false;
+    const box = document.createElement('span');
+    box.className = 'demo-recbox';
+    row.append(box);
     ind = document.createElement('span');
     ind.className = 'demo-rec-ind';
     ind.id = 'demo-rec-ind';
@@ -26,7 +30,7 @@
     btn.id = 'demo-rec';
     btn.textContent = '● Record';
     btn.title = 'Record this mode (Simulation or Real-time) to replay and analyse it later in Venue replay.';
-    end.before(btn, ind);
+    box.append(ind, btn);
     btn.addEventListener('click', onClick);
     return true;
   }
