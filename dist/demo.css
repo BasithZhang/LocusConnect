@@ -76,9 +76,9 @@ body:has(#page-demo:not([hidden])) .workspace-footer{display:none}
 #demo-followed{display:flex;flex-direction:column;gap:2px}
 #demo-followed strong{font-size:18px;color:var(--navy);letter-spacing:-.3px}
 .demo-muted{color:var(--muted)}
-.demo-legend{list-style:none;margin:0;padding:0;display:grid;gap:5px;color:#3C5573;font-size:11px}
-.demo-legend li{display:flex;align-items:center;gap:8px}
-.demo-legend i{width:14px;height:14px;flex-shrink:0;display:inline-block;border-radius:50%}
+.demo-legend,.demo-intents{list-style:none;margin:0;padding:0;display:grid;gap:5px;color:#3C5573;font-size:11px}
+.demo-legend li,.demo-intents li{display:flex;align-items:center;gap:8px}
+.demo-legend i,.demo-intents i{width:14px;height:14px;flex-shrink:0;display:inline-block;border-radius:50%}
 .lg-actual{background:var(--blue);box-shadow:inset 0 0 0 2px #fff,0 0 0 1px var(--blue)}
 .lg-sim{background:#fff;border:2.5px solid var(--blue)}
 .lg-follow{background:#fff;border:2.5px solid var(--blue);box-shadow:0 0 0 2px #fff,0 0 0 4px var(--coral)}
@@ -365,7 +365,7 @@ html.demo-presenting .noise-switch button,html.demo-presenting .noise-switch-lab
 .demo-ramp-chip{background:#FFF6E5;color:#8A5A00;border-color:#F2D9A6}
 .dm-tag .dm-intent{fill:none;stroke-width:5;pointer-events:none}
 .demo-intents{margin-top:6px}
-.lg-intent{background:transparent!important;border:3px solid currentColor;border-radius:50%}
+.demo-intents .lg-intent{background:transparent;border:3px solid currentColor;box-sizing:border-box}
 .is-pitch{--ic:#7C3AED}.is-talker{--ic:#D97706}.is-browser{--ic:#0891B2}.is-goal{--ic:#DC2626}.is-social{--ic:#16A34A}
 .dm-intent.is-pitch,.dm-intent.is-talker,.dm-intent.is-browser,.dm-intent.is-goal,.dm-intent.is-social{stroke:var(--ic)}
 .lg-intent.is-pitch,.lg-intent.is-talker,.lg-intent.is-browser,.lg-intent.is-goal,.lg-intent.is-social{color:var(--ic)}

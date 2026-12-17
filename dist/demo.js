@@ -291,7 +291,7 @@
                   '<li><i class="lg-follow"></i>Followed · drag to move</li><li><i class="lg-truth"></i>True position</li>' +
                   '<li title="With UWB noise On each dot shows a smoothed estimate of where the person is; the faint small dot is the raw, noisy UWB reading. Density, alerts and visits use the readings, not the smoothing."><i class="lg-raw"></i>Raw UWB reading (noise On); the dot is smoothed</li>' +
                   '<li><i class="lg-area"></i>Booth presence area</li><li><i class="lg-anchor"></i>UWB anchor</li></ul>' +
-                  '<ul class="demo-legend demo-intents" id="demo-intents" aria-label="Intentions"></ul>' +
+                  '<ul class="demo-intents" id="demo-intents" aria-label="Intentions"></ul>' +
                   '<div class="demo-heat-key" id="demo-heat-key"></div></div>' +
                 '<div class="demo-side-block" id="demo-safety-block"><span class="mini-label">SAFETY</span>' +
                   '<span class="demo-density" id="demo-density">' +
@@ -727,14 +727,19 @@
     if (document.activeElement !== people && fin(sim.people) && sim.people >= 1) people.value = sim.people;
     people.disabled = rt && !s.sources.simulated;
     const target = fin(sim.people) ? sim.people : null;
-    $('demo-levels').querySelectorAll('[data-level]').forEach(b => {
-      b.setAttribute('aria-pressed', String(Number(b.dataset.level) === target));
-      b.disabled = people.disabled;
-    });
+    const lk = target + '|' + people.disabled;
+    if (lk !== levelKey) {     // only touch the DOM when it changes (the bar renders 10 times a second)
+      levelKey = lk;
+      $('demo-levels').querySelectorAll('[data-level]').forEach(b => {
+        b.setAttribute('aria-pressed', String(Number(b.dataset.level) === target));
+        b.disabled = people.disabled;
+      });
+    }
     renderRamp(s);
   }
 
   // Crowd level: the simulator moves towards the new target gradually; show "Filling up… 34 → 60" until it is there.
+  let levelKey = '', rampKey = '', intentKey = '';
   function crowdCount(s) {
     const truth = s.truth || [];
     return truth.length ? truth.length : (s.tags || []).filter(t => t.kind === 'simulated').length;
@@ -750,9 +755,11 @@
     const el = $('demo-level-status');
     const r = state.ramp, now = crowdCount(s);
     if (r && (Math.abs(now - r.to) <= 1 || (r.from !== null && (r.to - r.from) * (r.to - now) < 0))) state.ramp = null;
-    if (!state.ramp) { el.hidden = true; return; }
-    el.hidden = false;
-    el.textContent = (now < r.to ? 'Filling up… ' : 'Emptying… ') + now + ' → ' + r.to;
+    const text = state.ramp ? (now < r.to ? 'Filling up… ' : 'Emptying… ') + now + ' → ' + r.to : '';
+    if (text === rampKey) return;
+    rampKey = text;
+    el.hidden = !text;
+    el.textContent = text;
     el.title = 'People in the room now → the crowd level you picked. It changes gradually.';
   }
 
@@ -907,10 +914,13 @@
 
   function renderIntentLegend(intentOf) {
     const el = $('demo-intents');
-    $('demo-intent').checked = state.showIntent;
-    if (!state.showIntent || !intentOf.size) { el.hidden = true; el.innerHTML = ''; return; }
     const n = {};
     for (const k of intentOf.values()) n[k] = (n[k] || 0) + 1;
+    const key = state.showIntent + JSON.stringify(n);
+    if (key === intentKey) return;   // only touch the DOM when the counts change
+    intentKey = key;
+    $('demo-intent').checked = state.showIntent;
+    if (!state.showIntent || !intentOf.size) { el.hidden = true; el.innerHTML = ''; return; }
     el.hidden = false;
     el.innerHTML = Object.keys(INTENTS).map(k => '<li title="' + esc(INTENTS[k].tip) + '"><i class="lg-intent is-' + k + '"></i>' +
       esc(INTENTS[k].name) + ' <span class="demo-muted">' + (n[k] || 0) + '</span></li>').join('');
