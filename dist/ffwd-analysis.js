@@ -147,7 +147,7 @@
       const data = await r.json().catch(() => null);
       if (!r.ok) throw new Error((data && typeof data.detail === 'string') ? data.detail : 'Stop & analyse failed (' + r.status + ')');
       demo.say('Run stopped. The analysis and the reports are ready.', false);
-      show(data);
+      show(data, true);
     } catch (e) {
       demo.say(e.message, true);
     } finally {
@@ -198,7 +198,8 @@
 
   function section(title, body) { return '<section class="an-sec"><h3>' + esc(title) + '</h3>' + body + '</section>'; }
 
-  function show(data) {
+  // fresh: just stopped (suggested layouts start working out at once); otherwise they show if already worked out
+  function show(data, fresh) {
     const an = data && data.analysis;
     if (!an) return;
     let el = $('an-view');
@@ -262,6 +263,7 @@
           '<button type="button" class="button demo-small" data-an-close id="an-close" title="Close the analysis and go back to the live map (Esc).">Close</button></div></header>' +
         (hintOff ? '' : '<aside class="howto" id="an-hint" aria-label="How to read the analysis"><span class="howto-text"><strong>How to read this</strong> ' + esc(HINT) + '</span><button type="button" class="howto-hide" id="an-hint-hide" title="Hide this hint">Hide</button></aside>') +
         '<section class="an-sec an-suggest"><h3>Suggestions</h3><ul class="an-list">' + an.suggestions.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></section>' +
+        '<section class="an-sec an-sugg" id="an-sugg" aria-live="polite"></section>' +
         '<div class="an-grid"><div class="an-mapcol">' + mapSvg(data) +
           '<p class="an-key"><span class="an-k an-k-dwell"></span>Where people stood (darker: longer) <span class="an-k an-k-bn"></span>Bottleneck <span class="an-k an-k-stuck"></span>Stuck spot</p></div>' +
         '<div class="an-col">' + section('Bottlenecks', bn) + section('Stuck and near-stuck spots', stuck) + section('Booths that blocked each other', bl) + '</div></div>' +
@@ -269,6 +271,7 @@
         section('Crowded time', crowded) +
         section('What each kind of visitor got', intents) +
       '</div>';
+    if (window.LocusSuggest && $('an-sugg')) window.LocusSuggest.mount($('an-sugg'), data, !!fresh);
     el.hidden = false;
     open = true;
     const closeBtn = $('an-close');

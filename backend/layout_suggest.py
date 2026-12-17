@@ -36,6 +36,7 @@ CORNER_M = 0.4          # a new or moved door keeps this far from a corner
 NEAR_M = 2.5            # a booth's crowd within this of a door is in the way
 WIDE_DOORS = (1.6, 2.2)
 SHIFT_MAX = 0.6         # an aisle move shifts a booth at most this far
+QUEUE_AISLE_M = 1.2     # a cordon goes only where the aisle beyond it stays this wide
 BEAT = 0.97             # a suggestion scores at least 3 % better than the layout as it is
 EPS = 1e-6
 # trial metrics in the score: weight and a floor (added to both sides, so a zero never divides)
@@ -348,26 +349,29 @@ def gen_booth_away(plan: Plan, ctx: Context):
         st = near(rect_gap(b.area, plan.stage), 1.5) * 0.5 if plan.stage is not None else 0.0
         return (ctx.load.get(b.id, 0.0) + 0.01) * (near(d, 3.0) + st)
 
-    target = max(plan.booths, key=priority)
-    if priority(target) <= 0:
-        return []
     here = _entry_cost(plan, ctx)
-    scored = []
-    for other in plan.booths:
-        if other.id == target.id or not _same_size(target, other):
+    for target in sorted(plan.booths, key=priority, reverse=True)[:3]:    # the busiest one that can move
+        if priority(target) <= 0:
+            break
+        scored = []
+        for other in plan.booths:
+            if other.id == target.id or not _same_size(target, other):
+                continue
+            p = _swap(plan, target.id, other.id)
+            cost = _entry_cost(p, ctx)
+            if cost < here - 1e-3 and ctx.ok(p):
+                scored.append((cost, other, p))
+        if not scored:
             continue
-        p = _swap(plan, target.id, other.id)
-        cost = _entry_cost(p, ctx)
-        if cost < here - 1e-3 and ctx.ok(p):
-            scored.append((cost, other, p))
-    scored.sort(key=lambda t: t[0])
-    out = []
-    for _, other, p in scored[:2]:
-        where = "the door" if len(plan.doors) == 1 else "the entrance"
-        out.append((p, [f"Swap {target.name} with {other.name}: {target.name}, busy beside {where}, moves to "
-                        f"{other.name}'s place and the quieter {other.name} takes its spot."],
-                    f"{target.name} moved away"))
-    return out
+        scored.sort(key=lambda t: t[0])
+        out = []
+        for _, other, p in scored[:2]:
+            where = "the door" if len(plan.doors) == 1 else "the entrance"
+            out.append((p, [f"Swap {target.name} with {other.name}: {target.name}, busy beside {where}, moves to "
+                            f"{other.name}'s place and the quieter {other.name} takes its spot."],
+                        f"{target.name} moved away"))
+        return out
+    return []
 
 
 def gen_booth_apart(plan: Plan, ctx: Context):
@@ -465,30 +469,30 @@ def gen_queue_line(plan: Plan, ctx: Context):
     ent = ctx.entrances(plan)
     if not ent:
         return []
-    target = max(plan.booths, key=lambda b: (ctx.load.get(b.id, 0.0) + 0.01)
-                 * near(min(rect_dist(b.area, p) for p in ent), 4.0))
-    a, t = target.area, target.table
-    sides = {"front": ((a[0], a[1] - 0.1), (a[2], a[1] - 0.1)), "back": ((a[0], a[3] + 0.1), (a[2], a[3] + 0.1)),
-             "left": ((a[0] - 0.1, a[1]), (a[0] - 0.1, a[3])), "right": ((a[2] + 0.1, a[1]), (a[2] + 0.1, a[3]))}
-    touch = {"front": abs(t[3] - a[1]) < 0.05, "back": abs(t[1] - a[3]) < 0.05,
-             "left": abs(t[2] - a[0]) < 0.05, "right": abs(t[0] - a[2]) < 0.05}
-    scored = []
-    for k, (p0, p1) in sides.items():
-        if touch[k]:
-            continue
-        mid = ((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2)
-        scored.append((min(math.dist(mid, e) for e in ent), k, (p0, p1)))
-    scored.sort()
-    out = []
+    order = sorted(plan.booths, key=lambda b: (ctx.load.get(b.id, 0.0) + 0.01)
+                   * near(min(rect_dist(b.area, p) for p in ent), 4.0), reverse=True)
     words = {"front": "front", "back": "back", "left": "left side", "right": "right side"}
-    for _, k, (p0, p1) in scored[:2]:
-        pts = ((r3(p0[0]), r3(p0[1])), (r3(p1[0]), r3(p1[1])))
-        p = replace(plan, barriers=plan.barriers + (pts,))
-        if ctx.ok(p):
-            out.append((p, [f"Put a cordon along the {words[k]} of {target.name}'s visitor area: its queue stays out "
-                            f"of the way in."], f"Cordon at {target.name}"))
-            break
-    return out
+    for target in order[:3]:
+        a, t = target.area, target.table
+        sides = {"front": ((a[0], a[1] - 0.1), (a[2], a[1] - 0.1)), "back": ((a[0], a[3] + 0.1), (a[2], a[3] + 0.1)),
+                 "left": ((a[0] - 0.1, a[1]), (a[0] - 0.1, a[3])), "right": ((a[2] + 0.1, a[1]), (a[2] + 0.1, a[3]))}
+        touch = {"front": abs(t[3] - a[1]) < 0.05, "back": abs(t[1] - a[3]) < 0.05,
+                 "left": abs(t[2] - a[0]) < 0.05, "right": abs(t[0] - a[2]) < 0.05}
+        outward = {"front": (1, -1), "back": (1, 1), "left": (0, -1), "right": (0, 1)}
+        scored = []
+        for k, (p0, p1) in sides.items():
+            if touch[k] or _free_run(plan, a, *outward[k], target.id) < QUEUE_AISLE_M:
+                continue                     # a cordon in a narrow aisle would only narrow it more
+            mid = ((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2)
+            scored.append((min(math.dist(mid, e) for e in ent), k, (p0, p1)))
+        scored.sort()
+        for _, k, (p0, p1) in scored[:2]:
+            pts = ((r3(p0[0]), r3(p0[1])), (r3(p1[0]), r3(p1[1])))
+            p = replace(plan, barriers=plan.barriers + (pts,))
+            if ctx.ok(p):
+                return [(p, [f"Put a cordon along the {words[k]} of {target.name}'s visitor area: its queue stays "
+                             f"out of the way in."], f"Cordon at {target.name}")]
+    return []
 
 
 def _dead_end_sides(plan: Plan, r) -> int:
@@ -637,7 +641,9 @@ def candidates(plan: Plan, analysis: dict, base: str, most: int = MAX_TRIED) -> 
     for dk in DOOR_GROUP:
         for _, dp, dmoves, dlabel in singles[dk][:1]:
             sub = Context(dp, analysis, base_warnings=ctx.base_warnings)
-            for bk in BOOTH_GROUP:
+            if dk == "exit":                    # the new entrance can move or widen too
+                sub.jam_door = next((i for i, d in enumerate(dp.doors) if d.role == "entrance"), None)
+            for bk in BOOTH_GROUP + (("door_move", "door_widen") if dk == "exit" else ()):
                 for p, moves, label in GENERATORS[bk](dp, sub)[:1]:
                     if ctx.ok(p):
                         pool.append(((dk, bk), p, dmoves + moves, f"{dlabel} + {label}"))

@@ -27,8 +27,8 @@ from backend.layout_suggest import MAX_TRIED, candidates, mean_runs, rank
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "layout_suggest.py"
-TRIAL_S = 120.0          # simulated seconds per trial (about 25 s on the weak PC at 75 people)
-WARMUP_S = 45.0
+TRIAL_S = 100.0          # simulated seconds per trial: about 20 s on the weak PC at 75 people, 10 trials in ~3.5 min
+WARMUP_S = 40.0
 SEEDS = (1, 2)
 DENSITY_EVERY_S = 0.5
 log = logging.getLogger(__name__)
