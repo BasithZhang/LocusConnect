@@ -86,6 +86,15 @@ def _event(snap: dict) -> dict:
     return {"id": ev.get("id"), "started": ev.get("started"), "ended": ev.get("ended")}
 
 
+def _queue(snap: dict, booth_id: str) -> dict:
+    """Aggregate only: how many wait beside the booth and a rough wait (queue x average dwell), never who."""
+    row = next((r for r in (snap.get("stats") or {}).get("booths", []) if r.get("id") == booth_id), {})
+    queue = int(row.get("queue") or 0)
+    dwell = row.get("avg_dwell_s")
+    wait = max(1, round(queue * dwell / 60)) if queue and isinstance(dwell, (int, float)) and dwell > 0 else None
+    return {"queue": queue, "wait_min": wait}
+
+
 def attendee_frame(snap: dict, tag: str | None, summary_url: str | None) -> dict:
     me = None
     if tag is not None:
@@ -110,7 +119,7 @@ def attendee_frame(snap: dict, tag: str | None, summary_url: str | None) -> dict
         "events": [{"kind": e["kind"], "tag": e["tag"], "booth_id": e["booth_id"], "t": e["t"]}
                    for e in snap.get("events", []) if tag is not None and e.get("tag") == tag],
         "booths": [{"id": b["id"], "people": b["people"], "visits": b["visits"], "stars_avg": b["stars_avg"],
-                    "stars_n": b["stars_n"]} for b in snap.get("booths", [])],
+                    "stars_n": b["stars_n"], **_queue(snap, b["id"])} for b in snap.get("booths", [])],
         "feed": [{"type": f.get("type"), "id": f.get("id"), "booth_id": f.get("booth_id"), "stars": f.get("stars"),
                   "text": f.get("text"), "t": f.get("t"), "url": f.get("url"),
                   "mine": tag is not None and f.get("tag") == tag} for f in snap.get("feed", [])],
@@ -122,6 +131,7 @@ def attendee_frame(snap: dict, tag: str | None, summary_url: str | None) -> dict
                  "air": {"air": air.get("air"), "co2_ppm": air.get("co2_ppm"), "temp_c": air.get("temp_c"),
                          "estimated": True, "assumptions": list(air.get("assumptions", []))}},
         "event": _event(snap),
+        "clock": snap.get("clock"),
         "summary": {"ready": summary_url is not None, "url": summary_url},
     }
 
@@ -140,6 +150,7 @@ def exhibitor_frame(snap: dict, booth_id: str, items: list[dict], report_url: st
         "noise": snap.get("noise"),
         "booth": {"id": booth_id, "name": names.get(booth_id, booth_id)},
         "event": {"id": ev["id"], "started": ev["started"], "ended": ev["ended"], "report": report_url},
+        "clock": snap.get("clock"),
         "now": {"visitors": row.get("now", 0), "queue": row.get("queue", 0)},
         "so_far": {"visits": row.get("visits", 0), "stoppers": row.get("stoppers", 0),
                    "passers": row.get("passers", 0), "conversion": row.get("conversion"),

@@ -169,7 +169,8 @@ def test_attendee_people_lists_no_tags_in_realtime(client, app, clock):
     assert "A1" not in json.dumps(data) and "B1" not in json.dumps(data)
 
 
-def test_attendee_people_lists_ids_without_positions_in_simulation(client, app, clock):
+def test_attendee_people_lists_no_tags_in_simulation_either(client, app, clock):
+    """Attendees never see each other: even in the Simulation the phone gets no list of people."""
     control(client, action="mode", mode="simulation")
     for _ in range(4):
         r = client.post("/api/positions/ingest", json={"source": "s", "kind": "simulated", "positions": [
@@ -178,8 +179,8 @@ def test_attendee_people_lists_ids_without_positions_in_simulation(client, app, 
         client.portal.call(app.state.demo_stream.frame)
         clock[0] += 0.25
     data = client.get("/api/attendee/people").json()
-    assert data["listed"] is True and data["present"] == ["S1", "S2"] and data["left"] == []
-    assert '"x"' not in json.dumps(data) and '"y"' not in json.dumps(data)
+    assert data == {"mode": "simulation", "listed": False, "present": [], "left": []}
+    assert "S1" not in json.dumps(data) and "S2" not in json.dumps(data)
 
 
 def test_events_list_current_and_past(client, app, clock):
@@ -373,3 +374,36 @@ def test_end_live_events_one_mode_failing_does_not_skip_the_other(tmp_path):
     ids = hub.end_live_events(t, by="shutdown")
     assert len(ids) == 1 and hub.archive.events("realtime")[0]["ended_by"] == "shutdown"
     assert hub.mode == "realtime"
+
+
+def test_venue_carries_booth_details_and_the_talk_schedule(client):
+    booths = {b["id"]: b for b in client.get("/api/demo/venue").json()["booths"]}
+    assert all(b["team"] and b["highlights"] and b["tags"] for b in booths.values())
+    talks = booths["startup"]["schedule"]
+    assert talks and set(talks[0]["captions"]) == {"en", "zh", "id"} and talks[0]["start"] == "10:00"
+    assert booths["edgemind"]["schedule"] == []
+
+
+def test_snapshot_clock_simulation_plays_the_day_from_the_first_talk(client, app, clock):
+    control(client, action="mode", mode="simulation")
+    step(client, app, clock, {"S1": (3.0, 1.5)}, 1)
+    first = app.state.attendee.day_clock(clock[0])
+    assert first["source"] == "sim" and first["speed"] == 4.0 and 36000 <= first["day_s"] < 36020
+    step(client, app, clock, {"S1": (3.0, 1.5)}, 5)
+    later = app.state.attendee.day_clock(clock[0])
+    assert later["day_s"] - first["day_s"] == pytest.approx(5 * 4.0, abs=0.5)
+
+
+def test_realtime_clock_is_the_wall_clock(client, app, clock):
+    c = app.state.attendee.day_clock(clock[0])
+    assert c["source"] == "wall" and c["speed"] == 1.0 and 0 <= c["day_s"] < 86400
+
+
+def test_attendee_frame_has_clock_and_only_aggregate_booth_numbers(client, app, clock):
+    from backend.roles import attendee_frame
+    step(client, app, clock, {"A1": (3.0, 1.5), "B1": (6.0, 4.0)}, 1)
+    snap = app.state.attendee.snapshot(clock[0])
+    frame = attendee_frame(snap, "A1", None)
+    assert frame["clock"] == snap["clock"]
+    assert frame["me"]["tag"] == "A1" and "B1" not in json.dumps(frame)
+    assert all(set(b) == {"id", "people", "visits", "stars_avg", "stars_n", "queue", "wait_min"} for b in frame["booths"])

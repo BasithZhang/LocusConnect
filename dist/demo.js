@@ -286,6 +286,13 @@
               '</svg><span class="demo-offline" id="demo-offline" hidden>Disconnected · reconnecting…</span></div>' +
               '<aside class="demo-map-side" aria-label="Map legend and followed person">' +
                 '<div class="demo-side-block"><span class="mini-label">FOLLOWED</span><div id="demo-followed">Nobody yet</div></div>' +
+                '<div class="demo-side-block" id="demo-visitor-block"><span class="mini-label">PHONE AS A VISITOR</span>' +
+                  '<p class="demo-muted" id="demo-visitor-hint">Phones never list other people. Open one phone as a simulated visitor.</p>' +
+                  '<div class="demo-visitor-btns">' +
+                    '<button type="button" class="button demo-small" id="demo-visitor-this" title="Open the phone page as the person you follow (a simulated person), in a new tab.">Open as this visitor</button>' +
+                    '<button type="button" class="button demo-small" id="demo-visitor-random" title="Open the phone page as a random simulated person, in a new tab.">Open as a random visitor</button>' +
+                    '<button type="button" class="button demo-small" id="demo-visitor-copy" title="Copy the phone link of the followed simulated person, to open on another device on the same Wi-Fi.">Copy link</button>' +
+                  '</div></div>' +
                 '<div class="demo-side-block"><span class="mini-label">LEGEND</span><ul class="demo-legend">' +
                   '<li><i class="lg-actual"></i>Actual tag</li><li><i class="lg-sim"></i>Simulated person</li>' +
                   '<li><i class="lg-follow"></i>Followed · drag to move</li><li><i class="lg-truth"></i>True position</li>' +
@@ -318,7 +325,9 @@
             '</div>' +
             '<section class="panel demo-booths" id="demo-booths" aria-labelledby="demo-booths-title">' +
               '<div class="demo-panel-head"><h2 id="demo-booths-title">Booths</h2><span class="mini-label" id="demo-booths-sub">NOW · QUEUE · VISITS · STOPPED/PASSED · DWELL · ★</span></div>' +
-              '<div class="demo-scroll"><table class="demo-table"><thead><tr>' +
+              '<div class="demo-scroll"><div class="demo-booth-card" id="demo-booth-card" hidden></div>' +
+              '<p class="demo-muted demo-booth-hint" id="demo-booth-hint">Click a booth on the map or in the table to see its details, and the talks at Startup Alley.</p>' +
+              '<table class="demo-table"><thead><tr>' +
                 '<th title="The booth.">Booth</th><th title="People at the booth right now.">Now</th>' +
                 '<th title="People waiting beside the booth while it is full.">Queue</th>' +
                 '<th title="Visits so far this event (4 s or more in front of the booth).">Visits</th>' +
@@ -410,6 +419,26 @@
     $('demo-truth').addEventListener('change', e => { state.showTruth = e.target.checked; render(); });
     $('demo-method').addEventListener('change', sendDensity);
     $('demo-threshold').addEventListener('change', sendDensity);
+    $('demo-l-furniture').addEventListener('click', e => { const g = e.target.closest('[data-booth]'); if (g) showBoothCard(g.getAttribute('data-booth')); });
+    $('demo-booth-card').addEventListener('click', e => { if (e.target.closest('.demo-card-close')) closeBoothCard(); });
+    $('demo-booth-rows').addEventListener('click', e => { const r = e.target.closest('[data-booth-row]'); if (r) showBoothCard(r.dataset.boothRow); });
+    $('demo-booth-rows').addEventListener('keydown', e => {
+      const r = e.target.closest('[data-booth-row]');
+      if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); showBoothCard(r.dataset.boothRow); }
+    });
+    $('demo-visitor-this').addEventListener('click', () => openVisitor(followedSim()));
+    $('demo-visitor-random').addEventListener('click', () => openVisitor(randomSim()));
+    $('demo-visitor-copy').addEventListener('click', async e => {
+      const tag = followedSim();
+      if (!tag) return;
+      await lan();
+      const url = lanUrl(visitorPath(tag)) || location.origin + visitorPath(tag);
+      const btn = e.currentTarget;
+      let ok = false;
+      try { await navigator.clipboard.writeText(url); ok = true; } catch (_) { ok = false; }
+      btn.textContent = ok ? 'Copied' : 'Copy failed';
+      setTimeout(() => { btn.textContent = 'Copy link'; }, 1800);
+    });
     $('demo-follow').addEventListener('change', e => {
       followPendingUntil = Date.now() + 2000;
       manualFollow = e.target.value || null;
@@ -903,6 +932,7 @@
       fEl.innerHTML = '<strong>' + esc(ft.tag) + '</strong><span class="demo-muted">' + (ft.kind === 'simulated' ? 'Simulated person' : 'Actual tag') + '</span>' +
         '<span>' + (tagPos(ft) ? (ft.booth ? 'At ' + esc(boothName(ft.booth)) : 'Walking') : 'No fix') + '</span>';
     }
+    renderVisitorButtons();
     $('demo-nofix-block').hidden = !noFix.length;
     $('demo-nofix').innerHTML = noFix.map(t => '<span class="demo-nofix-item">' + esc(t.tag) + ' <small>no fix · ' + (fin(t.age) ? t.age.toFixed(1) + ' s' : '—') + '</small></span>').join('');
 
@@ -960,6 +990,34 @@
     layer.innerHTML = out + '</g>';
   }
 
+  // ------------------------------------------------------------ phone as a simulated visitor (organizer pages only)
+  // The phone never lists people. The organizer picks one here; the link carries only the tag, because a phone's own
+  // stream (/ws/attendee?tag=) holds nothing but that tag and its personal summary key arrives on that stream.
+  const visitorPath = tag => '/phone.html?tag=' + encodeURIComponent(tag);
+  const simTags = () => ((state.snapshot && state.snapshot.tags) || []).filter(t => t.kind === 'simulated' && fin(t.x));
+  const followedSim = () => {
+    const f = state.snapshot && state.snapshot.follow;
+    const t = f && simTags().find(x => x.tag === f);
+    return t ? t.tag : null;
+  };
+  const randomSim = () => { const l = simTags(); return l.length ? l[Math.floor(Math.random() * l.length)].tag : null; };
+  function openVisitor(tag) {
+    if (tag) window.open(visitorPath(tag), '_blank', 'noopener');
+  }
+  let visitorKey = '';
+  function renderVisitorButtons() {
+    const f = followedSim(), any = simTags().length > 0;
+    const k = (f || '') + '|' + any;
+    if (k === visitorKey) return;
+    visitorKey = k;
+    $('demo-visitor-this').disabled = !f;
+    $('demo-visitor-copy').disabled = !f;
+    $('demo-visitor-random').disabled = !any;
+    $('demo-visitor-hint').textContent = !any ? 'No simulated people yet. Start the simulation, then open a phone as one of them.'
+      : f ? 'Phones never list other people. Following ' + f + ': open its phone, or pick another visitor.'
+      : 'Phones never list other people. Follow a simulated person on the map to open its phone, or open a random one.';
+  }
+
   let followOptsKey = '';
   function renderFollowSelect(tags, followTag) {
     const sel = $('demo-follow');
@@ -976,10 +1034,46 @@
     sel.value = followTag || '';
   }
 
+  // The booth card: details, next demo, and (Startup Alley) Now speaking, Up next and demo captions.
+  let cardBooth = null, cardMount = null;
+  function showBoothCard(id) {
+    const v = state.venue, b = v && v.booths.find(x => x.id === id);
+    if (!b || !window.LocusBooth) return;
+    const host = $('demo-booth-card');
+    if (cardMount) cardMount.destroy();
+    cardBooth = id;
+    host.hidden = false;
+    $('demo-booth-hint').hidden = true;
+    host.innerHTML = '<div class="demo-card-head"><strong class="demo-card-name">' + esc(b.name) + '</strong> <span class="demo-bcat">' + esc(b.category_label) + '</span>' +
+      '<button type="button" class="button demo-small demo-card-close" title="Close this booth card.">Close</button></div>' +
+      '<p class="demo-card-desc">' + esc(b.description) + '</p><p class="demo-card-live" aria-live="off"></p><div class="demo-card-body"></div>';
+    cardMount = window.LocusBooth.mount(host.querySelector('.demo-card-body'), b, { clock: state.snapshot && state.snapshot.clock });
+    state.tab = 'booths';
+    $('demo-lower').dataset.tab = 'booths';
+    root.querySelectorAll('.demo-tabs [data-tab]').forEach(x => x.setAttribute('aria-selected', String(x.dataset.tab === 'booths')));
+    renderBoothCard(state.snapshot);
+  }
+  function renderBoothCard(s) {
+    if (!cardMount || !s) return;
+    cardMount.update(s.clock || null);
+    const bs = (s.booths || []).find(b => b.id === cardBooth) || {};
+    const st = ((s.stats && s.stats.booths) || []).find(b => b.id === cardBooth) || {};
+    const live = $('demo-booth-card').querySelector('.demo-card-live');
+    const text = 'At the booth now: ' + (bs.people | 0) + ' · queue ' + (st.queue | 0) + (fin(st.avg_dwell_s) && st.queue ? ' · wait about ' + Math.max(1, Math.round(st.queue * st.avg_dwell_s / 60)) + ' min' : '');
+    if (live.textContent !== text) live.textContent = text;
+  }
+  function closeBoothCard() {
+    if (cardMount) cardMount.destroy();
+    cardMount = null; cardBooth = null;
+    $('demo-booth-card').hidden = true; $('demo-booth-card').innerHTML = '';
+    $('demo-booth-hint').hidden = false;
+  }
+
   let boothKey = '';
   function renderBooths(s) {
     const v = state.venue;
     if (!v) return;
+    renderBoothCard(s);
     const bs = new Map((s.booths || []).map(b => [b.id, b]));
     const st = new Map(((s.stats && s.stats.booths) || []).map(b => [b.id, b]));
     const k = JSON.stringify(s.booths || []) + JSON.stringify((s.stats && s.stats.booths) || []);
@@ -989,7 +1083,7 @@
     $('demo-booth-rows').innerHTML = v.booths.map(b => {
       const x = bs.get(b.id) || {}, y = st.get(b.id) || {};
       const stars = fin(x.stars_avg) ? '<span class="demo-star">★</span> ' + x.stars_avg.toFixed(1) + ' <small>(' + (x.stars_n | 0) + ')</small>' : '<span class="demo-muted">—</span>';
-      return '<tr' + (x.people ? ' class="is-busy"' : '') + '><td><span class="demo-bname">' + esc(b.name) + '</span><span class="demo-bcat">' + esc(b.category_label) + '</span></td>' +
+      return '<tr data-booth-row="' + esc(b.id) + '" tabindex="0" title="Show this booth\'s details."' + (x.people ? ' class="is-busy"' : '') + '><td><span class="demo-bname">' + esc(b.name) + '</span><span class="demo-bcat">' + esc(b.category_label) + '</span></td>' +
         '<td class="num">' + (x.people | 0) + '</td><td class="num">' + (y.queue | 0) + '</td><td class="num">' + (x.visits | 0) + '</td>' +
         '<td class="num">' + (y.stoppers | 0) + ' / ' + (y.passers | 0) + '</td><td class="num">' + dwell(y.avg_dwell_s) + '</td><td class="num">' + stars + '</td></tr>';
     }).join('');
@@ -1284,7 +1378,7 @@
     if (k === linkKey) return;
     linkKey = k;
     const local = 'phone.html' + (s && s.follow ? '?tag=' + encodeURIComponent(s.follow) : '');
-    const who = s && s.follow ? 'as <strong>' + esc(s.follow) + '</strong> (the followed person)' : 'with a tag picker (nobody is followed)';
+    const who = s && s.follow ? 'as <strong>' + esc(s.follow) + '</strong> (the followed person)' : 'asking for the visitor\'s own tag id (nobody is followed)';
     let html;
     if (!lanInfo) html = '<p class="demo-muted">Checking how the server is bound…</p>';
     else if (!lanInfo.lan) {
@@ -1350,6 +1444,9 @@
     say,
     render: () => { if (state.snapshot) renderFeed(state.snapshot); },
     lanUrl,
+    openRandomVisitor() { const t = randomSim(); openVisitor(t); return t; },   // organizer.js: Reports & links
+    simVisitors: () => simTags().map(t => t.tag),
+    openVisitor,
     qrSvg,
     lan,                                  // resolves with /api/demo/lan once (null if it failed)
     start: () => start(),

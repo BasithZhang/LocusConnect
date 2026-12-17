@@ -25,6 +25,7 @@ from starlette.requests import HTTPConnection
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from backend.talks import schedule_json
 from backend.roles import attendee_frame, check_code, exhibitor_frame
 from backend.attendee import (MAX_PHOTO_BYTES, MAX_TEXT, DemoHub, EventEnded, IngestMessage, NotVisited,
                               PhotoTooLarge)
@@ -289,6 +290,8 @@ def venue_json(hub: DemoHub) -> dict:
         "obstacles": [rect(r) for r in v.obstacles],
         "booths": [{"id": b.id, "name": b.name, "category": b.category, "category_label": b.category_label,
                     "description": b.description, "demos": list(b.demos), "offer": b.offer,
+                    "team": b.team, "highlights": list(b.highlights), "tags": list(b.tags),
+                    "schedule": schedule_json(b.schedule),
                     "table": rect(b.table), "area": rect(b.area)} for b in v.booths],
         "anchors": [list(a) for a in v.anchors],
         "presence": {"enter_s": float(v.presence.enter_s), "leave_s": float(v.presence.leave_s),

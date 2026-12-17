@@ -129,7 +129,9 @@ def test_typed_tag_survives_picker_rerender(server, phone):
     phone.wait_for_function("location.search.includes('tag=A7')", timeout=5000)
 
 
-def test_simulation_picker_keeps_the_pick_list(server, phone):
+def test_simulation_picker_lists_nobody(server, phone):
+    """Simulation too: the phone never lists other people. It asks for your own tag id and says where a simulated
+    visitor's link comes from."""
     control(server, action="mode", mode="simulation")
     control(server, action="sources", actual=True, simulated=True)
     try:
@@ -137,8 +139,11 @@ def test_simulation_picker_keeps_the_pick_list(server, phone):
                                      "positions": [{"tag": "S9", "x": 4.0, "y": 3.0}]}) or time.sleep(0.25)
                                      for _ in range(24)])
         phone.goto(server + "/phone.html")
-        phone.locator('.ph-v-picker [data-pick="S9"]').wait_for(state="visible", timeout=8000)
-        assert phone.locator("#ph-tag-id").count() == 0
+        phone.locator("#ph-tag-id").wait_for(state="visible", timeout=8000)
+        phone.wait_for_function("document.querySelector('#ph-tag-hint').textContent.includes('Open as this visitor')",
+                                timeout=8000)
+        assert phone.locator(".ph-v-picker [data-pick]").count() == 0
+        assert "S9" not in phone.locator(".ph-v-picker").inner_text()
         th.join()
     finally:
         realtime(server)

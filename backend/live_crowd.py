@@ -25,6 +25,7 @@ from backend import crowd_rules as cr
 from backend.crowd_metrics import AgentInfo
 from backend.crowd_models import MODELS, agent_parameters
 from backend.demo_venue import Booth, DemoVenue, booth_capacity
+from backend.talks import timetable_of
 
 SIM_DT = 0.05            # JuPedSim step
 CLEARANCE = 0.3          # standing / routing points keep this far from walls and tables (agent radius 0.2)
@@ -143,6 +144,7 @@ class LiveCrowd:
         self.rng = random.Random(seed)
         self.dt = dt
         self.time = 0.0
+        self.timetable = timetable_of(venue, cr.PITCH_BOOTH)   # booths.json "schedule": the talks of the day
         self._acc = 0.0
         self._booths: dict[str, Booth] = {b.id: b for b in venue.booths}
         room = box(0.0, 0.0, venue.width, venue.depth)
@@ -256,6 +258,7 @@ class LiveCrowd:
         self.turn_backs: list[tuple[str, str, float]] = []    # (tag, booth_id, when): went back to a booth passed
         self.drifts: list[tuple[str, float, float]] = []      # (member tag, start, seconds): drifted off its group
         self._ramp: tuple[float, int, int] | None = None      # (start, people then, target) while filling up
+        self._t0 = at                 # start of this run: the talk timetable counts from here
         self._next_leave = at
         self._door_queue: list[_Person] = []  # group members waiting to spawn at the door
         self._crowd_routing: tuple | None = None  # (time, routing engine, its area, area inset) round standing people
@@ -795,13 +798,25 @@ class LiveCrowd:
     def _dwell(self, p: _Person) -> float:
         """How long p's unit stands at its booth: the talk for a pitch listener at Startup Alley, else by intention."""
         if p.intent == "pitch" and p.booth == cr.PITCH_BOOTH:
-            return max(cr.DWELL_MIN, cr.talk_end(self.time) - self.time)
+            end = self._talk_end()
+            if end is not None:
+                return max(cr.DWELL_MIN, end - self.time)
         return cr.intent_dwell(self.rng, p.intent)
 
     def _stay_end(self, p: _Person) -> float:
         if p.intent == "pitch" and p.booth == cr.PITCH_BOOTH:
-            return cr.talk_end(self.time)  # stays until the end of the talk (the next one if this one is nearly over)
+            end = self._talk_end()   # stays until the end of the talk (the next one if this one is nearly over)
+            if end is not None:
+                return end
         return self.time + p.stay_dwell
+
+    def _talk_end(self) -> float | None:
+        """When the talk a pitch listener now stays for ends (sim time); None: no talk on or soon, an ordinary stop.
+        The schedule counts from the start of this run, so it agrees with the "Now speaking" panel."""
+        if self.timetable is None:
+            return cr.talk_end(self.time)
+        end = self.timetable.talk_end(self.time - self._t0)
+        return None if end is None else end + self._t0
 
     def _free_to_pause(self, p: _Person, pos) -> bool:
         """A solo person or leader walking, outside the doorway and the entry aisle (the way in stays clear)."""

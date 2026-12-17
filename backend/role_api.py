@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from backend.attendee_api import (CLOSE_KEY, LOOPBACK, ORGANIZER_ONLY, QUEUE_LEN, SEND_TIMEOUT_S,  # noqa: F401
                                   DemoStream, _run_both, _until_disconnect, is_loopback, is_organizer, token_ok)
-from backend.attendee import MODES, TAG_SHOW_S, DemoHub
+from backend.attendee import MODES, DemoHub
 from backend.demo_venue import ROOT
 from backend.report_archive import BOOTH_ID_RE, person_key
 from backend.report_html import render
@@ -168,16 +168,9 @@ def register_roles(application: FastAPI, hub: DemoHub, stream: DemoStream) -> No
 
     @application.get("/api/attendee/people")
     async def attendee_people():
-        # Simulation: the spec'd pick list of simulated people. Real-time: no list at all (real attendees' tags must
-        # not be handed to any phone), so the attendee types the id printed on their own tag.
-        if hub.mode != "simulation":
-            return {"mode": hub.mode, "listed": False, "present": [], "left": []}
-        now = stream.clock()
-        st = hub._st
-        left = sorted(st.summarised)
-        present = sorted(tag for tag, r in st.latest.items()
-                         if hub._used(r.kind) and now - r.arrival <= TAG_SHOW_S and tag not in st.summarised)
-        return {"mode": hub.mode, "listed": True, "present": present, "left": left}
+        # Attendees never see each other, in any mode: no list of tags is handed to a phone. A phone gets its own tag
+        # from the "Open as this visitor" link (organizer pages) or from the id printed on the tag itself.
+        return {"mode": hub.mode, "listed": False, "present": [], "left": []}
 
     @application.get("/reports/event/{mode}/{name}")
     async def report_event(request: Request, mode: str, name: str, download: int = 0, token: str | None = None):

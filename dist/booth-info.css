@@ -1,0 +1,25 @@
+/* Booth details and the Startup Alley talks panel (booth-info.js), shared by the phone, exhibitor and Live demo pages. */
+.lb{font-size:13px;color:var(--text,#1B2A3A)}
+.lb-details>*{margin:8px 0 0}
+.lb-team{line-height:1.4}
+.lb-highlights{padding-left:18px;line-height:1.45}
+.lb-highlights li+li{margin-top:2px}
+.lb-tags{display:flex;flex-wrap:wrap;gap:6px}
+.lb-tag{background:#E7EEF8;color:#17365D;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:600}
+.lb-demo{color:var(--muted,#5B6B7D)}
+.lb-talks{margin-top:14px;background:#fff;border:1px solid var(--ph-line,#D5DEE9);border-radius:12px;padding:10px 12px}
+.lb-h{margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;color:var(--muted,#5B6B7D)}
+.lb-now{margin:0;font-size:14px;line-height:1.4}
+.lb-next{margin:6px 0 0;color:var(--muted,#5B6B7D);line-height:1.4}
+.lb-speaker{color:var(--muted,#5B6B7D)}
+.lb-clock{display:block;margin-top:2px;font-size:11px}
+.lb-cap{margin-top:10px;border-top:1px solid var(--ph-line,#D5DEE9);padding-top:8px}
+.lb-cap-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.lb-lang-label{font-size:12px;font-weight:600}
+.lb-lang{font:inherit;padding:3px 6px;border-radius:8px;border:1px solid var(--ph-line,#B9C7D8);background:#fff}
+.lb-cap-tag{font-size:11px;font-weight:700;color:#8A4B00;background:#FFF1D6;border-radius:6px;padding:2px 8px}
+.lb-lines{margin-top:8px;min-height:3.6em;background:#0F2238;color:#fff;border-radius:10px;padding:8px 12px}
+.lb-line{margin:0;line-height:1.45;opacity:.55}
+.lb-line.is-current{opacity:1;font-size:15px;font-weight:600}
+.lb-line+.lb-line{margin-top:3px}
+.lb-empty{margin:0;opacity:.8}

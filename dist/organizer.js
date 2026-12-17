@@ -65,6 +65,9 @@
       if (b.dataset.tab === 'trends') { trendsKey = ''; renderTrends(demo.state.snapshot); }
     }));
     $('demo-reports').addEventListener('click', onReportsClick);
+    $('demo-reports').addEventListener('click', e => {
+      if (e.target.id === 'demo-reports-random' && !demo.openRandomVisitor()) demo.say('No simulated people yet. Start the simulation first.', true);
+    });
   }
 
   // ------------------------------------------------------------ Safety and Air blocks
@@ -225,6 +228,8 @@
         '<div class="demo-scroll demo-reports-body"><div id="demo-report-list"></div>' +
         '<h3 class="demo-h3">Exhibitor links</h3><p class="demo-muted">Each booth has a private code for this server run; give the exhibitor its link or QR code.</p>' +
         '<table class="demo-table"><thead><tr><th>Booth</th><th>Code</th><th>Link</th></tr></thead><tbody id="demo-exhibitor-links"></tbody></table>' +
+        '<h3 class="demo-h3">Visitor phones</h3><p class="demo-muted">Phones never list other people. Open the phone page as a simulated visitor to see what an attendee sees.</p>' +
+        '<p><button type="button" class="button demo-small" id="demo-reports-random" title="Open the phone page as a random simulated person, in a new tab.">Open as a random visitor</button></p>' +
         '<p class="demo-muted">Visitors use the <a href="#attendee" title="Open the Attendee page with the phone QR code.">Attendee page</a> (phone QR code and a live phone preview).</p></div>';
     }
     const k = JSON.stringify(events);
