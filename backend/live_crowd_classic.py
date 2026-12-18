@@ -1,4 +1,4 @@
-"""Live JuPedSim crowd for the attendee demo's simulator (scripts/live_sim.py).
+"""Live JuPedSim crowd for the Live demo's simulator (scripts/live_sim.py).
 
 People come in at the door, visit 2-5 booths (popularity x a random interest), stand 20-120 s inside each booth's
 presence strip, sometimes browse in between, and leave by the door; arrivals keep the count near `people`.

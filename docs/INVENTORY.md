@@ -7,7 +7,7 @@ Verdict is `unused`; Task 5 implements the "Pages and UWB noise" table.
 
 **Rule.** A file stays if any of the three workspaces, their tests, their checks or the README
 uses it. A reference counts only if the referring file is itself `keep`. README references count
-when they sit in a section that is kept: the Live demo / Attendee Demo, Venue replay, Research
+when they sit in a section that is kept: the Live demo, Venue replay, Research
 lab (including the "Phase 3 controlled study" text), Running, Data, Tests and Documentation
 sections. A byte-identical copy of a file that another kept path already holds counts as unused
 if nothing kept names the copy by its own path. When in doubt the verdict is `keep`.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Browser checks for the Attendee Demo page (#demo) and its embedded phone.
+"""Browser checks for the Live demo page (#demo) and its embedded phone.
 
 Assumes a server is already running (like verify-browser.py). It needs the live
 simulator (jupedsim, installed in .venv) and an EMPTY data folder so the checks

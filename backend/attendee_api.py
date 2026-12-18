@@ -1,4 +1,4 @@
-"""HTTP and WebSocket API of the attendee demo (spec 7.1-7.7).
+"""HTTP and WebSocket API of the Live demo (spec 7.1-7.7).
 
 Routes: GET /api/demo/venue, POST /api/positions/ingest, WS /ws/positions/ingest, WS /ws/demo,
 POST /api/demo/control, POST /api/demo/review, POST /api/demo/photo, GET /api/demo/photo/{id}, GET /api/demo/lan;
@@ -399,7 +399,7 @@ def lan_info() -> dict:
 
 
 def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
-    """Add the attendee-demo routes. `sim` is the live simulator process (backend.sim_process.SimProcess) or None;
+    """Add the Live demo routes. `sim` is the live simulator process (backend.sim_process.SimProcess) or None;
     after every control that can change whether it should run, `sim.sync(hub)` starts or stops it."""
     stream = DemoStream(hub, sim)
     application.state.attendee = hub

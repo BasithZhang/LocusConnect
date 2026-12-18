@@ -1,4 +1,4 @@
-"""Attendee-demo positions hub: one general input, freshness, modes, booth presence, snapshots.
+"""Live demo positions hub: one general input, freshness, modes, booth presence, snapshots.
 
 Plain object; the FastAPI routes and the 4 Hz loop live in attendee_api.py and app.py. The loop is expected to call
 `tick(now)` and then `snapshot(now)` once per frame and send that one snapshot to every client

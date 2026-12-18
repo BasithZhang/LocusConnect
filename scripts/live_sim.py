@@ -1,4 +1,4 @@
-"""Live crowd simulator for the attendee demo: a fake UWB system that feeds the fog node's general input.
+"""Live crowd simulator for the Live demo: a fake UWB system that feeds the fog node's general input.
 
     python scripts/live_sim.py --url ws://127.0.0.1:8000/ws/positions/ingest --people 25 [--seed S] [--dry-run SECONDS]
 

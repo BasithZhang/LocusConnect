@@ -1,4 +1,4 @@
-"""Loader for the attendee-demo classroom venue (venues/<name>/room.json + booths.json).
+"""Loader for the Live demo classroom venue (venues/<name>/room.json + booths.json).
 
 Room coordinates are metres, origin at the top-left corner, x right, y down.
 

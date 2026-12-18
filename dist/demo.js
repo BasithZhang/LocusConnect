@@ -1,4 +1,4 @@
-// Attendee Demo (#demo): the presenter's top bar and the organizer monitor (spec 7.2, 7.6, 7.8).
+// Live demo (#demo): the presenter's top bar and the organizer monitor (spec 7.2, 7.6, 7.8).
 // One /ws/demo socket per page; window.LocusDemo shares it (and the venue) with the phone panel (phone.js).
 // The fog node decides everything (presence, visits, heat); this page only draws snapshots and sends controls.
 (() => {

@@ -235,7 +235,7 @@ def create_app(evaluation_dir=None, attendee_dir=None):
     evaluation = EvaluationRunner(session, lock, evaluation_dir)
 
     venue = VenueSession()
-    sim = SimProcess(default_sim_url())   # the attendee demo's live crowd simulator (started in lifespan)
+    sim = SimProcess(default_sim_url())   # the Live demo's live crowd simulator (started in lifespan)
     venue_lock = asyncio.Lock()
 
     async def producer():
@@ -262,7 +262,7 @@ def create_app(evaluation_dir=None, attendee_dir=None):
                 venue.tick()
 
     async def demo_producer():
-        # Attendee demo: one tick + one frame per DEMO_FRAME_S, the same frame sent to every /ws/demo client. Frames
+        # Live demo: one tick + one frame per DEMO_FRAME_S, the same frame sent to every /ws/demo client. Frames
         # keep to a fixed schedule (the time a frame takes is not added to the wait); a frame more than one period
         # late is skipped rather than sent in a burst.
         loop = asyncio.get_running_loop()
@@ -276,14 +276,14 @@ def create_app(evaluation_dir=None, attendee_dir=None):
             try:
                 application.state.demo_stream.frame()
             except Exception:                 # e.g. a locked visits file: log it and keep the demo streaming
-                logger.exception("Attendee demo frame failed")
+                logger.exception("Live demo frame failed")
 
     @asynccontextmanager
     async def lifespan(application):
         fine_timer(True)
         task = asyncio.create_task(producer(), name="locusconnect-source")
         venue_task = asyncio.create_task(venue_producer(), name="locusconnect-venue")
-        demo_task = asyncio.create_task(demo_producer(), name="locusconnect-attendee-demo")
+        demo_task = asyncio.create_task(demo_producer(), name="locusconnect-live-demo")
         sim.sync(application.state.attendee)   # the live simulator runs from startup in Simulation mode
         print(organizer_banner(application.state.attendee.organizer_token), flush=True)
         try:

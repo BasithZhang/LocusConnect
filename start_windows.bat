@@ -12,9 +12,9 @@ if not exist .venv\Scripts\python.exe (
   python -m venv .venv || goto :fail
   .venv\Scripts\python.exe -m pip install -r requirements.txt || goto :fail
 )
-rem Optional: JuPedSim for the attendee demo's live crowd simulator. The dashboard works without it.
+rem Optional: JuPedSim for the Live demo's live crowd simulator. The dashboard works without it.
 .venv\Scripts\python.exe -c "import jupedsim" 2>nul || (
-  .venv\Scripts\python.exe -m pip install -r requirements-sim.txt || echo Note: requirements-sim.txt did not install, so the attendee demo has no simulated crowd. Everything else works.
+  .venv\Scripts\python.exe -m pip install -r requirements-sim.txt || echo Note: requirements-sim.txt did not install, so the Live demo has no simulated crowd. Everything else works.
 )
 start "" http://127.0.0.1:%LOCUSCONNECT_PORT%/
 .venv\Scripts\python.exe -m uvicorn backend.app:app --host %LOCUSCONNECT_HOST% --port %LOCUSCONNECT_PORT% --workers 1

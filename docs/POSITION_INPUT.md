@@ -1,6 +1,6 @@
 # Position input (for the UWB adapter)
 
-The attendee demo takes tag positions from one general input. The live
+The Live demo takes tag positions from one general input. The live
 simulator uses it, and so does your UWB kit. You need no other code.
 
 ## Endpoints

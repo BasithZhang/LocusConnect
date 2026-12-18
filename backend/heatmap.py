@@ -1,4 +1,4 @@
-"""Per-tag dwell heatmap, thinned path trail, and crowd density for the attendee demo.
+"""Per-tag dwell heatmap, thinned path trail, and crowd density for the Live demo.
 
 Grids are row-major: grid[iy][ix], iy = floor(y / cell), ix = floor(x / cell). Points outside the
 room are ignored. Dwell samples and path points older than `keep_s` (measured against the clock

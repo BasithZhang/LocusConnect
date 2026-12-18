@@ -1,2 +1,2 @@
-# Optional: the attendee demo's live crowd simulator (scripts/live_sim.py). Pulls in numpy and shapely.
+# Optional: the Live demo's live crowd simulator (scripts/live_sim.py). Pulls in numpy and shapely.
 jupedsim==1.4.3

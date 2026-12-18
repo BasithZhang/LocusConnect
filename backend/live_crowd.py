@@ -1,4 +1,4 @@
-"""Live JuPedSim crowd for the attendee demo's simulator (scripts/live_sim.py).
+"""Live JuPedSim crowd for the Live demo's simulator (scripts/live_sim.py).
 
 People come in at an entrance (spread over the entrances by width) with an intention (crowd_rules.INTENTIONS: pitch listener, exhibitor talker, browser,
 goal-directed, social) that sets which booths they visit (popularity x a random interest), how long they stand there

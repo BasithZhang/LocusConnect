@@ -1,4 +1,4 @@
-"""HTTP and WebSocket API of the attendee demo (backend/attendee_api.py).
+"""HTTP and WebSocket API of the Live demo (backend/attendee_api.py).
 
 The 10 Hz producer runs for real, but its clock is replaced by a fake one (`stream.clock`) so presence (4 s to
 arrive) can be walked through without sleeping; `frame()` is called on the app's event loop via the portal.
