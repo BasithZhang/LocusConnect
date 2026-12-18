@@ -13,6 +13,7 @@ import logging
 import math
 import os
 import secrets
+import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -236,11 +237,28 @@ class DemoHub:
         """The longest one frame may add to a duration: `base` wall seconds, so N times that at xN."""
         return base * self.speed
 
-    def set_venue(self, venue: DemoVenue, layout: str, now: float | None = None) -> None:
+    def set_venue(self, venue: DemoVenue, layout: str, now: float | None = None, background: bool = False) -> None:
         """Switch to another layout (Edit layout): each mode's running event is ended (its reports are kept), both
         modes start afresh on the new room, and the live simulator is told to reset. Exhibitor codes are kept for
-        booths that stay, new booths get new codes (removed booths' codes stop working)."""
-        self.end_live_events(now, by="layout")
+        booths that stay, new booths get new codes (removed booths' codes stop working). With background the ended
+        events' reports are written on a worker thread (report_threads), so the switch does not stall the stream."""
+        _, writers = self.end_live_events(now, by="layout", defer=True)
+        if writers and background:
+            def run() -> None:
+                for mode, eid, write in writers:
+                    try:
+                        write()
+                    except Exception:
+                        log.exception("Writing the %s event %s reports after a layout switch failed", mode, eid)
+            t = threading.Thread(target=run, name="layout-switch-reports", daemon=False)
+            self.report_threads = [x for x in getattr(self, "report_threads", []) if x.is_alive()] + [t]
+            t.start()
+        else:
+            for mode, eid, write in writers:
+                try:
+                    write()
+                except Exception:
+                    log.exception("Ending the %s event %s (layout) failed", mode, eid)
         for mode in MODES:
             self._states[mode].store.clear()
             self.archive.prune(mode, keep=5)
@@ -685,21 +703,32 @@ class DemoHub:
             return False
         return True
 
-    def _summarise(self, tag: str, now: float) -> None:
-        st = self._st
+    def _summarise(self, tag: str, now: float, st: _ModeState | None = None, mode: str | None = None,
+                   venue: DemoVenue | None = None) -> None:
+        st = self._st if st is None else st
+        mode = self.mode if mode is None else mode
         ev = st.event
         if ev is None or tag not in ev.people:
             return
-        mine = [p for p in st.store.photos() if p["tag"] == tag and p["t"] >= ev.started]
-        rep = person_report(ev, tag, now, venue=self.venue, event_id=st.event_id, mode=self.mode,
-                            reviews=st.store.reviews(), photos=st.store.photos(),
+        photos = st.store.photos()
+        mine = [p for p in photos if p["tag"] == tag and p["t"] >= ev.started]
+        rep = person_report(ev, tag, now, venue=venue or self.venue, event_id=st.event_id, mode=mode,
+                            reviews=st.store.reviews(), photos=photos,
                             photo_uris=photo_uris(st.store, mine))
-        self.archive.write(self.mode, st.event_id, person_key(tag), rep)
+        self.archive.write(mode, st.event_id, person_key(tag), rep)
         st.summarised.add(tag)
 
     def end_event(self, now: float | None = None, by: str = "end") -> str:
         """Freeze the current mode's event and write its event, booth and personal reports. Returns the event id."""
-        st = self._st
+        eid, write = self._freeze_event(now, by)
+        write()
+        return eid
+
+    def _freeze_event(self, now: float | None, by: str):
+        """End the current mode's event now (cheap) and return (event id, writer): the writer builds and writes the
+        event, booth and personal reports (the analysis takes seconds on a long run). It works only on what it
+        captured here, so a layout switch can run it on another thread once the mode states are replaced."""
+        st, mode, venue, layout = self._st, self.mode, self.venue, self.layout
         now = time.time() if now is None else now
         ev = st.event
         if ev is None or ev.ended is not None:
@@ -707,21 +736,25 @@ class DemoHub:
         if ev.so_far() == 0:
             raise EventEnded("Nobody has been seen in this event yet, so there is nothing to report.")
         ev.freeze(now, by)
+        talks = self.talk_windows(ev, now)
         reviews, photos = st.store.reviews(), st.store.photos()
-        tags = set(ev.people)
-        report = event_report(ev, now, venue=self.venue, event_id=st.event_id, mode=self.mode,
-                              reviews=reviews, photos=photos, talks=self.talk_windows(ev, now), layout_name=self.layout)
-        if self._check_private(report, tags, "event"):
-            self.archive.write(self.mode, st.event_id, "event", report)
-        for b in self.venue.booths:
-            mine = [p for p in photos if p["booth_id"] == b.id and p["t"] >= ev.started]
-            br = booth_report(report, b.id, reviews=reviews, photos=photos, photo_uris=photo_uris(st.store, mine))
-            if self._check_private(br, tags, "booth"):
-                self.archive.write(self.mode, st.event_id, f"booth-{b.id}", br)
-        for tag in ev.people:
-            if tag not in st.summarised:
-                self._summarise(tag, now)
-        return st.event_id
+
+        def write() -> None:
+            tags = set(ev.people)
+            report = event_report(ev, now, venue=venue, event_id=st.event_id, mode=mode,
+                                  reviews=reviews, photos=photos, talks=talks, layout_name=layout)
+            if self._check_private(report, tags, "event"):
+                self.archive.write(mode, st.event_id, "event", report)
+            for b in venue.booths:
+                mine = [p for p in photos if p["booth_id"] == b.id and p["t"] >= ev.started]
+                br = booth_report(report, b.id, reviews=reviews, photos=photos, photo_uris=photo_uris(st.store, mine))
+                if self._check_private(br, tags, "booth"):
+                    self.archive.write(mode, st.event_id, f"booth-{b.id}", br)
+            for tag in list(ev.people):
+                if tag not in st.summarised:
+                    self._summarise(tag, now, st, mode, venue)
+
+        return st.event_id, write
 
     def stop_and_analyse(self, now: float | None = None) -> str:
         """Stop & analyse (Simulation): end the run like End event (by "stop") and put fast-forward back to x1.
@@ -762,10 +795,11 @@ class DemoHub:
                 out.append((a, b))
         return out
 
-    def end_live_events(self, now: float | None = None, by: str = "shutdown") -> list[str]:
+    def end_live_events(self, now: float | None = None, by: str = "shutdown", defer: bool = False):
         """End every mode's running event that has seen anyone (server shutdown), so its reports are not lost.
-        Returns the ids ended. The current mode is unchanged."""
-        done, keep = [], self.mode
+        Returns the ids ended; with defer, (ids, writers) and the reports are left to the caller's writers.
+        The current mode is unchanged."""
+        done, writers, keep = [], [], self.mode
         try:
             for mode in MODES:
                 ev = self._states[mode].event
@@ -773,12 +807,17 @@ class DemoHub:
                     continue
                 self.mode = mode          # end_event works on the current mode; set directly, so no auto-reset
                 try:                      # one mode's failure must not lose the other mode's event
-                    done.append(self.end_event(now, by))
+                    eid, write = self._freeze_event(now, by)
+                    done.append(eid)
+                    if defer:
+                        writers.append((mode, eid, write))
+                    else:
+                        write()
                 except Exception:
                     log.exception("Ending the %s event (%s) failed", mode, by)
         finally:
             self.mode = keep
-        return done
+        return (done, writers) if defer else done
 
     def _secret(self) -> bytes:
         """The key for personal-summary links, kept next to the reports (report-secret.key, created once with owner-only
