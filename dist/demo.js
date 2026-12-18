@@ -25,10 +25,11 @@
   let S = 100;
   const scaleFor = (W, D) => 100 * Math.min(1, 12 / Math.max(W, D, 1));
   const u = m => Math.round(m * S * 10) / 10;
-  // Big venues: people are drawn at their real body size (radius BODY_R m), never smaller than MIN_DOT_PX on screen,
+  // People are drawn to scale: a dot is a body of radius BODY_R m (never under MIN_DOT_PX on screen, so nobody vanishes),
   // and the map zooms (wheel, drag to pan, double-click to fit) so a queue at a stall shows as separate people. The
-  // classroom (S = 100) keeps its marker size and has no zoom. M scales every marker drawn at a person or a booth.
-  const BODY_R = 0.2, DOT_UNITS = 7, MIN_DOT_PX = 4;   // .is-big draws the dot at r 7 units (demo.css)
+  // classroom (S = 100) has no zoom. M scales every marker drawn at a person (booth counts only shrink, never grow).
+  const BODY_R = 0.2, MIN_DOT_PX = 1;
+  const dotUnits = () => (S < 100 ? 7 : 12);   // the dot's r in units before scaling (demo.css: 7 on a big venue)
   let M = 1;
   const zoom = { base: null, k: 1, cx: 0, cy: 0 };
   function pxPerUnit() {
@@ -37,9 +38,8 @@
     return ctm && ctm.a > 0 ? ctm.a : 1;
   }
   function markerScale() {
-    if (S >= 100) return 1;
     const r = Math.max(BODY_R * S, MIN_DOT_PX / pxPerUnit());
-    return Math.round(Math.min(1, r / DOT_UNITS) * 1000) / 1000;
+    return Math.round((r / dotUnits()) * 1000) / 1000;
   }
   const sc = () => (M === 1 ? '' : ' scale(' + M + ')');
   function applyViewBox() {
@@ -1250,7 +1250,7 @@
       if (!n) continue;
       const [x0, y0, x1, y1] = b.area;
       hl += '<rect x="' + u(x0) + '" y="' + u(y0) + '" width="' + u(x1 - x0) + '" height="' + u(y1 - y0) + '" rx="6" class="dm-area-on"/>';
-      counts += '<g transform="translate(' + (M === 1 ? (u(x0) + 19) + ' ' + (u(y0) + 19) : u(x0) + ' ' + u(y0)) + ')' + sc() + '"><circle r="15" class="dm-count"/><text y="5" text-anchor="middle" class="dm-count-text">' + n + '</text><title>' + esc(b.name) + ': ' + n + ' at the booth now</title></g>';
+      counts += '<g transform="translate(' + (M >= 1 ? (u(x0) + 19) + ' ' + (u(y0) + 19) : u(x0) + ' ' + u(y0)) + ')' + (M < 1 ? sc() : '') + '"><circle r="15" class="dm-count"/><text y="5" text-anchor="middle" class="dm-count-text">' + n + '</text><title>' + esc(b.name) + ': ' + n + ' at the booth now</title></g>';
     }
     setHtml($('demo-l-booths'), hl);
     setHtml($('demo-l-counts'), counts);
