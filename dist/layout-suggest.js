@@ -57,6 +57,10 @@
   }
 
   async function start() {
+    try {                     // another run's job still going: show it (a POST would only be refused with 409)
+      const now = await api('GET', '/api/layouts/suggestions/status');
+      if (now && (now.state === 'starting' || now.state === 'running')) { st = now; draw(); poll(); return; }
+    } catch (e) { /* the POST below reports it */ }
     try {
       st = await api('POST', '/api/layouts/suggestions', { event: data && data.event_id, mode: data && data.mode });
     } catch (e) {
