@@ -212,6 +212,10 @@
       summaryReady: false,
       summaryUrl: null,
       summary: null,                                // the personal summary JSON, once loaded
+      lastFrameAt: 0,                               // wall-clock receipt time, not simulated event time
+      showAllNearby: false,
+      highlightedHotspot: -1,
+      showAllReviews: false,  // three recent reviews by default, rest on request
     };
     const source = standalone ? ownSource(() => st.tag) : hubSource(opts.source || window.LocusDemo);
 
@@ -220,21 +224,30 @@
       '<div class="ph' + (standalone ? ' ph-standalone' : ' ph-embedded') + '" id="' + id + '">' +
         (standalone ? '' : '<span class="ph-notch" aria-hidden="true"></span>') +
         '<header class="ph-head">' +
-          '<div class="ph-head-row"><div class="ph-brand"><strong class="ph-venue">Tech Expo</strong><small class="ph-who"></small></div>' +
-          '<span class="ph-mode"></span></div>' +
-          '<div class="ph-chips"><span class="ph-chip ph-simchip" hidden>Simulated person</span>' +
-            '<span class="ph-chip ph-noise" title="Set by the organizer for the whole room. On: positions include simulated UWB error. Off: exact positions.">UWB noise On</span>' +
-            '<span class="ph-chip ph-conn" hidden></span>' +
-            (standalone ? '<button type="button" class="ph-link ph-change">Change person</button>' : '') + '</div>' +
+          '<div class="ph-head-row"><div class="ph-brand"><small class="ph-head-eyebrow">EVENT COMPANION</small>' +
+            '<strong class="ph-venue">Tech Expo</strong></div>' +
+            '<span class="ph-mode"></span></div>' +
+          '<div class="ph-head-subrow"><span class="ph-chip ph-fresh is-waiting" role="status">Waiting for data</span>' +
+            '<details class="ph-tech"><summary>Details</summary><div class="ph-tech-content">' +
+              '<span class="ph-who"></span><span class="ph-chip ph-simchip" hidden>Simulated person</span>' +
+              '<span class="ph-chip ph-noise" title="Set by the organizer for the whole room. On: positions include simulated UWB error. Off: exact positions.">UWB noise On</span>' +
+              '<span class="ph-chip ph-conn" hidden></span>' +
+              (standalone ? '<button type="button" class="ph-link ph-change">Change person</button>' : '') +
+            '</div></details></div>' +
         '</header>' +
         '<p class="ph-ended" role="status" hidden></p>' +
         '<div class="ph-body">' +
           '<section class="ph-view ph-v-map" aria-label="Map">' +
+            '<div class="ph-glance"><strong class="ph-glance-heading">Your location</strong>' +
+              '<span class="ph-glance-meta">Waiting for your location</span>' +
+              '<button class="ph-glance-room" type="button">Room status ›</button></div>' +
             '<div class="ph-mapbox"><svg class="ph-map" viewBox="-25 -45 950 770" role="img" aria-label="Venue map: tap a booth to open it"></svg></div>' +
             '<p class="ph-fix"></p>' +
-            '<div class="ph-move"><label class="ph-move-label"><input type="checkbox" class="ph-move-cb"> Move me</label>' +
+            '<div class="ph-move" hidden><label class="ph-move-label"><input type="checkbox" class="ph-move-cb"> Move me</label>' +
               '<small class="ph-move-note"></small></div>' +
-            '<h3 class="ph-h">Near you</h3><ul class="ph-near"></ul>' +
+            '<div class="ph-section-head"><h3 class="ph-h">Nearby booths</h3><span class="ph-sort-note">Nearest first</span></div>' +
+            '<ul class="ph-near"></ul>' +
+            '<button type="button" class="ph-near-more" hidden></button>' +
           '</section>' +
           '<section class="ph-view ph-v-booth" aria-label="Booth" hidden></section>' +
           '<section class="ph-view ph-v-visits" aria-label="My visits" hidden></section>' +
@@ -257,6 +270,8 @@
       vMap: q('.ph-v-map'), vBooth: q('.ph-v-booth'), vVisits: q('.ph-v-visits'), vPicker: q('.ph-v-picker'),
       toast: q('.ph-toast'), badge: q('.ph-badge'), moveCb: q('.ph-move-cb'), moveNote: q('.ph-move-note'),
       vRoom: q('.ph-v-room'), vSummary: q('.ph-v-summary'), noise: q('.ph-noise'), ended: q('.ph-ended'),
+      fresh: q('.ph-fresh'), glance: q('.ph-glance'), glanceTitle: q('.ph-glance-heading'),
+      glanceMeta: q('.ph-glance-meta'), nearMore: q('.ph-near-more'), moveWrap: q('.ph-move'),
     };
     if (standalone && window.LocusHelp && window.LocusHelp.hint) window.LocusHelp.hint(el.body, 'phone');
 
@@ -302,6 +317,8 @@
       st.summaryReady = false; st.summaryUrl = null; st.summary = null;
       if (st.view === 'summary') setView('map');
       boothBuiltFor = null; visitsKey = ''; nearKey = ''; mapKey = ''; summaryKey = ''; roomKey = '';
+      roomReady = false; airAssumptionsKey = ''; roomHotsKey = '';
+      st.highlightedHotspot = -1; st.showAllNearby = false;
     }
     function setTag(tag) {
       st.tag = tag;
@@ -356,6 +373,7 @@
       if (!drawTimer) drawTimer = setTimeout(() => { drawTimer = 0; lastDraw = performance.now(); render(); }, 200 - (now - lastDraw) + 5);
     }
     function onFrame(snap) {
+      st.lastFrameAt = Date.now();
       if (st.mode !== null && snap.mode !== st.mode) { resetSession(); toast('Switched to ' + (MODE_LABEL[snap.mode] || snap.mode) + '.'); }
       st.mode = snap.mode;
       const evId = snap.event ? snap.event.id || null : null;
@@ -388,7 +406,7 @@
           if (e.kind === 'arrive') {
             st.visits.push({ booth_id: e.booth_id, start: e.t, end: null });
             st.visited.add(e.booth_id);
-            openBooth(e.booth_id, true);
+            if (st.view === 'map') openBooth(e.booth_id, true);
           } else if (e.kind === 'leave') {
             const v = st.visits.slice().reverse().find(x => x.booth_id === e.booth_id && x.end === null);
             if (v) v.end = e.t;
@@ -402,11 +420,27 @@
         if (t && t.booth && booth(t.booth) && !st.visits.some(v => v.booth_id === t.booth && v.end === null)) {
           st.visits.push({ booth_id: t.booth, start: null, end: null });
           st.visited.add(t.booth);
-          if (st.firstFrame && st.view !== 'picker') openBooth(t.booth, true);
+          if (st.firstFrame && st.view === 'map') openBooth(t.booth, true);
         }
         if (t) st.firstFrame = false;
       }
+      updateFreshness();
       renderSoon();
+    }
+
+    // A received frame can stop without the socket explicitly closing (e.g. an embedded monitor pauses).
+    // Only the phone's locally observed receipt age is claimed; it is not a network or sensor timestamp.
+    function updateFreshness() {
+      const age = st.lastFrameAt ? Math.max(0, Math.floor((Date.now() - st.lastFrameAt) / 1000)) : null;
+      const offline = !st.connected;
+      const delayed = age !== null && age >= 8;
+      const label = age === null ? (offline ? 'Offline · no data yet' : 'Waiting for data')
+        : offline ? 'Offline · last update ' + age + 's ago'
+        : delayed ? 'Data delayed · ' + age + 's old'
+        : age < 2 ? 'Updated just now' : 'Updated ' + age + 's ago';
+      if (el.fresh.textContent !== label) el.fresh.textContent = label;
+      el.fresh.classList.toggle('is-stale', offline || delayed);
+      el.fresh.classList.toggle('is-waiting', age === null);
     }
 
     // ------------------------------------------------ render
@@ -425,9 +459,10 @@
     }
 
     function renderHead() {
+      updateFreshness();
       const s = st.snap;
       const fast = s && s.mode === 'simulation' && s.speed && (s.speed.requested || s.speed) > 1 ? (s.speed.requested || s.speed) : 0;
-      el.mode.textContent = s ? (fast ? 'Simulation running at ×' + fast : (MODE_LABEL[s.mode] || s.mode)) : '…';
+      el.mode.textContent = s ? (fast ? 'Simulation · ' + fast + '×' : (MODE_LABEL[s.mode] || s.mode)) : '…';
       el.mode.className = 'ph-mode' + (s && s.mode === 'realtime' ? ' is-rt' : '');
       const t = me();
       let who;
@@ -453,10 +488,12 @@
     let mapBuilt = false, mapKey = '', nearKey = '', hotKey = '';
     function renderHots() {
       const hots = (st.snap && st.snap.room && st.snap.room.hotspots) || [];
-      const k = JSON.stringify(hots.map(h => [h.booth_id, h.outline]));
+      if (st.highlightedHotspot >= hots.length) st.highlightedHotspot = -1;
+      const k = JSON.stringify([st.highlightedHotspot, hots.map(h => [h.booth_id, h.outline])]);
       if (k === hotKey) return;
       hotKey = k;
-      el.map.querySelector('.pm-hots').innerHTML = hots.map(h => '<polygon class="pm-hot" points="' +
+      el.map.querySelector('.pm-hots').innerHTML = hots.map((h, i) =>
+        '<polygon class="pm-hot' + (i === st.highlightedHotspot ? ' is-target' : '') + '" points="' +
         (h.outline || []).map(p => u(p[0]) + ',' + u(p[1])).join(' ') + '"><title>Crowded near ' +
         esc(h.booth_id ? boothName(h.booth_id) : 'here') + '</title></polygon>').join('');
     }
@@ -513,10 +550,19 @@
       } else dot.setAttribute('hidden', '');
       renderHots();
       renderMove();
-      el.fix.textContent = !st.tag ? (standalone ? '' : 'Nobody is followed. Pick a person on the monitor.')
-        : !t ? 'Waiting for ' + st.tag + ' to send a position…'
-        : !p ? 'No position right now. Looking for you…'
-        : t.booth ? 'You are at ' + boothName(t.booth) + '.' : 'You are walking the hall.';
+      const r = st.snap && st.snap.room || {};
+      const hotCount = Array.isArray(r.hotspots) ? r.hotspots.length : 0;
+      el.glanceTitle.textContent = !p ? 'Location not available' :
+        t && t.booth ? 'You are at ' + boothName(t.booth) : 'You are in the event hall';
+      el.glanceMeta.textContent = !st.snap ? 'Waiting for the room' :
+        (st.mode === 'simulation' ? 'Simulation · ' : 'Tracked positions · ') +
+        (Number.isInteger(r.people) ? r.people + ' represented' : 'count unavailable') +
+        (hotCount ? ' · ' + hotCount + ' congestion area' + (hotCount === 1 ? '' : 's') : ' · no active crowd alerts');
+      el.glance.classList.toggle('has-alert', !!hotCount);
+      el.fix.textContent = !st.tag ? (standalone ? '' : 'Select a person on the organizer monitor to follow.')
+        : !t ? 'Waiting for this tag to send a position…'
+        : !p ? 'No position available for your tag right now.'
+        : 'Tap a booth on the map to explore its details.';
 
       const here = t && t.booth;
       const k = (here || '') + '|' + [...st.visited].sort().join(',');
@@ -529,18 +575,32 @@
         });
       }
 
-      const rows = st.venue.booths.map(b => ({ b, d: p ? distToRect(p, b.area) : null }));
+      const stats = new Map((st.snap && st.snap.booths || []).map(b => [b.id, b]));
+      const rows = st.venue.booths.map(b => ({ b, d: p ? distToRect(p, b.area) : null, stat: stats.get(b.id) || {} }));
       if (p) rows.sort((a, b) => (a.b.id === here ? -1 : b.b.id === here ? 1 : a.d - b.d));
-      const nk = rows.map(r => r.b.id + ':' + (r.d === null ? '-' : r.b.id === here ? 'h' : (Math.round(r.d * 2) / 2).toFixed(1)) + (st.visited.has(r.b.id) ? 'v' : '')).join(',');
+      const nk = JSON.stringify([st.showAllNearby, !!p, rows.map(r => [r.b.id,
+        r.d === null ? null : Math.round(r.d * 2) / 2, st.visited.has(r.b.id), r.stat.people, r.stat.queue, r.stat.wait_min])]);
       if (nk === nearKey) return;
       nearKey = nk;
-      el.near.innerHTML = rows.map(({ b, d }) => {
-        const dist = b.id === here ? '<span class="ph-dist is-here">You\'re here</span>'
-          : d === null ? '' : '<span class="ph-dist">' + (d < 0.25 ? 'Next to you' : (Math.round(d * 2) / 2).toFixed(1) + ' m') + '</span>';
-        return '<li><button type="button" class="ph-row" data-open="' + esc(b.id) + '">' +
-          '<span class="ph-row-main"><strong>' + esc(b.name) + '</strong><small>' + esc(b.category_label) +
-          (st.visited.has(b.id) ? ' · <span class="ph-ok">Visited</span>' : '') + '</small></span>' + dist + '</button></li>';
-      }).join('');
+      const visible = p && !st.showAllNearby ? rows.slice(0, 3) : rows;
+      el.near.innerHTML = !p ? '<li class="ph-near-empty">Your nearby booths will appear after your position is available.</li>' :
+        visible.map(({ b, d, stat }) => {
+          const dist = b.id === here ? '<span class="ph-dist is-here">You\'re here</span>'
+            : '<span class="ph-dist">' + (d < 0.25 ? 'Next to you' : (Math.round(d * 2) / 2).toFixed(1) + ' m') + '</span>';
+          const queue = fin(stat.queue) && stat.queue >= 0 ? Math.round(stat.queue) : null;
+          const people = fin(stat.people) && stat.people >= 0 ? Math.round(stat.people) : null;
+          const wait = queue !== null && queue > 0 && fin(stat.wait_min) && stat.wait_min > 0 ? Math.round(stat.wait_min) : null;
+          const context = people === null && queue === null ? 'Booth data not available' :
+            (people === null ? '' : people + ' at booth') + (queue === null ? '' :
+              (people === null ? '' : ' · ') + (queue === 0 ? 'no queue' : queue + ' waiting')) + (wait === null ? '' : ' · ~' + wait + ' min estimate');
+          return '<li><button type="button" class="ph-row ph-near-row" data-open="' + esc(b.id) + '">' +
+            '<span class="ph-row-main"><strong>' + esc(b.name) + '</strong><small>' + esc(b.category_label) +
+            (st.visited.has(b.id) ? ' · <span class="ph-ok">Visited</span>' : '') + '</small>' +
+            '<small class="ph-queue-info">' + esc(context) + '</small></span>' +
+            '<span class="ph-row-side">' + dist + '<span class="ph-row-arrow" aria-hidden="true">›</span></span></button></li>';
+        }).join('');
+      el.nearMore.hidden = !p || rows.length <= 3;
+      el.nearMore.textContent = st.showAllNearby ? 'Show nearest three' : 'Show all ' + rows.length + ' booths';
     }
 
     // booth card: built once per open (so typing is never interrupted), live parts refreshed by key
@@ -549,6 +609,7 @@
       const b = booth(st.open);
       if (!b) return;
       boothBuiltFor = st.open;
+      st.showAllReviews = false;
       liveKey = '';
       const d = st.drafts[b.id] || (st.drafts[b.id] = { stars: 0, text: '' });
       el.vBooth.innerHTML =
@@ -556,7 +617,7 @@
         '<div class="ph-here" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span>You\'re at <strong>' + esc(b.name) + '</strong></span></div>' +
         '<div class="ph-card-head"><span class="ph-cat">' + esc(b.category_label) + '</span>' +
           '<h3>' + esc(b.name) + '</h3><div class="ph-card-meta"><span class="ph-rating"></span><span class="ph-vbadge"></span></div></div>' +
-        '<div class="ph-actions"><button type="button" class="ph-btn ph-rate" aria-expanded="false">' + STAR + ' Rate &amp; review</button>' +
+        '<div class="ph-actions"><button type="button" class="ph-btn ph-rate" aria-expanded="false">Rate &amp; review</button>' +
           '<label class="ph-btn ph-btn-alt ph-photo-btn"><input type="file" accept="image/*" capture="environment" class="ph-file"><span>Add photo</span></label></div>' +
         '<p class="ph-msg ph-photo-msg" role="status" aria-live="polite"></p>' +
         '<form class="ph-form" hidden novalidate>' +
@@ -569,10 +630,13 @@
         '</form>' +
         '<p class="ph-desc">' + esc(b.description) + '</p>' +
         '<p class="ph-busy-now" title="How many people are at this booth right now, and how many wait beside it. Only counts, never who."></p>' +
-        '<div class="ph-binfo"></div>' +
-        (b.offer ? '<dl class="ph-facts"><div><dt>Offer</dt><dd class="ph-offer">' + esc(b.offer) + '</dd></div></dl>' : '') +
+        '<details class="ph-more-info"><summary>About this booth &amp; schedule</summary><div class="ph-more-info-content">' +
+          '<div class="ph-binfo"></div>' +
+          (b.offer ? '<dl class="ph-facts"><div><dt>Offer</dt><dd class="ph-offer">' + esc(b.offer) + '</dd></div></dl>' : '') +
+        '</div></details>' +
         '<h4 class="ph-h">Photos</h4><div class="ph-photos"></div>' +
-        '<h4 class="ph-h">Reviews</h4><ul class="ph-reviews"></ul>';
+        '<div class="ph-section-head ph-review-head"><h4 class="ph-h">Reviews</h4><span class="ph-review-count" aria-live="off"></span></div>' +
+        '<ul class="ph-reviews"></ul><button type="button" class="ph-reviews-more" aria-expanded="false" hidden></button>';
       if (binfo) binfo.destroy();
       binfo = window.LocusBooth ? window.LocusBooth.mount(el.vBooth.querySelector('.ph-binfo'), b, { clock: st.snap && st.snap.clock }) : null;
       const text = el.vBooth.querySelector('.ph-text');
@@ -625,14 +689,21 @@
         ? photos.slice(0, 12).map(f => '<a href="' + esc(f.url) + '" target="_blank" rel="noopener"><img src="' + esc(f.url) + '" alt="Photo at ' + esc(b.name) + (isMine(f) ? ' (yours)' : '') + '" loading="lazy"></a>').join('')
         : '<p class="ph-muted">No photos yet.</p>';
       const reviews = items.filter(f => f.type === 'review');
+      const count = Math.min(reviews.length, 15);
+      const shown = st.showAllReviews ? count : Math.min(3, count);
+      el.vBooth.querySelector('.ph-review-count').textContent = count ? count + (count === 1 ? ' review' : ' reviews') : '';
       el.vBooth.querySelector('.ph-reviews').innerHTML = reviews.length
-        ? reviews.slice(0, 15).map(f => {
+        ? reviews.slice(0, shown).map(f => {
           const n = Math.max(0, Math.min(5, Math.round(Number(f.stars) || 0)));
           return '<li><div class="ph-rev-top"><span class="ph-stars-ro" aria-label="' + n + ' of 5 stars">' + STAR.repeat(n) + '<span>' + STAR.repeat(5 - n) + '</span></span>' +
             '<small>' + (isMine(f) ? 'You' : 'A visitor') + ' · ' + esc(clock(f.t)) + '</small></div>' +
             (f.text ? '<p>' + esc(f.text) + '</p>' : '') + '</li>';
         }).join('')
         : '<li class="ph-muted">No reviews yet. Be the first.</li>';
+      const more = el.vBooth.querySelector('.ph-reviews-more');
+      more.hidden = count <= 3;
+      more.setAttribute('aria-expanded', String(st.showAllReviews));
+      more.textContent = st.showAllReviews ? 'Show fewer reviews ↑' : 'View all ' + count + ' reviews ↓';
     }
 
     let visitsKey = '';
@@ -687,38 +758,84 @@
     }
 
     // ------------------------------------------------ Room: busyness, estimated air, crowds to avoid, the way out
-    let roomKey = '';
+    let roomKey = '', roomReady = false, airAssumptionsKey = '', roomHotsKey = '';
     function renderRoom() {
       const r = st.snap && st.snap.room;
       if (!r) {
-        if (roomKey !== '-') { roomKey = '-'; el.vRoom.innerHTML = '<h3 class="ph-title">Room</h3><p class="ph-muted">Waiting for the room…</p>'; }
+        if (roomKey !== '-') {
+          roomKey = '-'; roomReady = false;
+          el.vRoom.innerHTML = '<h3 class="ph-title">Room status</h3><p class="ph-muted">Waiting for room information…</p>';
+        }
         return;
       }
-      const a = r.air || {}, p = myPos(), hots = r.hotspots || [];
+      if (!roomReady) {
+        roomReady = true; roomKey = ''; airAssumptionsKey = ''; roomHotsKey = '';
+        // This DOM is stable across frames, so a user reading the open assumptions
+        // disclosure does not lose focus or scroll position during streaming.
+        el.vRoom.innerHTML =
+          '<div class="ph-room-heading"><span class="ph-room-kicker">CURRENT ROOM CONDITIONS</span>' +
+          '<h3 class="ph-title">Room status</h3><p class="ph-busy" title="Experimental estimate of busyness"></p>' +
+          '<p class="ph-room-coverage"></p></div>' +
+          '<section class="ph-airbox" aria-label="Estimated air and ventilation">' +
+            '<div class="ph-air-head"><div><h4 class="ph-air-title">Estimated air</h4>' +
+              '<p class="ph-air-sub">Not a sensor reading</p></div>' +
+              '<span class="ph-air"></span></div>' +
+            '<div class="ph-air-stats">' +
+              '<div class="ph-air-stat"><span class="ph-metric-label">CO₂ estimate</span>' +
+                '<div class="ph-metric-value"><span class="ph-air-number ph-co2"></span><span class="ph-metric-unit">ppm</span></div></div>' +
+              '<div class="ph-air-stat"><span class="ph-metric-label">Temperature</span>' +
+                '<div class="ph-metric-value"><span class="ph-air-number ph-temp"></span><span class="ph-metric-unit">°C</span></div></div></div>' +
+            '<p class="ph-air-note"></p>' +
+            '<details class="ph-air-details"><summary>How is this estimated?</summary>' +
+              '<ul class="ph-assumptions"></ul></details></section>' +
+          '<div class="ph-section-head"><h4 class="ph-h">Crowd alerts</h4><span class="ph-section-sub">Experimental</span></div>' +
+          '<ul class="ph-avoid"></ul>' +
+          '<h4 class="ph-h">Exit information</h4><p class="ph-exit"></p>' +
+          '<p class="ph-exit-note">Straight-line distance only, not a validated evacuation route.</p>';
+      }
+      const a = r.air || {}, p = myPos(), hots = Array.isArray(r.hotspots) ? r.hotspots : [];
       let ex = r.exit || {};
-      if (p && Array.isArray(r.exits) && r.exits.length > 1) {   // several exits: the nearest one
+      if (p && Array.isArray(r.exits) && r.exits.length > 1) {
         ex = r.exits.reduce((m, e) => Math.hypot(p[0] - e.x, p[1] - e.y) < Math.hypot(p[0] - m.x, p[1] - m.y) ? e : m, r.exits[0]);
       }
       let dist = ex.distance_m;
       if (!fin(dist) && p && fin(ex.x) && fin(ex.y)) dist = Math.round(Math.hypot(p[0] - ex.x, p[1] - ex.y) * 10) / 10;
-      const k = JSON.stringify([r.people, r.busyness, r.density_per_m2, a.air, a.co2_ppm, a.temp_c, (a.assumptions || []).length,
-        hots.map(h => h.booth_id), dist, st.venue ? 1 : 0, ex.x, ex.y]);
-      if (k === roomKey) return;
-      roomKey = k;
-      const air = String(a.air || 'OK');
-      const n = r.people | 0;
-      el.vRoom.innerHTML = '<h3 class="ph-title">Room</h3>' +
-        '<p class="ph-busy" title="About ' + (fin(r.density_per_m2) ? r.density_per_m2.toFixed(2) : '0') + ' people per m² of free floor.">' +
-          esc(r.busyness || '—') + ' · ' + n + (n === 1 ? ' person' : ' people') + '</p>' +
-        '<div class="ph-airbox"><p class="ph-air is-' + esc(air.toLowerCase()) + '">Air: ' + esc(air) + '</p>' +
-          '<p class="ph-airvals"><span class="ph-co2">≈ ' + (fin(a.co2_ppm) ? Math.round(a.co2_ppm) : '—') + ' ppm CO₂</span>' +
-          '<span class="ph-temp">≈ ' + (fin(a.temp_c) ? a.temp_c.toFixed(1) : '—') + ' °C</span>' +
-          '<span class="ph-est" title="' + esc((a.assumptions || []).join(' ')) + '">estimated</span></p></div>' +
-        '<h4 class="ph-h">Crowds to avoid</h4><ul class="ph-avoid">' + (hots.length
-          ? hots.map(h => '<li>Crowded near ' + esc(h.booth_id ? boothName(h.booth_id) : 'the middle of the room') + '</li>').join('')
-          : '<li class="ph-muted">No crowded spots right now.</li>') + '</ul>' +
-        '<h4 class="ph-h">Way out</h4><p class="ph-exit">Exit: the door at the ' + esc(doorWhere(ex)) +
-          (fin(dist) ? ', ' + dist.toFixed(1) + ' m from you' : '') + '</p>';
+      const label = String(a.air || 'Unavailable');
+      const cls = ['ok', 'stuffy', 'poor'].includes(label.toLowerCase()) ? label.toLowerCase() : 'unknown';
+      const n = Number.isInteger(r.people) && r.people >= 0 ? r.people : null;
+      el.vRoom.querySelector('.ph-busy').textContent = String(r.busyness || 'Condition unavailable') + ' · ' +
+        (n === null ? 'Count unavailable' : n + (n === 1 ? ' person' : ' people'));
+      el.vRoom.querySelector('.ph-room-coverage').textContent = st.mode === 'simulation'
+        ? 'Based on represented simulated participants.'
+        : 'Based on represented tags; not a full-room headcount.';
+      const airTag = el.vRoom.querySelector('.ph-air');
+      airTag.textContent = 'Modeled: ' + label;
+      airTag.className = 'ph-air is-' + cls;
+      el.vRoom.querySelector('.ph-co2').textContent = fin(a.co2_ppm) ? '≈ ' + Math.round(a.co2_ppm) : '—';
+      el.vRoom.querySelector('.ph-temp').textContent = fin(a.temp_c) ? '≈ ' + a.temp_c.toFixed(1) : '—';
+      el.vRoom.querySelector('.ph-air-note').textContent = st.mode === 'simulation'
+        ? 'Based on simulated occupancy and ventilation assumptions. Not a safety assessment.'
+        : 'Calculated from represented tags and ventilation assumptions. Untracked people are not included.';
+      const assumptions = Array.isArray(a.assumptions) ? a.assumptions : [];
+      const ak = JSON.stringify(assumptions);
+      if (ak !== airAssumptionsKey) {
+        airAssumptionsKey = ak;
+        el.vRoom.querySelector('.ph-assumptions').innerHTML = assumptions.length
+          ? assumptions.map(x => '<li>' + esc(x) + '</li>').join('')
+          : '<li>Model assumptions are unavailable for this frame.</li>';
+      }
+      const hk = JSON.stringify(hots.map(h => [h.booth_id, h.outline]));
+      if (hk !== roomHotsKey) {
+        roomHotsKey = hk;
+        el.vRoom.querySelector('.ph-avoid').innerHTML = hots.length
+          ? hots.map((h, i) => '<li><button type="button" class="ph-hotlink" data-hotspot-index="' + i + '">' +
+            '<strong>Crowded near ' + esc(h.booth_id ? boothName(h.booth_id) : 'the middle of the room') + '</strong>' +
+            '<span>View on map ›</span></button></li>').join('')
+          : '<li class="ph-muted">No crowd hotspots reported in this frame.</li>';
+      }
+      el.vRoom.querySelector('.ph-exit').textContent = 'Door at the ' + doorWhere(ex) +
+        (fin(dist) && p ? ' · approx. ' + dist.toFixed(1) + ' m straight-line' : ' · distance unavailable');
+      roomKey = 'ready';
     }
 
     // ------------------------------------------------ Summary: after this person left by the door
@@ -760,6 +877,7 @@
     function renderMove() {
       const rt = !!(st.snap && st.snap.mode === 'realtime');
       const can = canMove();
+      el.moveWrap.hidden = !(can || st.move);
       el.moveCb.disabled = !can && !st.move;
       el.moveCb.checked = st.move;
       el.map.classList.toggle('is-moving', st.move);
@@ -916,6 +1034,21 @@
     root.addEventListener('click', e => {
       const t = e.target;
       if (t.closest('[data-move-new]')) { startMove(true); return; }
+      if (t.closest('.ph-glance-room')) { setView('room'); roomKey = ''; render(); return; }
+      if (t.closest('.ph-near-more')) { st.showAllNearby = !st.showAllNearby; nearKey = ''; render(); return; }
+      if (t.closest('.ph-reviews-more')) { st.showAllReviews = !st.showAllReviews; liveKey = ''; render(); return; }
+      const hot = t.closest('[data-hotspot-index]');
+      if (hot) {
+        const hots = st.snap && st.snap.room && st.snap.room.hotspots || [];
+        const index = Number(hot.getAttribute('data-hotspot-index'));
+        if (!Number.isInteger(index) || index < 0 || index >= hots.length) return;
+        st.highlightedHotspot = index;
+        hotKey = '';
+        setView('map');
+        render();
+        toast('Congested area highlighted on the map.');
+        return;
+      }
       if (st.move && t.closest('.ph-map')) return;     // a drag on the map is not a tap on a booth
       const open = t.closest('[data-open]');
       if (open) { openBooth(open.getAttribute('data-open'), false); return; }
@@ -977,6 +1110,7 @@
 
     let unsubscribe = () => {};
     const offConn = source.onConnection(on => { st.connected = on; renderHead(); });
+    const freshnessTimer = setInterval(updateFreshness, 3000);
     Promise.resolve(source.venue).then(v => {
       if (!v) return;
       st.venue = v;
@@ -994,6 +1128,7 @@
         unsubscribe(); offConn();
         if (source.close) source.close();
         clearTimeout(toastTimer);
+        clearInterval(freshnessTimer);
         container.innerHTML = '';
         container.classList.remove('ph-host');
       },
