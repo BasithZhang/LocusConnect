@@ -389,14 +389,14 @@ def _person(r: dict, T) -> str:
 
 
 def render(report: dict, kind: Literal["event", "booth", "person"], *, tools: bool,
-           links: dict[str, str] | None = None, venue=None) -> str:
+           links: dict[str, str] | None = None, venue=None, note: str | None = None) -> str:
     T = _Text()
     if kind == "event" and venue is None:
         try:
             venue = load_venue()
         except (OSError, ValueError, KeyError):
             venue = None
-    body = {"event": lambda: _event(report, T, venue), "booth": lambda: _booth(report, T),
+    body = (f'<p class="sub layout-note">{escape(note)}</p>' if note and kind == "event" else "") + {"event": lambda: _event(report, T, venue), "booth": lambda: _booth(report, T),
             "person": lambda: _person(report, T)}[kind]()
     title = TITLE[kind] + (f" · {report['booth']['name']}" if kind == "booth" else "")
     head = [f"<h1>{escape(title)}</h1>"]

@@ -491,3 +491,40 @@ def in_walkable(venue: DemoVenue, x: float, y: float) -> bool:
     if not (0.0 <= x <= venue.width and 0.0 <= y <= venue.depth):
         return False
     return not any(r.x0 < x < r.x1 and r.y0 < y < r.y1 for r in venue.outside)
+
+
+def venue_snapshot(v: DemoVenue) -> dict:
+    """The geometry a report map draws, as plain JSON (stored in an event's report so it keeps its own map)."""
+    rect = lambda r: [r.x0, r.y0, r.x1, r.y1]  # noqa: E731
+    return {
+        "name": v.name, "width": v.width, "depth": v.depth,
+        "doors": [dict(d.to_json(), room_w=d.room_w, room_d=d.room_d) for d in v.doors],
+        "obstacles": [rect(r) for r in v.obstacles],
+        "booths": [{"id": b.id, "name": b.name, "table": rect(b.table), "area": rect(b.area)} for b in v.booths],
+        "barriers": [[list(p) for p in b] for b in v.barriers],
+        "closed": [rect(r) for r in v.closed],
+        "buildings": [[list(p) for p in b] for b in v.buildings],
+        "attribution": v.attribution,
+    }
+
+
+def venue_from_snapshot(d: dict) -> DemoVenue:
+    """A venue good for drawing (floor map, doors, barriers) from venue_snapshot(); ValueError if it is damaged."""
+    try:
+        w, dp = float(d["width"]), float(d["depth"])
+        doors = tuple(Door(x["wall"], float(x["span"][0]), float(x["span"][1]), x.get("role", "both"),
+                           float(x.get("room_w", w)), float(x.get("room_d", dp)),
+                           None if x.get("at") is None else float(x["at"])) for x in d["doors"])
+        booths = [Booth(id=b["id"], name=b["name"], category="", category_label="", description="", demos=[], offer="",
+                        table=Rect(*b["table"]), area=Rect(*b["area"])) for b in d["booths"]]
+        if not doors:
+            raise ValueError("no doors")
+        return DemoVenue(
+            name=str(d.get("name", "")), width=w, depth=dp, door=(doors[0].a, doors[0].b),
+            obstacles=[Rect(*r) for r in d["obstacles"]], booths=booths, anchors=[], doors=doors,
+            barriers=tuple(tuple((float(p[0]), float(p[1])) for p in b) for b in d.get("barriers", [])),
+            closed=tuple(Rect(*r) for r in d.get("closed", [])),
+            buildings=tuple(tuple((float(p[0]), float(p[1])) for p in b) for b in d.get("buildings", [])),
+            attribution=str(d.get("attribution", "")))
+    except (KeyError, TypeError, IndexError) as error:
+        raise ValueError(f"bad venue snapshot: {error}") from error
