@@ -139,4 +139,4 @@ def test_bodies_between_fast_matches_live_sim(sw, layout, n):
     pts += [pts[0], pts[1]]                                   # coincident people
     for which in (list(range(len(pts))), list(range(0, len(pts), 3)), []):
         assert sw.bodies_between_fast(pts, which, venue.anchors) == \
-            live_sim.bodies_between_all(pts, which, venue.anchors)
+            live_sim.bodies_between_full(pts, which, venue.anchors)

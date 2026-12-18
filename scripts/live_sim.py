@@ -94,9 +94,9 @@ def bodies_between(x: float, y: float, others: list[tuple[float, float]], anchor
     return n
 
 
-def bodies_between_all(pts: list[tuple[float, float]], which: list[int], anchors) -> list[int]:
+def bodies_between_full(pts: list[tuple[float, float]], which: list[int], anchors) -> list[int]:
     """bodies_between for the people `which` (indices into pts), all at once with numpy: the same count, without a
-    Python loop over every pair (the simulator measures 75 people 10-20 times a second)."""
+    Python loop over every pair. Every (tag, person, anchor) triple: the reference for bodies_between_all."""
     import numpy as np
     if not which:
         return []
@@ -115,6 +115,58 @@ def bodies_between_all(pts: list[tuple[float, float]], which: list[int], anchors
         near = (e * e).sum(2) < b2                         # (m, n)
         near[np.arange(len(which)), which] = False         # not the tag's own body
         total += near.sum(1)
+    return total.tolist()
+
+
+def bodies_between_all(pts: list[tuple[float, float]], which: list[int], anchors) -> list[int]:
+    """bodies_between for the people `which` (indices into pts): bodies_between_full's counts, with the pairs pruned
+    first. For one anchor a, a body o can be within BODY_M of the segment from tag t to a only if |o - a| <= |t - a| +
+    BODY_M and the angle between o and t seen from a is at most asin(BODY_M / |o - a|) (any angle when |o - a| <=
+    BODY_M). On the NYCU grounds (55-56 anchors, 200 people) the full (tags x people x anchors) product was the
+    simulator's main cost, about 40 ms a send; the pairs left are tested with the very same arithmetic, so the counts
+    (and the noise drawn from them) are the same. First written for scripts/density_sweep.py."""
+    import numpy as np
+    if not which:
+        return []
+    P = np.asarray(pts, dtype=float)
+    W = np.asarray(which, dtype=np.int64)
+    T = P[W]
+    m, n = len(W), len(P)
+    b2 = BODY_M * BODY_M
+    total = np.zeros(m, dtype=np.int64)
+    for ax, ay, *_ in anchors:
+        d = np.array([ax, ay], dtype=float) - T                     # tag -> anchor
+        L2 = d[:, 0] * d[:, 0] + d[:, 1] * d[:, 1]
+        ro = np.hypot(P[:, 0] - ax, P[:, 1] - ay)
+        rt = np.hypot(T[:, 0] - ax, T[:, 1] - ay)
+        tho = np.arctan2(P[:, 1] - ay, P[:, 0] - ax)
+        tht = np.arctan2(T[:, 1] - ay, T[:, 0] - ax)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            win = np.where(ro <= BODY_M * 1.001 + 1e-9, 4.0, np.arcsin(np.minimum(1.0, BODY_M / ro)) * 1.001 + 1e-7)
+        order = np.argsort(tht, kind="stable")
+        ext = np.concatenate([tht[order] - 2 * np.pi, tht[order], tht[order] + 2 * np.pi])
+        ext_idx = np.concatenate([order, order, order])
+        lo = np.searchsorted(ext, tho - win, side="left")
+        hi = np.searchsorted(ext, tho + win, side="right")
+        hi = np.minimum(hi, lo + m)                               # a full turn at most: each tag once
+        cnt = hi - lo
+        if cnt.sum() == 0:
+            continue
+        oi = np.repeat(np.arange(n), cnt)
+        offs = np.arange(cnt.sum()) - np.repeat(np.cumsum(cnt) - cnt, cnt)
+        ti = ext_idx[np.repeat(lo, cnt) + offs]
+        keep = (ro[oi] <= rt[ti] + BODY_M * 1.001 + 1e-9) & (oi != W[ti])
+        oi, ti = oi[keep], ti[keep]
+        if not len(oi):
+            continue
+        rel = P[oi] - T[ti]
+        dd, l2 = d[ti], L2[ti]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            u = np.where(l2 == 0, 0.0, (rel * dd).sum(1) / l2)
+        u = np.clip(u, 0.0, 1.0)
+        e = rel - u[:, None] * dd
+        near = (e * e).sum(1) < b2
+        total += np.bincount(ti[near], minlength=m)
     return total.tolist()
 
 

@@ -42,6 +42,24 @@ class Rect:
         return math.hypot(dx, dy)
 
 
+class RectIndex:
+    """Which of many rectangles can lie within `reach` of a point: a bucket grid of `cell` m, each rectangle listed in
+    every bucket its rectangle grown by `reach` touches. near(x, y) gives keys in the order they were given, a superset
+    of those within reach: a key not listed is more than `reach` from the point. With 80 booths, presence and booth
+    stats check the few booths near a person instead of all of them, every frame."""
+
+    def __init__(self, items, reach: float = 0.0, cell: float = 4.0):
+        self.cell = float(cell)
+        self._cells: dict[tuple[int, int], list] = {}
+        for key, r in items:
+            for cx in range(math.floor((r.x0 - reach) / cell), math.floor((r.x1 + reach) / cell) + 1):
+                for cy in range(math.floor((r.y0 - reach) / cell), math.floor((r.y1 + reach) / cell) + 1):
+                    self._cells.setdefault((cx, cy), []).append(key)
+
+    def near(self, x: float, y: float):
+        return self._cells.get((math.floor(x / self.cell), math.floor(y / self.cell)), ())
+
+
 ALIGN_LIMIT_M = 100.0
 SCALE_RANGE = (0.5, 2.0)
 

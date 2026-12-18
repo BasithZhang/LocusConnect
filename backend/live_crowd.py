@@ -27,7 +27,7 @@ from shapely.ops import nearest_points
 from backend import crowd_rules as cr
 from backend.crowd_metrics import AgentInfo
 from backend.crowd_models import MODELS, agent_parameters
-from backend.demo_venue import BARRIER_M, Booth, DemoVenue, Door, booth_capacity
+from backend.demo_venue import BARRIER_M, Booth, DemoVenue, Door, RectIndex, booth_capacity
 from backend.talks import timetable_of
 
 SIM_DT = 0.05            # JuPedSim step
@@ -172,6 +172,7 @@ class LiveCrowd:
         self.timetable = timetable_of(venue, venue.pitch_booth)   # booths.json "schedule": the talks of the day
         self._acc = 0.0
         self._booths: dict[str, Booth] = {b.id: b for b in venue.booths}
+        self._browse = RectIndex([(b, b.area) for b in venue.booths], cr.BROWSE_ZONE_M)   # booths in browse reach
         room = box(0.0, 0.0, venue.width, venue.depth)
         solid = [box(o.x0, o.y0, o.x1, o.y1) for o in venue.obstacles]
         solid += [LineString(b).buffer(BARRIER_M / 2) for b in venue.barriers if len(b) >= 2]
@@ -726,7 +727,7 @@ class LiveCrowd:
         """Each booth passed within the browse zone rolls once for an unplanned stop; True when one starts."""
         if p.group not in (None, p.tag) or self._in_entry(pos) or self._in_aisle(pos):
             return False  # followers never stop on their own, and nobody pauses in the doorway; the roll waits until they are further in
-        for b in self._booths.values():
+        for b in self._browse.near(*pos):        # in venue order, like every booth; the others are out of reach
             if b.id in p.rolled or b.id == p.booth or b.area.distance_outside(*pos) > cr.BROWSE_ZONE_M:
                 continue
             p.rolled.add(b.id)

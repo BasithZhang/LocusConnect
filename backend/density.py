@@ -502,29 +502,35 @@ class KnnMethod:
             cols, rows, free, centres = r.cols, r.rows, r.free, r.centres
             # only blocks within 3 blocks of someone can hold a k-th distance within 3 m (a big, mostly empty venue)
             near = {(bx + dx, by + dy) for bx, by in b.cells for dx in range(-3, 4) for dy in range(-3, 4)}
-            for by in range(math.ceil(rows / per)):
-                for bx in range(math.ceil(cols / per)):
-                    if (bx, by) not in near:
-                        continue
-                    pending = [iy * cols + ix for iy in range(by * per, min(rows, (by + 1) * per))
-                               for ix in range(bx * per, min(cols, (bx + 1) * per)) if free[iy * cols + ix]]
-                    n = 1
-                    while pending and n <= 3:
-                        cand = [pts[j] for dy in range(-n, n + 1) for dx in range(-n, n + 1)
-                                for j in b.cells.get((bx + dx, by + dy), ())]
-                        bound2 = float(n * n)
-                        left = []
-                        if len(cand) >= k:
-                            for i in pending:
-                                cx, cy = centres[i]
-                                d2 = sorted([(x - cx) * (x - cx) + (y - cy) * (y - cy) for x, y in cand])[k - 1]
-                                if d2 <= bound2 + 1e-9:
-                                    flat[i] = k / (math.pi * max(0.01, d2))
-                                else:
-                                    left.append(i)
-                        else:
-                            left = pending
-                        pending, n = left, n + 1
+            # people in the 7 x 7 blocks around each block (a row sum, then a column sum): a block with fewer than k
+            # stays 0 at every n, so it is skipped (most of a big venue with a spread-out crowd)
+            count = {c: len(v) for c, v in b.cells.items()}
+            row7 = {(bx, by): sum(count.get((bx + d, by), 0) for d in range(-3, 4)) for bx, by in near}
+            nb_x, nb_y = math.ceil(cols / per), math.ceil(rows / per)
+            for bx, by in near:
+                if not (0 <= bx < nb_x and 0 <= by < nb_y):
+                    continue
+                if sum(row7.get((bx, by + d), 0) for d in range(-3, 4)) < k:
+                    continue
+                pending = [iy * cols + ix for iy in range(by * per, min(rows, (by + 1) * per))
+                           for ix in range(bx * per, min(cols, (bx + 1) * per)) if free[iy * cols + ix]]
+                n = 1
+                while pending and n <= 3:
+                    cand = [pts[j] for dy in range(-n, n + 1) for dx in range(-n, n + 1)
+                            for j in b.cells.get((bx + dx, by + dy), ())]
+                    bound2 = float(n * n)
+                    left = []
+                    if len(cand) >= k:
+                        for i in pending:
+                            cx, cy = centres[i]
+                            d2 = sorted([(x - cx) * (x - cx) + (y - cy) * (y - cy) for x, y in cand])[k - 1]
+                            if d2 <= bound2 + 1e-9:
+                                flat[i] = k / (math.pi * max(0.01, d2))
+                            else:
+                                left.append(i)
+                    else:
+                        left = pending
+                    pending, n = left, n + 1
         grid = _to_rows(flat, r)
         return Result(self.name, r.cell, grid, regions(self.name, grid, r.cell, threshold, pts, room))
 
