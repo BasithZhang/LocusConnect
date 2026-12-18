@@ -578,3 +578,10 @@ html.demo-presenting .demo-alert-banner .dab-air{font-size:16px}
 .demo-map.is-big .dm-intent{r:10px}
 .demo-map.is-big .dm-ring{r:15px}
 .demo-map.is-big .dm-raw{r:2.5px}
+/* a zoomed big venue (--zk = zoom factor): lines and labels keep their on-screen size; people are drawn at body size */
+.demo-map.is-big .dm-wall{stroke-width:calc(3px / var(--zk, 1))}
+.demo-map.is-big .dm-grid{stroke-width:calc(1px / var(--zk, 1))}
+.demo-map.is-big .dm-path{stroke-width:calc(3px / var(--zk, 1))}
+.demo-map.is-big .dm-alert polygon{stroke-width:calc(3px / var(--zk, 1))}
+.demo-map.is-big .dm-alert-label{font-size:calc(15px / var(--zk, 1));stroke-width:calc(4px / var(--zk, 1))}
+.demo-map.is-big .dm-tag-label{font-size:calc(22px / var(--zk, 1));stroke-width:calc(5px / var(--zk, 1))}
