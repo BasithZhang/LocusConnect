@@ -539,3 +539,42 @@ html.demo-presenting .noise-switch button,html.demo-presenting .noise-switch-lab
 .sgp-axis{font-size:20px;font-weight:650}
 .sg-banner{position:absolute;left:50%;top:10px;transform:translateX(-50%);z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:#F5F3FF;border:1px solid #C4B5FD;border-radius:8px;padding:6px 10px;font-size:13px;box-shadow:0 4px 14px rgba(15,30,50,.15);max-width:calc(100% - 20px)}
 .sg-compare{background:#fff;border:1px solid #DDD6FE;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px}
+
+/* Organizer crowding alert banner (dist/alert-banner.js): across the top of the map while a density alert is on.
+   Never colour alone: the text says "Crowded" / "Cleared" / "Air" and an "!" icon leads it. */
+.demo-alert-banner{position:absolute;left:10px;right:10px;top:8px;z-index:5;display:flex;flex-direction:column;gap:3px;
+  padding:7px 12px;border-radius:8px;border:2px solid #b45309;background:#fff4e5;color:#5c2d00;font-size:14px;
+  box-shadow:0 2px 10px rgba(0,0,0,.18);pointer-events:none}
+.demo-alert-banner .dab-show{pointer-events:auto}
+.demo-alert-banner[hidden]{display:none}
+.demo-alert-banner.is-red{border-color:#b91c1c;background:#fde8e8;color:#6b0f0f}
+.demo-alert-banner.is-cleared{border-color:#15803d;background:#ecfdf3;color:#14532d}
+.demo-alert-banner .dab-main{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.demo-alert-banner .dab-text{flex:1 1 auto;min-width:0}
+.demo-alert-banner .dab-icon{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;
+  background:currentColor;color:#fff;font-weight:800;font-size:14px;flex:none}
+.demo-alert-banner .dab-icon{background:#b45309}
+.demo-alert-banner.is-red .dab-icon{background:#b91c1c}
+.demo-alert-banner.is-cleared .dab-icon{background:#15803d}
+.demo-alert-banner .dab-more{font-weight:700;padding:1px 8px;border-radius:10px;border:1px solid currentColor;white-space:nowrap}
+.demo-alert-banner .dab-air{font-size:13px;border-top:1px dashed currentColor;padding-top:3px}
+.demo-alert-banner.is-air-only .dab-air{border-top:0;padding-top:0}
+.demo-alert-banner [hidden]{display:none}
+#demo-l-focus .dab-ring{fill:none;stroke:#b91c1c;stroke-dasharray:18 10;animation:dab-pulse 1s ease-in-out infinite alternate}
+#demo-l-focus .dab-ring2{stroke:#f59e0b;stroke-dasharray:none;opacity:.7}
+@keyframes dab-pulse{from{opacity:1}to{opacity:.35}}
+html.demo-presenting .demo-alert-banner{font-size:18px;padding:10px 16px}
+html.demo-presenting .demo-alert-banner .dab-air{font-size:16px}
+.demo-alert-level{display:flex;align-items:center;gap:8px;margin:4px 0;font-size:13px}
+.demo-legend .lg-cell{border:1.5px dashed #64748b;background:transparent}
+/* a big venue (the festival ground): the box around the walkable outline, buildings, scale bar and map credit */
+.dm-outside{fill:#EEF1F5}
+.dm-building{fill:#D5DCE5;stroke:#B4C0CF;stroke-width:1.5}
+.dm-scale-bar{fill:none;stroke:#7C90A9;stroke-width:3}
+.dm-credit{font-size:16px;font-weight:500}
+.demo-map.is-big .dm-wall{stroke-width:3}
+.demo-map.is-big .dm-grid{stroke-width:1}
+.demo-map.is-big .dm-dot{r:7px}
+.demo-map.is-big .dm-intent{r:10px}
+.demo-map.is-big .dm-ring{r:15px}
+.demo-map.is-big .dm-raw{r:2.5px}

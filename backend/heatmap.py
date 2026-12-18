@@ -82,6 +82,18 @@ class TrailMap:
         self._clock = 0.0
 
 
+HEAT_CELLS_MAX = 12000
+
+
+def map_cell(width: float, depth: float, least: float = 0.5) -> float:
+    """A heat grid cell for a room: `least` (0.5 m, or 0.25 m for a trail) in a classroom; 1 or 2 m for a big venue,
+    so a grid stays under HEAT_CELLS_MAX cells (a 180 m festival ground: 2 m)."""
+    for c in (least, 0.5, 1.0, 2.0):
+        if c >= least and (width / c) * (depth / c) <= HEAT_CELLS_MAX:
+            return c
+    return 4.0
+
+
 def crowd_grid(fixes, width: float, depth: float, cell: float = 0.5) -> list[list[float]]:
     """Persons per m2 per cell from objects with .x/.y (a list, or a dict of them)."""
     rows, cols = _dims(width, depth, cell)

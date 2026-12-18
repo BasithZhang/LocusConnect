@@ -166,7 +166,7 @@
   function mapSvg(data) {
     const v = demo.venue, an = data.analysis;
     if (!v) return '';
-    const S = 60, W = v.room.width, D = v.room.depth;
+    const W = v.room.width, D = v.room.depth, S = 60 * Math.min(1, 12 / Math.max(W, D));   // a big venue: smaller scale
     const out = ['<svg class="an-map" viewBox="-10 -10 ' + (W * S + 20) + ' ' + (D * S + 20) + '" role="img" aria-label="Room map: where people stood, bottlenecks and stuck spots">',
       '<rect x="0" y="0" width="' + W * S + '" height="' + D * S + '" class="an-floor"/>'];
     const g = an.dwell.grid, c = an.dwell.cell;
@@ -183,7 +183,7 @@
       out.push('<rect x="' + a[0] * S + '" y="' + a[1] * S + '" width="' + (a[2] - a[0]) * S + '" height="' + (a[3] - a[1]) * S + '" class="an-area"/>' +
         '<text x="' + (a[0] + a[2]) / 2 * S + '" y="' + (a[1] + a[3]) / 2 * S + '" class="an-label">' + esc(b.name) + '</text>');
     });
-    if (window.LocusLayoutDraw) out.push(LocusLayoutDraw.marks(v, W, D, m => Math.round(m * S * 10) / 10, { prefix: 'an', labels: false }));
+    if (window.LocusLayoutDraw) out.push(LocusLayoutDraw.marks(v, W, D, m => Math.round(m * S * 10) / 10, { prefix: 'an', labels: false, k: 60 / S }));
     an.stuck.spots.forEach(p => {
       const x = p.at[0] * S, y = p.at[1] * S;
       out.push('<path d="M' + x + ' ' + (y - 9) + 'L' + (x + 9) + ' ' + y + 'L' + x + ' ' + (y + 9) + 'L' + (x - 9) + ' ' + y + 'Z" class="an-stuck"><title>Stuck spot: ' + esc(p.near) + '</title></path>');
@@ -228,9 +228,11 @@
         ? '<li><strong>' + esc(b.near) + '</strong> · door jam · ' + b.width_m.toFixed(1) + ' m wide · jammed ' + pct(b.busy_share) + ' of the time (' + dur(b.jam_s) +
           ') · up to ' + b.queue_max + ' people queuing</li>'
         : '<li><strong>' + esc(b.near.charAt(0).toUpperCase() + b.near.slice(1)) + '</strong> · ' +
+          (b.stuck ? b.stuck + ' times stuck (20 s or more, longest ' + dur(b.longest_s) + ') · ' : '') +
+          (b.lost_min !== undefined ? b.lost_min + ' person-min standing · ' : '') +
           b.width_m.toFixed(1) + ' m wide · busy ' + pct(b.busy_share) + ' of the time · ' + b.density + ' people per m² while in use · ' +
           b.speed_mps + ' m/s' + (b.planner_narrow ? ' · <span class="an-flag" title="Edit layout shows this aisle as a red band: narrower than 0.9 m.">narrow in Edit layout</span>' : '') + '</li>').join('') + '</ol>'
-      : '<p class="demo-muted">No bottleneck: the busy aisles kept moving.</p>';
+      : '<p class="demo-muted">No bottleneck: no door jammed and nobody stood still again and again in an aisle.</p>';
     const doors = (an.doors || []).length
       ? '<table class="demo-table an-table an-doors"><thead><tr><th title="Each door of the layout, numbered as in Edit layout.">Door</th><th title="Entrance, exit, or in and out.">Role</th>' +
         '<th title="People who came in by this door.">In</th><th title="People who left by this door.">Out</th>' +
@@ -262,6 +264,7 @@
           '<div class="an-actions"><a class="button demo-small" id="an-report" target="_blank" rel="noopener" href="' + esc(demo.withToken(data.report)) + '" title="Open the full event report in a new tab, with this analysis, to download or print.">Open full report</a>' +
           '<button type="button" class="button demo-small" data-an-close id="an-close" title="Close the analysis and go back to the live map (Esc).">Close</button></div></header>' +
         (hintOff ? '' : '<aside class="howto" id="an-hint" aria-label="How to read the analysis"><span class="howto-text"><strong>How to read this</strong> ' + esc(HINT) + '</span><button type="button" class="howto-hide" id="an-hint-hide" title="Hide this hint">Hide</button></aside>') +
+        (an.summary ? '<p class="an-summary" id="an-summary"><strong>' + esc(an.summary) + '</strong></p>' : '') +
         '<section class="an-sec an-suggest"><h3>Suggestions</h3><ul class="an-list">' + an.suggestions.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></section>' +
         '<section class="an-sec an-sugg" id="an-sugg" aria-live="polite"></section>' +
         '<div class="an-grid"><div class="an-mapcol">' + mapSvg(data) +

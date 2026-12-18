@@ -7,9 +7,9 @@
   'use strict';
   const D = () => window.LocusDemo;
   const $ = id => document.getElementById(id);
-  const S = 100;                                   // SVG units per metre (as demo.js)
+  const S = () => (D() && D().scale ? D().scale() : 100);   // SVG units per metre (demo.js: fewer on a big venue)
   const SNAP = 0.1;
-  const u = m => Math.round(m * S * 10) / 10;
+  const u = m => Math.round(m * S() * 10) / 10;
   const snap = m => Math.round(m / SNAP) * SNAP;
   const r1 = m => Math.round(m * 1000) / 1000;
   const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -55,6 +55,10 @@
   const wallLen = wall => (wall === 'top' || wall === 'bottom') ? plan.width : plan.depth;
   function doorZone(d, depth) {   // the rectangle in front of a door, `depth` metres into the room
     const [a, b] = d.span, W = plan.width, Dp = plan.depth, k = depth == null ? DOOR_CLEAR : depth;
+    if (d.at != null) {           // a gate on an inner edge of a festival ground
+      const c = d.at;
+      return { top: [a, c, b, c + k], bottom: [a, c - k, b, c], left: [c, a, c + k, b], right: [c - k, a, c, b] }[d.wall];
+    }
     return { top: [a, 0, b, k], bottom: [a, Dp - k, b, Dp], left: [0, a, k, b], right: [W - k, a, W, b] }[d.wall];
   }
 
@@ -138,7 +142,10 @@
       const l = await req('GET', '/api/layouts/' + encodeURIComponent(name));
       const doors = Array.isArray(l.doors) && l.doors.length ? l.doors : [{ wall: 'top', span: l.door, role: 'both' }];
       plan = { base: l.name, name: l.name, title: l.title, readonly: l.readonly, width: l.width, depth: l.depth,
-        doors: doors.map(d => ({ wall: d.wall || 'top', span: d.span.slice(), role: d.role || 'both' })),
+        doors: doors.map(d => Object.assign({ wall: d.wall || 'top', span: d.span.slice(), role: d.role || 'both' }, d.at != null ? { at: d.at } : {})),
+        // a festival ground (edit "booths"): its outline and gates are fixed; only what stands on it moves
+        edit: l.edit || 'full', walkable: l.walkable || null, outside: l.outside || [], buildings: l.buildings || [],
+        maxBooths: l.edit === 'booths' ? Math.max(16, l.booths.length + 8) : 16,
         stage: (l.stage || l.desk) ? (l.stage || l.desk).slice() : null, anchors: l.anchors || [],
         booths: l.booths.map(b => ({ id: b.id, name: b.name, table: b.table.slice(), area: b.area.slice() })),
         barriers: (l.barriers || []).map(b => ({ points: b.points.map(q => q.slice()) })),
@@ -160,7 +167,12 @@
     $('lp-panel').hidden = !on;
     const mp = document.querySelector('.demo-map-panel');
     if (mp) mp.classList.toggle('is-planning', on);
-    if (!on) { $('demo-l-plan').innerHTML = ''; return; }
+    if (!on) {
+      $('demo-l-plan').innerHTML = '';
+      const v = D().venue;
+      if (v && D().frame) D().frame(v.room.width, v.room.depth);   // back to the layout in use
+      return;
+    }
     try {
       await loadList();
       if (!plan) await open(active); else { draw(); check(); }
@@ -177,12 +189,12 @@
     const door = el && el[0] === 'door' ? plan.doors[el[1]] : null;
     $('lp-door-role').disabled = !door;
     $('lp-door-role').value = door ? door.role : 'both';
-    $('lp-add-door').disabled = !plan || plan.doors.length >= MAX_DOORS;
+    $('lp-add-door').disabled = !plan || plan.doors.length >= MAX_DOORS || fixed();
   }
   const overlaps = (a, b) => a[0] < b[2] - 1e-6 && b[0] < a[2] - 1e-6 && a[1] < b[3] - 1e-6 && b[1] < a[3] - 1e-6;
   function addBooth() {
     if (!plan) return;
-    if (plan.booths.length >= 16) { say('A layout has at most 16 booths.', true); return; }
+    if (plan.booths.length >= plan.maxBooths) { say('A layout has at most ' + plan.maxBooths + ' booths.', true); return; }
     let n = plan.booths.length + 1;
     while (booth('booth-' + n)) n++;
     // a free spot: the visitor area clear of everything, the table 0.9 m (an aisle) from other tables and the stage
@@ -209,6 +221,8 @@
     check();
     if (!spot) say('No free spot was found: drag the new booth to a free place.', true);
   }
+  const fixed = () => !!plan && plan.edit === 'booths';
+  const FIXED_TEXT = 'The gates of this festival ground are fixed: move the booths, the stage, barriers, closed areas and obstacles.';
   const solids = () => plan.booths.map(b => b.table).concat(plan.stage ? [plan.stage] : [], plan.closed, plan.obstacles);
   function removeSelected() {
     if (!plan) return;
@@ -216,6 +230,7 @@
     if (el) {
       const [kind, i] = el;
       if (kind === 'door') {
+        if (fixed()) { say(FIXED_TEXT, true); return; }
         if (plan.doors.length <= 1) { say('A layout needs at least one door.', true); return; }
         plan.doors.splice(i, 1);
       } else if (kind === 'barrier') plan.barriers.splice(i, 1);
@@ -234,6 +249,7 @@
   function select(key) { selected = key; syncSelection(); draw(); check(); }
 
   function addDoor() {
+    if (fixed()) { say(FIXED_TEXT, true); return; }
     if (!plan) return;
     if (plan.doors.length >= MAX_DOORS) { say('A layout has at most ' + MAX_DOORS + ' doors.', true); return; }
     const grow = (r, m) => [r[0] - m, r[1] - m, r[2] + m, r[3] + m];
@@ -386,10 +402,13 @@
     if (!g) return;
     if (!editing || !plan) { g.innerHTML = ''; return; }
     const W = plan.width, Dp = plan.depth;
+    if (D().frame) D().frame(W, Dp);     // this layout's size and scale (it may not be the one in use)
     const unreachable = new Set(result ? result.unreachable : []);
     let h = '<rect x="0" y="0" width="' + u(W) + '" height="' + u(Dp) + '" class="lp-floor" data-part="floor"/>';
-    for (let x = 1; x < W; x++) h += '<line x1="' + u(x) + '" y1="0" x2="' + u(x) + '" y2="' + u(Dp) + '" class="dm-grid"/>';
-    for (let y = 1; y < Dp; y++) h += '<line x1="0" y1="' + u(y) + '" x2="' + u(W) + '" y2="' + u(y) + '" class="dm-grid"/>';
+    const step = S() < 100 ? 10 : 1;
+    for (let x = step; x < W; x += step) h += '<line x1="' + u(x) + '" y1="0" x2="' + u(x) + '" y2="' + u(Dp) + '" class="dm-grid"/>';
+    for (let y = step; y < Dp; y += step) h += '<line x1="0" y1="' + u(y) + '" x2="' + u(W) + '" y2="' + u(y) + '" class="dm-grid"/>';
+    for (const r of plan.outside || []) h += rect(r, 'dm-outside', ' data-part="floor"');   // off the ground (grey)
     for (const b of plan.booths) {
       const sel = b.id === selected ? ' is-selected' : '';
       const bad = unreachable.has(b.id) ? ' is-unreachable' : '';
@@ -408,9 +427,12 @@
     for (const n of (result ? result.narrow : [])) {
       h += rect(n, 'lp-narrow').replace('/>', '><title>Aisle narrower than 0.9 m: at least 0.9 m is recommended</title></rect>');
     }
-    h += '<rect x="0" y="0" width="' + u(W) + '" height="' + u(Dp) + '" class="dm-wall lp-wall"/>';
+    if (plan.walkable && plan.walkable.outer) {
+      const ring = pts => 'M' + pts.map(p => u(p[0]) + ' ' + u(p[1])).join('L') + 'Z';
+      h += '<path d="' + ring(plan.walkable.outer) + (plan.walkable.holes || []).map(ring).join('') + '" class="dm-wall lp-wall"/>';
+    } else h += '<rect x="0" y="0" width="' + u(W) + '" height="' + u(Dp) + '" class="dm-wall lp-wall"/>';
     // doors, barriers, closed areas and obstacles as on the live map, then a grab shape over each
-    if (window.LocusLayoutDraw) h += '<g class="lp-marks">' + LocusLayoutDraw.marks(plan, W, Dp, u, { prefix: 'lp' }) + '</g>';
+    if (window.LocusLayoutDraw) h += '<g class="lp-marks">' + LocusLayoutDraw.marks(plan, W, Dp, u, { prefix: 'lp', k: 100 / S() }) + '</g>';
     const sel = element(selected);
     const isSel = (kind, i) => sel && sel[0] === kind && sel[1] === i ? ' is-selected' : '';
     plan.closed.forEach((r, i) => {
@@ -427,7 +449,7 @@
         '<title>Barrier ' + (i + 1) + ': drag to move, drag a point to reshape, double-click to add a corner</title></polyline>' +
         b.points.map((q, j) => '<circle cx="' + u(q[0]) + '" cy="' + u(q[1]) + '" r="9" class="lp-pt" data-part="bar-pt" data-k="' + i + '" data-j="' + j + '"><title>Drag this point</title></circle>').join('') + '</g>';
     });
-    plan.doors.forEach((d, i) => {
+    if (!fixed()) plan.doors.forEach((d, i) => {
       const z = doorZone(d, 0.25), out = { top: [0, -0.25], bottom: [0, 0.25], left: [-0.25, 0], right: [0.25, 0] }[d.wall];
       const hit = [Math.min(z[0], z[0] + out[0]), Math.min(z[1], z[1] + out[1]), Math.max(z[2], z[2] + out[0]), Math.max(z[3], z[3] + out[1])];
       const name = plan.doors.length === 1 ? 'Door' : 'Door ' + (i + 1);
@@ -439,7 +461,7 @@
     const taken = (wall, right) => plan.doors.some(d => d.wall === wall && (right ? d.span[1] > W / 2 : d.span[0] < W / 2));
     const corner = [['top', false], ['top', true], ['bottom', false], ['bottom', true]].find(([w, r]) => !taken(w, r)) || ['top', false];
     h += '<text x="' + (corner[1] ? u(W) : 0) + '" y="' + (corner[0] === 'top' ? -14 : u(Dp) + 30) + '" text-anchor="' + (corner[1] ? 'end' : 'start') +
-      '" class="dm-axis">Editing · ' + esc(W) + ' m × ' + esc(Dp) + ' m · snap 0.1 m</text>';
+      '" class="dm-axis">Editing · ' + esc(W) + ' m × ' + esc(Dp) + ' m · snap 0.1 m' + (fixed() ? ' · outline and gates fixed' : '') + '</text>';
     g.innerHTML = h;
   }
 
@@ -451,7 +473,7 @@
     const pt = svg.createSVGPoint();
     pt.x = e.clientX; pt.y = e.clientY;
     const m = pt.matrixTransform(ctm.inverse());
-    return [m.x / S, m.y / S];
+    return [m.x / S(), m.y / S()];
   }
   const clampMove = (r, dx, dy) => {
     const w = r[2] - r[0], h = r[3] - r[1];
@@ -573,6 +595,7 @@
         b.area = clampMove(b.area, t[0] - b.table[0], t[1] - b.table[1]);
         b.table = t;
       } else if (el[0] === 'door') {
+        if (fixed()) return;
         const d = plan.doors[el[1]], L = wallLen(d.wall), w = d.span[1] - d.span[0];
         const step = d.wall === 'top' || d.wall === 'bottom' ? k[0] : k[1];
         const a = r1(Math.max(0, Math.min(L - w, d.span[0] + step)));

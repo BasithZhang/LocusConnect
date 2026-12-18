@@ -89,16 +89,16 @@ def test_choosing_a_method_sends_control(server, page):
     open_demo(server, page)
     with page.expect_request(lambda r: r.url.endswith("/api/demo/control") and r.method == "POST") as sent:
         page.click("#demo-method [data-method=dbscan]")
-    assert json.loads(sent.value.post_data) == {"action": "density", "method": "dbscan", "threshold": 2}
+    assert json.loads(sent.value.post_data) == {"action": "density", "method": "dbscan", "threshold": 2, "cell": 1}
     assert page.locator(PRESSED).get_attribute("data-method") == "dbscan"
     with page.expect_request(lambda r: r.url.endswith("/api/demo/control") and r.method == "POST") as sent:
         page.click("#demo-method [data-method=kde]")
-    assert json.loads(sent.value.post_data) == {"action": "density", "method": "kde", "threshold": 2}
+    assert json.loads(sent.value.post_data) == {"action": "density", "method": "kde", "threshold": 2, "cell": 1}
     assert control(server, action="follow", tag=None)["density"]["method"] == "kde"
     with page.expect_request(lambda r: r.url.endswith("/api/demo/control") and r.method == "POST") as sent:
         page.fill("#demo-threshold", "3")
         page.press("#demo-threshold", "Enter")
-    assert json.loads(sent.value.post_data) == {"action": "density", "method": "kde", "threshold": 3}
+    assert json.loads(sent.value.post_data) == {"action": "density", "method": "kde", "threshold": 3, "cell": 1}
     term = page.locator("#demo-method-desc abbr.term")
     # the description follows the server frame, which can lag the click by one frame
     page.wait_for_function("() => (document.querySelector('#demo-method-desc abbr.term') || {}).textContent === 'KDE'", timeout=5000)
@@ -344,3 +344,19 @@ def test_dbscan_draws_every_cluster_with_its_density(server, page):
     label.wait_for(state="attached", timeout=6000)
     assert "/m²" in label.text_content()
     th.join()
+
+
+def test_grid_cell_and_alert_level_are_easy_to_find(server, page):
+    open_demo(server, page)
+    sel = page.locator("#demo-grid-cell")
+    assert sel.input_value() == "1" and sel.locator("option").all_text_contents() == ["0.5 m", "1 m", "1.5 m", "2 m"]
+    page.click("#demo-method [data-method=grid]")
+    page.wait_for_function("document.querySelector('#demo-legend-density').textContent.includes('Grid, 1 m cells')", timeout=5000)
+    with page.expect_request(lambda r: r.url.endswith("/api/demo/control") and r.method == "POST") as sent:
+        sel.select_option("1.5")
+    assert json.loads(sent.value.post_data) == {"action": "density", "method": "grid", "threshold": 2, "cell": 1.5}
+    assert control(server, action="follow", tag=None)["density"]["cell_m"] == 1.5
+    page.wait_for_function("document.querySelector('#demo-alert-level').textContent.includes('1.5 m cells')", timeout=5000)
+    page.click("#demo-tab-overview")
+    page.click("#demo-alert-change")                                  # Overview's Safety block leads to the control
+    assert page.evaluate("document.activeElement.id") == "demo-threshold"

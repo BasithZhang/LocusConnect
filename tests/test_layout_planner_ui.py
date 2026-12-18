@@ -197,3 +197,71 @@ def test_doors_barriers_closed_areas_and_obstacles(server, page):
     assert page.locator("#demo-l-base .lx-barrier").count() == 1
     assert page.locator("#demo-l-base .lx-closed").count() == 1 and page.locator("#demo-l-base .lx-block").count() == 1
     assert page.locator("#demo-l-furniture .dm-stage").count() == 1          # closed areas and obstacles are no stage
+
+
+def test_switch_redraws_every_open_organizer_view(server, page, browser):
+    """A layout switched in one organizer tab shows its doors in that tab and in another tab open on #demo
+    (the full frames carry a venue revision; a tab that sees it change reloads the venue)."""
+    base, layouts = server
+    post = urllib.request.Request(base + "/api/layouts/switch", data=json.dumps({"name": "classroom_9x7"}).encode(),
+                                  method="POST", headers={"Content-Type": "application/json"})
+    urllib.request.urlopen(post, timeout=10).read()                         # start from the one-door classroom
+    other = browser.new_context(viewport={"width": 1400, "height": 900}).new_page()
+    other.goto(f"{base}/#demo")
+    other.wait_for_function("document.querySelectorAll('#demo-l-base .lx-door-g').length === 1", timeout=15000)
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    page.goto(f"{base}/#demo")
+    page.locator("#demo-edit-layout").click()
+    page.locator("#lp-layout").wait_for(state="visible", timeout=10000)
+    page.locator("#lp-layout").select_option("classroom_9x7")
+    page.locator("#lp-open").click()
+    page.wait_for_function("document.querySelectorAll('#lp-issues li.lp-ok').length === 1", timeout=10000)
+    page.locator("#lp-add-door").click()
+    page.wait_for_function("LocusLayoutPlanner.plan.doors.length === 2", timeout=5000)
+    page.wait_for_function("!document.querySelector('#lp-issues .lp-error')", timeout=5000)
+    page.locator("#lp-save-name").fill("ui-two-doors")
+    page.locator("#lp-save").click()
+    page.wait_for_function("document.getElementById('demo-feedback').textContent.includes('Saved as ui-two-doors')", timeout=5000)
+    page.locator("#lp-switch").click()
+    page.wait_for_function("document.getElementById('demo-feedback').textContent.includes('now uses ui-two-doors')", timeout=5000)
+    page.wait_for_function("document.querySelectorAll('#demo-l-base .lx-door-g').length === 2", timeout=5000)
+    assert page.locator("#demo-l-plan > *").count() == 0                     # the planner's own map is gone
+    other.wait_for_function("document.querySelectorAll('#demo-l-base .lx-door-g').length === 2", timeout=8000)
+    urllib.request.urlopen(post, timeout=10).read()                         # and back: both tabs follow again
+    page.wait_for_function("document.querySelectorAll('#demo-l-base .lx-door-g').length === 1", timeout=8000)
+    other.wait_for_function("document.querySelectorAll('#demo-l-base .lx-door-g').length === 1", timeout=8000)
+    other.context.close()
+
+
+def test_festival_ground_on_the_organizer_map_and_in_edit_layout(server, page):
+    """The 180 m festival: the map shows its outline, buildings, a 20 m scale bar and the OpenStreetMap credit at a
+    readable scale; Edit layout opens it with the gates fixed and still checks it; back to the classroom after."""
+    base, layouts = server
+    post = lambda name: urllib.request.urlopen(urllib.request.Request(  # noqa: E731
+        base + "/api/layouts/switch", data=json.dumps({"name": name}).encode(), method="POST",
+        headers={"Content-Type": "application/json"}), timeout=20).read()
+    post("nycu_festival")
+    try:
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.set_viewport_size({"width": 1600, "height": 1000})
+        page.goto(f"{base}/#demo")
+        page.wait_for_function("document.querySelectorAll('#demo-l-base .dm-building').length >= 5", timeout=15000)
+        assert page.evaluate("LocusDemo.scale()") < 10
+        assert "© OpenStreetMap contributors" in page.locator("#demo-l-base .dm-credit").text_content()
+        assert page.locator("#demo-l-base .dm-scale").text_content().strip() == "20 m"
+        assert page.locator("#demo-l-base .lx-door-g").count() == 5
+        assert page.locator("#demo-l-furniture .dm-stage-g").count() == 0     # the outside is not drawn as a stage
+        box = page.locator("#demo-map").bounding_box()
+        page.screenshot(path=os.environ.get("LC_SHOT", str(layouts.parent / "fest.png")))
+        assert box["width"] > 450
+        page.locator("#demo-edit-layout").click()
+        page.locator("#lp-layout").wait_for(state="visible", timeout=10000)
+        page.wait_for_function("LocusLayoutPlanner.plan && LocusLayoutPlanner.plan.edit === 'booths'", timeout=10000)
+        page.wait_for_function("document.querySelectorAll('#lp-issues li.lp-ok').length === 1", timeout=15000)
+        assert page.locator("#lp-add-door").is_disabled()
+        assert page.locator("#demo-l-plan .lp-door-hit").count() == 0
+        assert page.locator("#demo-l-plan .dm-outside").count() >= 1
+        assert not errors, errors
+    finally:
+        post("classroom_9x7")
