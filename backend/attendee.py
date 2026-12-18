@@ -757,7 +757,7 @@ class DemoHub:
 
         return st.event_id, write
 
-    def stop_and_analyse(self, now: float | None = None) -> str:
+    def stop_and_analyse(self, now: float | None = None, defer: bool = False):
         """Stop & analyse (Simulation): end the run like End event (by "stop") and put fast-forward back to x1.
         Pressed again after the event has ended, it returns that event. Returns the event id; the analysis is in
         its event report ("analysis")."""
@@ -765,13 +765,17 @@ class DemoHub:
             raise EventEnded("Stop & analyse is for the Simulation. In Real-time use End event; its report holds "
                              "the same analysis.")
         st = self._st
+        write = None
         if st.event is not None and st.event.ended is not None and st.event_id is not None:
             eid = st.event_id
         else:
-            eid = self.end_event(now, by="stop")
+            eid, write = self._freeze_event(now, "stop")
+            if not defer:
+                write()
+                write = None
         if self.sim_clock.speed != 1:
             self.set_speed(1)
-        return eid
+        return (eid, write) if defer else eid   # defer: the caller runs write (the reports) off the event loop
 
     def talk_windows(self, ev: EventStats, now: float) -> list[tuple[float, float]]:
         """The Startup Alley talks as (start, end) on this mode's clock, from the event's start to `now`. Simulation:
