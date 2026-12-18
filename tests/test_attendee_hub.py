@@ -415,3 +415,37 @@ def test_ingest_left_is_queued_for_used_kind_only(hub):
     assert hub._states["realtime"].left_reports == []
     with pytest.raises(ValidationError):
         IngestMessage(source="s", kind="simulated", positions=[], left=["x" * 33])
+
+
+def test_store_keeps_visit_counts_and_kinds_without_copying_every_visit(tmp_path):
+    # the full frame counts visits per booth twice a second; a long-used demo holds tens of thousands of visits,
+    # so the store keeps the counts (and each tag's visit kind per booth) as visits are added and on load
+    s = ModeStore(tmp_path / "simulation")
+    s.add_visit(Visit("T1", "simulated", "b1", 10.0, None))
+    s.add_visit(Visit("T1", "simulated", "b1", 10.0, 20.0))      # the same visit ending: still one visit
+    s.add_visit(Visit("T2", "actual", "b1", 12.0, None))
+    s.add_visit(Visit("T1", "actual", "b2", 30.0, None))
+    assert s.visit_counts() == {"b1": 2, "b2": 1}
+    assert s.visit_kind("T1", "b1") == "simulated" and s.visit_kind("T1", "b2") == "actual"
+    assert s.visit_kind("T9", "b1") is None
+    s.visit_counts()["b1"] = 99                                   # a copy: callers cannot change the store
+    again = ModeStore(tmp_path / "simulation")                    # rebuilt from the file
+    assert again.visit_counts() == {"b1": 2, "b2": 1} and again.visit_kind("T2", "b1") == "actual"
+
+
+def test_full_snapshot_stays_fast_with_many_stored_visits(tmp_path):
+    import time
+    hub = DemoHub(load_venue(), tmp_path)
+    booth = hub.venue.booths[0].id
+    import json
+    hub.store.dir.mkdir(parents=True, exist_ok=True)
+    (hub.store.dir / "visits.jsonl").write_text("".join(
+        json.dumps({"tag": f"T{i % 300}", "kind": "simulated", "booth_id": booth, "start": float(i),
+                    "end": float(i) + 1}) + "\n" for i in range(50_000)), encoding="utf-8")
+    hub.store._load()                                             # as at startup
+    hub.snapshot(1.0)
+    t = time.perf_counter()
+    for k in range(5):
+        snap = hub.snapshot(2.0 + k)
+    assert (time.perf_counter() - t) / 5 < 0.02
+    assert next(b for b in snap["booths"] if b["id"] == booth)["visits"] == 50_000

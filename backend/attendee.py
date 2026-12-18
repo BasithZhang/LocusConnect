@@ -863,10 +863,7 @@ class DemoHub:
     def _visit_kind(self, tag: str, booth_id: str) -> str:
         if not any(b.id == booth_id for b in self.venue.booths):
             raise ValueError(f"unknown booth {booth_id!r}")
-        kind = None
-        for v in self.store.visits():  # persisted, so it also counts visits in progress and survives a restart
-            if v.tag == tag and v.booth_id == booth_id:
-                kind = v.kind
+        kind = self.store.visit_kind(tag, booth_id)  # persisted: counts visits in progress, survives a restart
         if kind is None:
             raise NotVisited("Visit this booth first")
         return kind
@@ -913,9 +910,7 @@ class DemoHub:
             b = st.tracker.at_booth(tag)
             if b is not None and self._used(rec.kind):
                 people[b] = people.get(b, 0) + 1
-        visits: dict[str, int] = {}
-        for v in st.store.visits():
-            visits[v.booth_id] = visits.get(v.booth_id, 0) + 1
+        visits = st.store.visit_counts()
         stars: dict[str, list[int]] = {}
         for r in st.store.reviews():
             stars.setdefault(r["booth_id"], []).append(r["stars"])

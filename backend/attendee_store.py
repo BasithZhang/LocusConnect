@@ -61,13 +61,15 @@ class ModeStore:
 
     def _load(self) -> None:
         self._visits: dict[tuple[str, str, float], Visit] = {}
+        self._counts: dict[str, int] = {}                   # booth -> visits, kept as visits come in: the full
+        self._kinds: dict[tuple[str, str], tuple[float, str]] = {}   # frame reads these, never every visit
         for r in self._read("visits.jsonl"):
             try:
                 v = Visit(str(r["tag"]), str(r["kind"]), str(r["booth_id"]), float(r["start"]),
                           None if r.get("end") is None else float(r["end"]))
             except (KeyError, TypeError, ValueError):
                 continue
-            self._visits[(v.tag, v.booth_id, v.start)] = v
+            self._index(v)
         # a record missing a key the snapshot reads would make every frame raise: skip it like a torn line
         self._reviews = [r for r in self._read("reviews.jsonl") if _REVIEW_KEYS <= r.keys()]
         self._photos = [r for r in self._read("photos.jsonl") if _PHOTO_KEYS <= r.keys()]
@@ -77,8 +79,27 @@ class ModeStore:
     def add_visit(self, visit: Visit) -> None:
         """Record a visit; calling it again for the same (tag, booth, start) updates it (e.g. its end)."""
         v = replace(visit)
-        self._visits[(v.tag, v.booth_id, v.start)] = v
+        self._index(v)
         self._append("visits.jsonl", asdict(v))
+
+    def _index(self, v: Visit) -> None:
+        key = (v.tag, v.booth_id, v.start)
+        if key not in self._visits:
+            self._counts[v.booth_id] = self._counts.get(v.booth_id, 0) + 1
+            self._kinds[(v.tag, v.booth_id)] = (v.start, v.kind)    # the newest visit of this tag to this booth
+        elif self._kinds.get((v.tag, v.booth_id), (None,))[0] == v.start:
+            self._kinds[(v.tag, v.booth_id)] = (v.start, v.kind)
+        self._visits[key] = v
+
+    def visit_counts(self) -> dict[str, int]:
+        """Visits per booth (a copy). A long-used demo stores tens of thousands of visits; copying them all twice a
+        second to count them stalled the Live demo stream by 100-250 ms."""
+        return dict(self._counts)
+
+    def visit_kind(self, tag: str, booth_id: str) -> str | None:
+        """The kind of this tag's newest visit to this booth, or None if it never visited."""
+        k = self._kinds.get((tag, booth_id))
+        return None if k is None else k[1]
 
     def visits(self) -> list[Visit]:
         return [replace(v) for v in self._visits.values()]
