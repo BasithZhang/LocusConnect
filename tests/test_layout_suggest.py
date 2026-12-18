@@ -397,3 +397,25 @@ def test_no_suggestions_for_a_run_on_another_layout(app, clock):
         assert c.post("/api/layouts/switch", json={"name": "other"}).status_code == 200
         r = c.post("/api/layouts/suggestions", json={"event": eid})
         assert r.status_code == 409 and "layout" in r.json()["detail"]
+
+
+def test_polygon_venue_running_plan_passes_the_check_and_gets_booth_candidates():
+    """The NYCU expo's gates are 4-6 m wide and some sit on inner edges of its outline. The plan built from the running
+    venue (Stop & analyse, suggestions) keeps them as fixed gates, so the check passes and booth moves are offered;
+    door moves are not (saving a polygon layout keeps the venue's own gates)."""
+    from backend.demo_venue import load_venue
+    from backend.layout_planner import check, plan_of
+    from backend.layout_suggest import DOOR_GROUP, candidates
+    venue = load_venue("nycu_grid")
+    plan = plan_of(venue)
+    assert plan.fixed_doors and plan.outside and check(plan)["errors"] == []
+    busy = max(venue.booths, key=lambda b: -b.area.y0)              # any booth: give it all the dwell
+    c = 0.5
+    grid = [[0.0] * int(venue.width / c) for _ in range(int(venue.depth / c))]
+    grid[int((busy.area.y0 + busy.area.y1) / 2 / c)][int((busy.area.x0 + busy.area.x1) / 2 / c)] = 100.0
+    analysis = {"dwell": {"grid": grid, "cell": c}, "doors": [], "blocking": [], "stuck": {"spots": []},
+                "bottlenecks": [{"kind": "aisle", "near": "aisle",
+                                 "at": [(busy.area.x0 + busy.area.x1) / 2, busy.area.y1 + 1.0]}]}
+    picks = candidates(plan, analysis, base="nycu_grid")
+    assert picks, "no candidate layout on the NYCU expo"
+    assert all(k not in DOOR_GROUP for p in picks for k in p.kinds)

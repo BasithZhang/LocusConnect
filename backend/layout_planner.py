@@ -211,14 +211,20 @@ def plan_of(venue) -> Plan:
         stage = rect(stage)
     else:
         tables = {rect(b.table) for b in venue.booths}
-        others = {rect(r) for r in list(getattr(venue, "closed", ())) + list(getattr(venue, "blocks", ()))}
+        others = {rect(r) for r in list(getattr(venue, "closed", ())) + list(getattr(venue, "blocks", ()))
+                  + list(getattr(venue, "outside", ()))}          # a polygon venue's off-ground box is no stage
         stage = next((rect(o) for o in venue.obstacles if rect(o) not in tables and rect(o) not in others), None)
-    return Plan(float(venue.width), float(venue.depth),
-                tuple(PlanDoor(d.wall, float(d.a), float(d.b), d.role) for d in venue.doors), stage,
+    plan = Plan(float(venue.width), float(venue.depth),
+                tuple(PlanDoor(d.wall, float(d.a), float(d.b), d.role, getattr(d, "at", None)) for d in venue.doors),
+                stage,
                 tuple(PlanBooth(b.id, b.name, rect(b.table), rect(b.area)) for b in venue.booths),
                 tuple(tuple(pt) for pt in getattr(venue, "barriers", ())),
                 tuple(rect(r) for r in getattr(venue, "closed", ())),
                 tuple(rect(r) for r in getattr(venue, "blocks", ())))
+    if getattr(venue, "walkable", None) is not None:
+        # a polygon venue: the box outside its outline, and its gates fixed (as Edit layout reads it, LayoutStore.plan)
+        plan = replace(plan, outside=tuple(rect(r) for r in getattr(venue, "outside", ())), fixed_doors=True)
+    return plan
 
 
 # ------------------------------------------------------------------ geometry
