@@ -115,3 +115,11 @@ def test_busyness_bands(n, band):
     v = load_venue()
     view = room_view(v, Room.from_venue(v), n, {"alerts": []}, {"air": "OK", "co2_ppm": 420, "temp_c": 24.0})
     assert view["busyness"] == band and view["exit"] == {"x": 8.0, "y": 0.0} and view["air"]["estimated"] is True
+
+
+def test_attendee_frame_carries_only_its_own_visits(snap):
+    mine = [{"booth_id": "edgemind", "start": 10.0, "end": 30.0, "tag": "S000"}, {"booth_id": "roboforge", "start": 40.0, "end": None}]
+    frame = attendee_frame(snap, "S000", None, mine)
+    assert frame["visits"] == [{"booth_id": "edgemind", "start": 10.0, "end": 30.0},
+                               {"booth_id": "roboforge", "start": 40.0, "end": None}]   # no tag field passes through
+    assert attendee_frame(snap, None, None, mine)["visits"] == []                      # no tag: nobody's visits

@@ -63,6 +63,7 @@ class ModeStore:
         self._visits: dict[tuple[str, str, float], Visit] = {}
         self._counts: dict[str, int] = {}                   # booth -> visits, kept as visits come in: the full
         self._kinds: dict[tuple[str, str], tuple[float, str]] = {}   # frame reads these, never every visit
+        self._by_tag: dict[str, list[tuple[str, str, float]]] = {}     # tag -> its visit keys (the phone's My visits)
         for r in self._read("visits.jsonl"):
             try:
                 v = Visit(str(r["tag"]), str(r["kind"]), str(r["booth_id"]), float(r["start"]),
@@ -85,6 +86,7 @@ class ModeStore:
     def _index(self, v: Visit) -> None:
         key = (v.tag, v.booth_id, v.start)
         if key not in self._visits:
+            self._by_tag.setdefault(v.tag, []).append(key)
             self._counts[v.booth_id] = self._counts.get(v.booth_id, 0) + 1
             self._kinds[(v.tag, v.booth_id)] = (v.start, v.kind)    # the newest visit of this tag to this booth
         elif self._kinds.get((v.tag, v.booth_id), (None,))[0] == v.start:
@@ -95,6 +97,13 @@ class ModeStore:
         """Visits per booth (a copy). A long-used demo stores tens of thousands of visits; copying them all twice a
         second to count them stalled the Live demo stream by 100-250 ms."""
         return dict(self._counts)
+
+    def visits_of(self, tag: str, since: float | None = None) -> list[dict]:
+        """This tag's visits (booth_id, start, end), oldest first; with since, those that started at or after it."""
+        out = [self._visits[k] for k in self._by_tag.get(tag, ())]
+        out = [v for v in out if since is None or v.start >= since]
+        out.sort(key=lambda v: v.start)
+        return [{"booth_id": v.booth_id, "start": v.start, "end": v.end} for v in out]
 
     def visit_kind(self, tag: str, booth_id: str) -> str | None:
         """The kind of this tag's newest visit to this booth, or None if it never visited."""
