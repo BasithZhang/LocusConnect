@@ -240,6 +240,7 @@ class DemoHub:
             self.archive.prune(mode, keep=5)
         self.venue = venue
         self.layout = layout
+        self.venue_rev = getattr(self, "venue_rev", 0) + 1   # in every full frame: open organizer views reload the venue
         self.timetable = timetable_of(venue, venue.pitch_booth)
         self._room = Room.from_venue(venue)
         self._methods = {}
@@ -995,6 +996,7 @@ class DemoHub:
         return {
             "type": "full",
             "mode": self.mode,
+            "venue_rev": getattr(self, "venue_rev", 0),
             "sources": dict(self.sources),
             "auto_reset": self.auto_reset,
             "noise": self.noise,

@@ -159,7 +159,7 @@
   let venueTries = 0;
   async function loadVenue() {
     try {
-      const r = await fetch('/api/demo/venue');
+      const r = await fetch('/api/demo/venue', { cache: 'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       state.venue = await r.json();
       api.venue = state.venue;
@@ -207,7 +207,7 @@
       if (!trailTimer) trailTimer = setTimeout(() => { trailTimer = 0; scheduleRender(false); }, Math.max(RENDER_MS, 3 * renderCost) - (now - lastFull) + 5);
     }
   }
-  let lastMode = null, followPendingUntil = 0;
+  let lastMode = null, followPendingUntil = 0, venueLoading = false;
   function onFrame(snap) {
     if (lastMode !== null && snap.mode !== lastMode) {   // the other mode keeps separate data: start the view afresh
       state.events = [];
@@ -216,6 +216,14 @@
       if (motion) { motion.clear(); truthMotion.clear(); }
     }
     lastMode = snap.mode;
+    // another organizer view (or this one) switched the layout: the full frames carry the venue's revision
+    if (snap.type === 'full' && snap.venue_rev !== undefined) {
+      if (state.venueRev !== undefined && snap.venue_rev !== state.venueRev && !venueLoading) {
+        venueLoading = true;
+        loadVenue().finally(() => { venueLoading = false; });
+      }
+      state.venueRev = snap.venue_rev;
+    }
     if (motion) {
       const now = nowS();
       motion.update(snap.tags, { noise: snap.noise !== false, smooth: state.smooth }, now);

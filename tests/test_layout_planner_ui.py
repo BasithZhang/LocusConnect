@@ -197,3 +197,37 @@ def test_doors_barriers_closed_areas_and_obstacles(server, page):
     assert page.locator("#demo-l-base .lx-barrier").count() == 1
     assert page.locator("#demo-l-base .lx-closed").count() == 1 and page.locator("#demo-l-base .lx-block").count() == 1
     assert page.locator("#demo-l-furniture .dm-stage").count() == 1          # closed areas and obstacles are no stage
+
+
+def test_switch_redraws_every_open_organizer_view(server, page, browser):
+    """A layout switched in one organizer tab shows its doors in that tab and in another tab open on #demo
+    (the full frames carry a venue revision; a tab that sees it change reloads the venue)."""
+    base, layouts = server
+    post = urllib.request.Request(base + "/api/layouts/switch", data=json.dumps({"name": "classroom_9x7"}).encode(),
+                                  method="POST", headers={"Content-Type": "application/json"})
+    urllib.request.urlopen(post, timeout=10).read()                         # start from the one-door classroom
+    other = browser.new_context(viewport={"width": 1400, "height": 900}).new_page()
+    other.goto(f"{base}/#demo")
+    other.wait_for_function("document.querySelectorAll('#demo-l-base .lx-door-g').length === 1", timeout=15000)
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    page.goto(f"{base}/#demo")
+    page.locator("#demo-edit-layout").click()
+    page.locator("#lp-layout").wait_for(state="visible", timeout=10000)
+    page.locator("#lp-layout").select_option("classroom_9x7")
+    page.locator("#lp-open").click()
+    page.wait_for_function("document.querySelectorAll('#lp-issues li.lp-ok').length === 1", timeout=10000)
+    page.locator("#lp-add-door").click()
+    page.wait_for_function("LocusLayoutPlanner.plan.doors.length === 2", timeout=5000)
+    page.wait_for_function("!document.querySelector('#lp-issues .lp-error')", timeout=5000)
+    page.locator("#lp-save-name").fill("ui-two-doors")
+    page.locator("#lp-save").click()
+    page.wait_for_function("document.getElementById('demo-feedback').textContent.includes('Saved as ui-two-doors')", timeout=5000)
+    page.locator("#lp-switch").click()
+    page.wait_for_function("document.getElementById('demo-feedback').textContent.includes('now uses ui-two-doors')", timeout=5000)
+    page.wait_for_function("document.querySelectorAll('#demo-l-base .lx-door-g').length === 2", timeout=5000)
+    assert page.locator("#demo-l-plan > *").count() == 0                     # the planner's own map is gone
+    other.wait_for_function("document.querySelectorAll('#demo-l-base .lx-door-g').length === 2", timeout=8000)
+    urllib.request.urlopen(post, timeout=10).read()                         # and back: both tabs follow again
+    page.wait_for_function("document.querySelectorAll('#demo-l-base .lx-door-g').length === 1", timeout=8000)
+    other.wait_for_function("document.querySelectorAll('#demo-l-base .lx-door-g').length === 1", timeout=8000)
+    other.context.close()
