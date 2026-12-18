@@ -249,8 +249,11 @@ class DemoStream:
         """Role frames: each attendee gets its own filtered frame, each exhibitor its booth's frame. An exhibitor socket
         whose code is no longer valid (the codes changed) is told to close with 4403."""
         hub = self.hub
+        ev_now = hub._st.event
+        since = ev_now.started if ev_now is not None else None
         for q, tag in list(self.attendees.items()):
-            _put(q, attendee_frame(snap, tag, hub.summary_url(tag)))
+            mine = hub.store.visits_of(tag, since) if tag else None
+            _put(q, attendee_frame(snap, tag, hub.summary_url(tag), mine))
         ev = snap.get("event") or {}
         for q, booth in list(self.exhibitors.items()):
             code = self.exhibitor_codes.get(q)

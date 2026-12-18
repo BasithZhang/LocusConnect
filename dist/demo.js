@@ -25,6 +25,45 @@
   let S = 100;
   const scaleFor = (W, D) => 100 * Math.min(1, 12 / Math.max(W, D, 1));
   const u = m => Math.round(m * S * 10) / 10;
+  // Big venues: people are drawn at their real body size (radius BODY_R m), never smaller than MIN_DOT_PX on screen,
+  // and the map zooms (wheel, drag to pan, double-click to fit) so a queue at a stall shows as separate people. The
+  // classroom (S = 100) keeps its marker size and has no zoom. M scales every marker drawn at a person or a booth.
+  const BODY_R = 0.2, DOT_UNITS = 7, MIN_DOT_PX = 4;   // .is-big draws the dot at r 7 units (demo.css)
+  let M = 1;
+  const zoom = { base: null, k: 1, cx: 0, cy: 0 };
+  function pxPerUnit() {
+    const m = document.getElementById('demo-map');
+    const ctm = m && m.getScreenCTM && m.getScreenCTM();
+    return ctm && ctm.a > 0 ? ctm.a : 1;
+  }
+  function markerScale() {
+    if (S >= 100) return 1;
+    const r = Math.max(BODY_R * S, MIN_DOT_PX / pxPerUnit());
+    return Math.round(Math.min(1, r / DOT_UNITS) * 1000) / 1000;
+  }
+  const sc = () => (M === 1 ? '' : ' scale(' + M + ')');
+  function applyViewBox() {
+    const m = document.getElementById('demo-map');
+    if (!m || !zoom.base) return;
+    const [x, y, w, h] = zoom.base;
+    let vb = zoom.base;
+    if (zoom.k > 1) {
+      const vw = w / zoom.k, vh = h / zoom.k;
+      const cx = Math.max(x + vw / 2, Math.min(x + w - vw / 2, zoom.cx));
+      const cy = Math.max(y + vh / 2, Math.min(y + h - vh / 2, zoom.cy));
+      zoom.cx = cx; zoom.cy = cy;
+      vb = [cx - vw / 2, cy - vh / 2, vw, vh].map(v => Math.round(v * 10) / 10);
+    }
+    const txt = vb.join(' ');
+    if (m.getAttribute('viewBox') !== txt) m.setAttribute('viewBox', txt);
+    m.style.setProperty('--zk', String(zoom.k));   // demo.css: lines and labels keep their on-screen size when zoomed
+  }
+  function setBaseViewBox(vb) {
+    const same = zoom.base && zoom.base.join(' ') === vb.join(' ');
+    zoom.base = vb;
+    if (!same) zoom.k = 1;               // another layout: back to the whole ground
+    applyViewBox();
+  }
   // Set markup only when it changed: the map re-renders several times a second, most layers rarely change.
   const setHtml = (el, html) => { if (el && el.__html !== html) { el.__html = html; el.innerHTML = html; } };
   const fin = v => typeof v === 'number' && Number.isFinite(v);
@@ -637,6 +676,7 @@
       act('hide', { id: b.dataset.hide }, 'Hidden from the feed and the booth card.');
     });
     wireDrag();
+    wireZoom();
     wireTestTags();
     wirePhoneLink();
     fitHeight();
@@ -680,9 +720,10 @@
     const W = v.room.width, D = v.room.depth;
     S = scaleFor(W, D);
     const big = S < 100, poly = v.walkable && v.walkable.outer && v.walkable.outer.length > 2;
-    $('demo-map').setAttribute('viewBox', [-30, -42, u(W) + 60, u(D) + (big ? 110 : 84)].join(' '));
+    setBaseViewBox([-30, -42, u(W) + 60, u(D) + (big ? 110 : 84)]);
     $('demo-map').classList.toggle('is-big', big);
-    $('demo-map-sub').textContent = (v.name || 'Classroom') + ' · ' + W + ' m × ' + D + ' m';
+    $('demo-map-sub').textContent = (v.name || 'Classroom') + ' · ' + W + ' m × ' + D + ' m' +
+      (big ? ' · scroll to zoom, drag to pan, double-click to fit' : '');
     const tables = new Set(v.booths.map(b => b.table.join(',')));
     const ring = pts => 'M' + pts.map(p => u(p[0]) + ' ' + u(p[1])).join('L') + 'Z';
     const outline = poly ? ring(v.walkable.outer) + (v.walkable.holes || []).map(ring).join('') : '';
@@ -1132,7 +1173,7 @@
   // Every animation frame: move each dot (and the true-position marks) to where it is drawn now, and end the trail at it.
   let animating = false;
   const setT = (g, p) => {
-    const t = 'translate(' + u(p[0]) + ' ' + u(p[1]) + ')';
+    const t = 'translate(' + u(p[0]) + ' ' + u(p[1]) + ')' + sc();
     if (g.__t !== t) { g.__t = t; g.setAttribute('transform', t); }
   };
   // Load governor: a dot update costs layout and paint of the whole map. Measure how long the page took to come back
@@ -1186,6 +1227,7 @@
 
   function renderMap(s) {
     const v = state.venue;
+    M = markerScale();
     const tags = s.tags;
     const followTag = s.follow;
     const single = tags.length <= 1;
@@ -1208,7 +1250,7 @@
       if (!n) continue;
       const [x0, y0, x1, y1] = b.area;
       hl += '<rect x="' + u(x0) + '" y="' + u(y0) + '" width="' + u(x1 - x0) + '" height="' + u(y1 - y0) + '" rx="6" class="dm-area-on"/>';
-      counts += '<g transform="translate(' + (u(x0) + 19) + ' ' + (u(y0) + 19) + ')"><circle r="15" class="dm-count"/><text y="5" text-anchor="middle" class="dm-count-text">' + n + '</text><title>' + esc(b.name) + ': ' + n + ' at the booth now</title></g>';
+      counts += '<g transform="translate(' + (M === 1 ? (u(x0) + 19) + ' ' + (u(y0) + 19) : u(x0) + ' ' + u(y0)) + ')' + sc() + '"><circle r="15" class="dm-count"/><text y="5" text-anchor="middle" class="dm-count-text">' + n + '</text><title>' + esc(b.name) + ': ' + n + ' at the booth now</title></g>';
     }
     setHtml($('demo-l-booths'), hl);
     setHtml($('demo-l-counts'), counts);
@@ -1240,7 +1282,7 @@
       const t = truthByTag.get(tag);
       const p = (truthMotion && truthMotion.pos(tag, nowS())) || [t.x, t.y];
       g.setAttribute('data-truth', tag);
-      g.setAttribute('transform', 'translate(' + u(p[0]) + ' ' + u(p[1]) + ')');
+      g.setAttribute('transform', 'translate(' + u(p[0]) + ' ' + u(p[1]) + ')' + sc());
       g.innerHTML = '<path d="M-7 -7L7 7M7 -7L-7 7" class="dm-truth"/>';
     });
 
@@ -1277,7 +1319,7 @@
       const x = seenByTag.get(tag);
       if (isNew) {
         g.setAttribute('data-tag', tag);
-        g.setAttribute('transform', 'translate(' + u(x[3][0]) + ' ' + u(x[3][1]) + ')');
+        g.setAttribute('transform', 'translate(' + u(x[3][0]) + ' ' + u(x[3][1]) + ')' + sc());
       }
       if (g.__cls !== x[1]) { g.__cls = x[1]; g.setAttribute('class', x[1]); }
       if (g.__inner !== x[2]) {
@@ -1289,7 +1331,9 @@
     const rawLayer = $('demo-l-raw');
     const rawByTag = new Map(rawNow.map(t => [t.tag, t]));
     syncKeyed(rawLayer, rawEls, rawNow.map(t => t.tag), (tag, c, isNew) => {
-      if (isNew) { c.setAttribute('r', '4'); c.setAttribute('class', 'dm-raw'); }
+      if (isNew) c.setAttribute('class', 'dm-raw');
+      const rr = String(Math.round(4 * M * 100) / 100);
+      if (c.__r !== rr) { c.__r = rr; c.setAttribute('r', rr); }
       const t = rawByTag.get(tag);
       const cx = String(u(t.x)), cy = String(u(t.y));
       if (c.__cx !== cx) { c.__cx = cx; c.setAttribute('cx', cx); }
@@ -1570,6 +1614,55 @@
       dropped = { tag: d.tag, x: d.x, y: d.y, until: Date.now() + 700 };   // no jump back before the next frame
     }
   }
+  function wireZoom() {
+    // Big venues only: wheel zooms about the pointer, a drag on empty ground pans, double-click fits the whole ground
+    const svg = $('demo-map');
+    let pan = null;
+    const toUnits = e => {
+      const ctm = svg.getScreenCTM();
+      if (!ctm) return null;
+      const pt = svg.createSVGPoint();
+      pt.x = e.clientX; pt.y = e.clientY;
+      return pt.matrixTransform(ctm.inverse());
+    };
+    const rerender = () => { applyViewBox(); if (state.snapshot) renderMap(state.snapshot); };
+    svg.addEventListener('wheel', e => {
+      if (S >= 100 || !zoom.base) return;
+      const p = toUnits(e);
+      if (!p) return;
+      e.preventDefault();
+      const k = Math.max(1, Math.min(24, zoom.k * (e.deltaY < 0 ? 1.25 : 0.8)));
+      if (k === zoom.k) return;
+      const [x, y, w, h] = svg.getAttribute('viewBox').split(' ').map(Number);
+      const fx = (p.x - x) / w, fy = (p.y - y) / h;          // keep the point under the pointer where it is
+      const vw = zoom.base[2] / k, vh = zoom.base[3] / k;
+      zoom.k = k;
+      zoom.cx = p.x - fx * vw + vw / 2;
+      zoom.cy = p.y - fy * vh + vh / 2;
+      rerender();
+    }, { passive: false });
+    svg.addEventListener('dblclick', e => {
+      if (S >= 100 || zoom.k === 1 || e.target.closest('[data-tag],[data-part]')) return;
+      zoom.k = 1;
+      rerender();
+    });
+    svg.addEventListener('pointerdown', e => {
+      if (S >= 100 || zoom.k === 1 || e.button > 0 || e.target.closest('[data-tag],[data-part],a,button')) return;
+      pan = { id: e.pointerId, x: e.clientX, y: e.clientY, cx: zoom.cx, cy: zoom.cy };
+      try { svg.setPointerCapture(e.pointerId); } catch (_) { /* pointer already gone */ }
+    });
+    svg.addEventListener('pointermove', e => {
+      if (!pan || e.pointerId !== pan.id) return;
+      const k = pxPerUnit();
+      zoom.cx = pan.cx - (e.clientX - pan.x) / k;
+      zoom.cy = pan.cy - (e.clientY - pan.y) / k;
+      applyViewBox();
+    });
+    const end = e => { if (pan && e.pointerId === pan.id) { pan = null; if (state.snapshot) renderMap(state.snapshot); } };
+    svg.addEventListener('pointerup', end);
+    svg.addEventListener('pointercancel', end);
+  }
+
   function wireDrag() {
     const svg = $('demo-map');
     svg.addEventListener('pointerdown', e => {
@@ -1859,9 +1952,7 @@
     scale: () => S,                       // SVG units per metre on the map now (alert-banner.js, layout-planner.js)
     frame(W, D) {                         // layout-planner.js: show a W x D layout (the festival over the classroom)
       S = scaleFor(W, D);
-      const vb = [-30, -42, u(W) + 60, u(D) + (S < 100 ? 110 : 84)].join(' ');
-      const m = $('demo-map');
-      if (m && m.getAttribute('viewBox') !== vb) m.setAttribute('viewBox', vb);
+      setBaseViewBox([-30, -42, u(W) + 60, u(D) + (S < 100 ? 110 : 84)]);
     },
   };
   window.LocusDemo = api;

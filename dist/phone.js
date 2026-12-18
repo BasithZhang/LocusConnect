@@ -428,6 +428,14 @@
           if (st.firstFrame && st.view !== 'picker') openBooth(t.booth, true);
         }
         if (t) st.firstFrame = false;
+        // the fog node's record of this visitor's visits in this event: complete after a reload or a reconnect
+        if (Array.isArray(snap.visits) && snap.visits.length >= st.visits.filter(v => v.start !== null).length) {
+          st.visits = snap.visits.filter(v => booth(v.booth_id)).map(v => ({ booth_id: v.booth_id, start: v.start, end: v.end }));
+          if (t && t.booth && booth(t.booth) && !st.visits.some(v => v.booth_id === t.booth && v.end === null)) {
+            st.visits.push({ booth_id: t.booth, start: null, end: null });
+          }
+          for (const v of st.visits) st.visited.add(v.booth_id);
+        }
       }
       renderSoon();
     }

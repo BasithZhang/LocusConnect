@@ -449,3 +449,16 @@ def test_full_snapshot_stays_fast_with_many_stored_visits(tmp_path):
         snap = hub.snapshot(2.0 + k)
     assert (time.perf_counter() - t) / 5 < 0.02
     assert next(b for b in snap["booths"] if b["id"] == booth)["visits"] == 50_000
+
+
+def test_store_lists_one_tags_visits_oldest_first(tmp_path):
+    s = ModeStore(tmp_path / "simulation")
+    s.add_visit(Visit("T1", "simulated", "b2", 50.0, None))
+    s.add_visit(Visit("T2", "simulated", "b1", 20.0, 25.0))
+    s.add_visit(Visit("T1", "simulated", "b1", 10.0, 30.0))
+    s.add_visit(Visit("T1", "simulated", "b2", 50.0, 70.0))        # the same visit ending
+    assert s.visits_of("T1") == [{"booth_id": "b1", "start": 10.0, "end": 30.0},
+                                 {"booth_id": "b2", "start": 50.0, "end": 70.0}]
+    assert s.visits_of("T1", since=40.0) == [{"booth_id": "b2", "start": 50.0, "end": 70.0}]
+    assert s.visits_of("nobody") == []
+    assert ModeStore(tmp_path / "simulation").visits_of("T1")[1]["end"] == 70.0      # rebuilt from the file
