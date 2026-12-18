@@ -228,6 +228,9 @@ def floor_map(venue, grid: list[list[float]], cell: float, *, label: str, width=
                    f'<text x="{(a.x0 + a.x1) / 2 * s:.1f}" y="{(a.y0 + a.y1) / 2 * s:.1f}" text-anchor="middle" '
                    f'fill="{INK}" font-size="11" paint-order="stroke" stroke="#ffffff" stroke-width="3">'
                    f"{escape(b.name)}</text>")
+    for poly in getattr(venue, "buildings", ()) or ():          # a festival ground: buildings around it (OSM)
+        pts = " ".join(f"{x * s:.1f},{y * s:.1f}" for x, y in poly)
+        out.append(f'<polygon points="{pts}" fill="#c4ccd6" stroke="#a9b4c2"><title>Building</title></polygon>')
     out.append(layout_marks(venue, s))
     for i, m in enumerate(marks or ()):
         mx, my = m["at"][0] * s, m["at"][1] * s
@@ -237,6 +240,8 @@ def floor_map(venue, grid: list[list[float]], cell: float, *, label: str, width=
                    f'<text x="{mx:.1f}" y="{my + 4:.1f}" text-anchor="middle" font-size="11" font-weight="700" '
                    f'fill="#c43a3a" paint-order="stroke" stroke="#ffffff" stroke-width="3">{rank}</text></g>')
     key = " Red rings: bottlenecks, numbered by rank." if marks else ""
+    if getattr(venue, "attribution", ""):
+        key += " Grey: off the ground. Building outlines © OpenStreetMap contributors."
     out.append(f'<text x="0" y="{height + 18:.1f}" fill="{INK2}">Darker blue: more {escape(label)} '
                f"(busiest cell {_num(top)}).{key}</text></svg>")
     return "".join(out)

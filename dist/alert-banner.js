@@ -18,8 +18,8 @@
   const CLEARED_MS = 5000;        // the "cleared" state stays this long
   const FOCUS_MS = 6000;          // "Show on map" rings the hotspot this long
   const RED_AT = 1.5;             // density at 1.5 x Alert at or more: red, else orange
-  const S = 100;                  // SVG user units per metre (as demo.js)
-  const u = m => Math.round(m * S * 10) / 10;
+  // SVG user units per metre: demo.js's scale (100 in the classroom, less on a big venue so the map keeps its size)
+  const u = m => Math.round(m * ((window.LocusDemo && window.LocusDemo.scale) ? window.LocusDemo.scale() : 100) * 10) / 10;
 
   const dur = s => {
     if (!fin(s)) return '—';
@@ -68,11 +68,10 @@
     const pts = (a.outline || []).filter(p => fin(p[0]) && fin(p[1]));
     let r = 1.2;
     for (const p of pts) r = Math.max(r, Math.hypot(p[0] - a.x, p[1] - a.y) + 0.6);
-    const v = demo.venue;
-    const span = v && v.room ? Math.max(v.room.width, v.room.depth) : 10;
-    const stroke = Math.max(6, span * 0.6);   // stays visible on a 100 m map
-    g.innerHTML = '<circle class="dab-ring" cx="' + u(a.x) + '" cy="' + u(a.y) + '" r="' + u(r) + '" style="stroke-width:' + stroke.toFixed(0) + 'px"><title>Crowded here</title></circle>' +
-      '<circle class="dab-ring dab-ring2" cx="' + u(a.x) + '" cy="' + u(a.y) + '" r="' + u(r * 1.6) + '" style="stroke-width:' + (stroke / 2).toFixed(0) + 'px"/>';
+    const stroke = 8;                          // map units: the map keeps about the same size on any venue
+    const ru = Math.max(u(r), 45);             // a ring that stands out on a 180 m festival map too
+    g.innerHTML = '<circle class="dab-ring" cx="' + u(a.x) + '" cy="' + u(a.y) + '" r="' + ru + '" style="stroke-width:' + stroke + 'px"><title>Crowded here</title></circle>' +
+      '<circle class="dab-ring dab-ring2" cx="' + u(a.x) + '" cy="' + u(a.y) + '" r="' + Math.round(ru * 1.6) + '" style="stroke-width:' + (stroke / 2) + 'px"/>';
     focusId = a.id;
     if (window.LocusDemo && typeof window.LocusDemo.focusMap === 'function') window.LocusDemo.focusMap(a.x, a.y, r);
     clearTimeout(focusTimer);

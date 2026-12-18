@@ -567,3 +567,14 @@ html.demo-presenting .demo-alert-banner{font-size:18px;padding:10px 16px}
 html.demo-presenting .demo-alert-banner .dab-air{font-size:16px}
 .demo-alert-level{display:flex;align-items:center;gap:8px;margin:4px 0;font-size:13px}
 .demo-legend .lg-cell{border:1.5px dashed #64748b;background:transparent}
+/* a big venue (the festival ground): the box around the walkable outline, buildings, scale bar and map credit */
+.dm-outside{fill:#EEF1F5}
+.dm-building{fill:#D5DCE5;stroke:#B4C0CF;stroke-width:1.5}
+.dm-scale-bar{fill:none;stroke:#7C90A9;stroke-width:3}
+.dm-credit{font-size:16px;font-weight:500}
+.demo-map.is-big .dm-wall{stroke-width:3}
+.demo-map.is-big .dm-grid{stroke-width:1}
+.demo-map.is-big .dm-dot{r:7px}
+.demo-map.is-big .dm-intent{r:10px}
+.demo-map.is-big .dm-ring{r:15px}
+.demo-map.is-big .dm-raw{r:2.5px}

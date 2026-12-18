@@ -26,14 +26,14 @@ from backend.attendee_store import ModeStore
 from backend.crowd_rules import LEVEL_SHARES, level_counts
 from backend import alignment as uwb_alignment
 from backend.demo_venue import ROOT, DemoVenue, nearest_booth, place_name  # noqa: F401  (re-exported)
-from backend.density import (DEFAULT_METHOD, DEFAULT_THRESHOLD, DEFAULTS, GRID_CELLS, LIVE_METHODS, LABELS,
+from backend.density import (FIELD_CELL, field_cell, DEFAULT_METHOD, DEFAULT_THRESHOLD, DEFAULTS, GRID_CELLS, LIVE_METHODS, LABELS,
                              THRESHOLD_RANGE, Result, build_method, grid_params, make_method)
 from backend.density_alerts import AlertEvent, AlertTracker
 from backend.density_score import Agreement, reference_density, reference_hotspots, reference_tracker
 from backend.density_geom import Room, buffered_hull
 from backend.environment import ACH_DEFAULT, RoomAir
 from backend.event_stats import DT_MAX as EVENT_DT_MAX, EventStats
-from backend.heatmap import TrailMap, crowd_grid
+from backend.heatmap import TrailMap, crowd_grid, map_cell
 from backend.uwb_tracker import DisplayTracker
 from backend.report_archive import ReportArchive, person_key
 from backend.sim_clock import SimClock
@@ -50,6 +50,7 @@ FRESH_S = 1.0          # a position counts while at most this old
 CLOCK_TOLERANCE_S = 5.0  # sender time further than this from arrival -> use arrival
 TAG_SHOW_S = 10.0      # a tag with no fix is still listed (x/y None) this long
 DENSITY_EVERY_S = 0.2   # density and its alerts run at 5 Hz (the alert timers use the hub's clock)
+DENSITY_EVERY_BIG_S = 0.5   # ... at 2 Hz on a big venue (a coarser raster: k-NN takes ~40 ms there with 300 people)
 TAG_FORGET_S = 60.0    # then forgotten (unless presence still holds it at a booth)
 SOURCE_SHOW_S = 30.0   # source_status lists sources heard from within this window
 MAX_SOURCES = 32       # distinct (source, kind) pairs remembered for that list; the oldest is dropped
@@ -95,8 +96,8 @@ def attendee_root() -> Path:
 class Pos(BaseModel):
     model_config = ConfigDict(extra="forbid")
     tag: str = Field(min_length=1, max_length=32)
-    x: float = Field(ge=-50, le=50, allow_inf_nan=False, strict=True)
-    y: float = Field(ge=-50, le=50, allow_inf_nan=False, strict=True)
+    x: float = Field(ge=-500, le=500, allow_inf_nan=False, strict=True)   # metres: up to a 500 m venue
+    y: float = Field(ge=-500, le=500, allow_inf_nan=False, strict=True)
     t: float | None = Field(default=None, allow_inf_nan=False, strict=True)
     quality: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False, strict=True)
     intent: str | None = Field(default=None, max_length=16)  # truth only: the simulated person's intention
@@ -180,7 +181,10 @@ class DemoHub:
         self._grid_sent: float | None = None  # when the followed grid was last included in a snapshot
         self.sim: dict = {"status": "stopped", "reason": "", "people": 0}  # filled by the simulator runner
         self.people: int = PEOPLE_DEFAULT  # crowd size asked of the live simulator
-        self.max_people: int = self._load_settings().get("max_people", MAX_PEOPLE_DEFAULT)
+        saved = self._load_settings()
+        self._max_saved: int = saved.get("max_people", MAX_PEOPLE_DEFAULT)   # the classroom's (and any layout's)
+        self._max_by_layout: dict[str, int] = saved.get("by_layout", {})    # a layout's own, once set there
+        self.max_people: int = self._layout_max(venue, layout)
         self.people = min(self.people, self.max_people)
         self.level: str | None = None      # the crowd level picked (quiet / easy / busy / crowded), None: a custom count
         self.noise_touched = False         # noise was turned Off at some point: new ingest sockets are told the state
@@ -242,6 +246,11 @@ class DemoHub:
             self.archive.prune(mode, keep=5)
         self.venue = venue
         self.layout = layout
+        self.max_people = self._layout_max(venue, layout)
+        if self.level is not None:
+            self.set_level(self.level)
+        elif self.people > self.max_people:
+            self.set_people(self.max_people)
         self.venue_rev = getattr(self, "venue_rev", 0) + 1   # in every full frame: open organizer views reload the venue
         self.timetable = timetable_of(venue, venue.pitch_booth)
         self._room = Room.from_venue(venue)
@@ -256,7 +265,8 @@ class DemoHub:
 
     def _new_state(self, mode: str) -> _ModeState:
         return _ModeState(ModeStore(self.root / mode), PresenceTracker(self.venue),
-                          heat=TrailMap(self.venue.width, self.venue.depth, 0.25, TRAIL_KEEP_S),
+                          heat=TrailMap(self.venue.width, self.venue.depth,
+                                       map_cell(self.venue.width, self.venue.depth, 0.25), TRAIL_KEEP_S),
                           display=DisplayTracker(self.venue.width, self.venue.depth, self.venue.obstacles))
 
     @property
@@ -370,6 +380,9 @@ class DemoHub:
             st.agreement = Agreement()
             st.accuracy = None
 
+    def _density_every(self) -> float:
+        return DENSITY_EVERY_S if field_cell(self._room) == FIELD_CELL else DENSITY_EVERY_BIG_S
+
     def _method(self):
         m = self._methods.get(self.density_method)
         if m is None:
@@ -397,6 +410,18 @@ class DemoHub:
             raise ValueError(f"unknown crowd level {name!r}")
         self.set_people(self.levels()[name], level=name)
 
+    def _layout_max(self, venue: DemoVenue, layout: str) -> int:
+        """Max people on this layout: what was set there, else the venue's own default (room.json "crowd":
+        the festival ground starts at 300), else the saved setting."""
+        if layout in self._max_by_layout:
+            return self._max_by_layout[layout]
+        lo, hi = MAX_PEOPLE_RANGE
+        n = venue.crowd.get("default_max")
+        cap = venue.crowd.get("max_cap", hi)
+        if isinstance(n, (int, float)) and not isinstance(n, bool):
+            return int(min(hi, cap, max(lo, n)))
+        return self._max_saved
+
     def set_max_people(self, n) -> int:
         """The Max people setting, clamped to MAX_PEOPLE_RANGE; kept across a restart. A picked level follows it and
         a custom count above it comes down to it; either way the simulator ramps there (never sudden)."""
@@ -404,6 +429,10 @@ class DemoHub:
             raise ValueError("Max people must be a number")
         lo, hi = MAX_PEOPLE_RANGE
         self.max_people = int(min(hi, max(lo, round(n))))
+        if self.layout in self._max_by_layout or self.venue.crowd.get("default_max"):
+            self._max_by_layout[self.layout] = self.max_people     # a big venue keeps its own
+        else:
+            self._max_saved = self.max_people
         self._save_settings()
         if self.level is not None:
             self.set_level(self.level)
@@ -416,14 +445,20 @@ class DemoHub:
             data = json.loads((self.root / SETTINGS_FILE).read_text(encoding="utf-8"))
             n = data.get("max_people")
             lo, hi = MAX_PEOPLE_RANGE
-            return {"max_people": int(min(hi, max(lo, n)))} if isinstance(n, int) and not isinstance(n, bool) else {}
+            ok = lambda v: isinstance(v, int) and not isinstance(v, bool)  # noqa: E731
+            out = {"max_people": int(min(hi, max(lo, n)))} if ok(n) else {}
+            by = data.get("by_layout")
+            if isinstance(by, dict):
+                out["by_layout"] = {str(k): int(min(hi, max(lo, v))) for k, v in by.items() if ok(v)}
+            return out
         except (OSError, ValueError, AttributeError):
             return {}
 
     def _save_settings(self) -> None:
         try:
             self.root.mkdir(parents=True, exist_ok=True)
-            (self.root / SETTINGS_FILE).write_text(json.dumps({"max_people": self.max_people}), encoding="utf-8")
+            (self.root / SETTINGS_FILE).write_text(json.dumps({"max_people": self._max_saved,
+                                                                      "by_layout": self._max_by_layout}), encoding="utf-8")
         except OSError as error:   # a read-only folder: the setting lasts until the restart
             log.warning("could not save %s: %s", SETTINGS_FILE, error)
 
@@ -554,7 +589,7 @@ class DemoHub:
                 st.display.forget(tag)
         st.pending += events
         new_alerts = []
-        if st.density is None or st.density_t is None or now - st.density_t >= DENSITY_EVERY_S - 1e-6 \
+        if st.density is None or st.density_t is None or now - st.density_t >= self._density_every() - 1e-6 \
                 or now < st.density_t:
             res = self._method().analyze(self._density_points(fixes), self.density_threshold)
             st.density, st.density_t = res, now
@@ -905,9 +940,10 @@ class DemoHub:
                     smooth = [[round(x, 3), round(y, 3), round(t, 3)] for x, y, t in st.display.path(self.follow)]
                 self._grid_sent = now
             followed = {"tag": self.follow, "cell": st.heat.cell, "grid": grid, "path": path, "path_smooth": smooth}
-        crowd = crowd_grid(self.fixes(now), self.venue.width, self.venue.depth, 0.5)
+        cell = map_cell(self.venue.width, self.venue.depth)      # 0.5 m in a classroom, 2 m on a festival ground
+        crowd = crowd_grid(self.fixes(now), self.venue.width, self.venue.depth, cell)
         return {"followed": followed,
-                "crowd": {"cell": 0.5, "grid": [[round(v, 2) for v in row] for row in crowd]}}
+                "crowd": {"cell": cell, "grid": [[round(v, 2) for v in row] for row in crowd]}}
 
     def _alert_items(self, now: float) -> list[dict]:
         """The crowding alerts now (organizer only): where (the nearest booth, door, stage or area), how dense, how
@@ -939,7 +975,7 @@ class DemoHub:
                 "accuracy": st.accuracy, "clusters": self._clusters(),
                 "methods": [{"id": m, "label": LABELS[m]} for m in LIVE_METHODS],
                 "field": None if res is None else {"cell": res.cell,
-                                                   "grid": [[round(x, 2) for x in row] for row in res.grid]},
+                                                   "grid": [[round(x, 2) if x else 0 for x in row] for row in res.grid]},
                 "alerts": alerts, "events": events}
 
     def _tags(self, now: float) -> list[dict]:

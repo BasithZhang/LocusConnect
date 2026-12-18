@@ -108,6 +108,18 @@ class Raster:
     centres: tuple[Point, ...]      # flat cell centres
 
 
+FIELD_CELLS_MAX = 25000    # a big venue (the 180 m festival) gets a coarser raster, so a run stays ~10 ms
+
+
+def field_cell(room: Room) -> float:
+    """The raster cell of the smooth methods for this room: FIELD_CELL (0.25 m) in a classroom; 0.5 or 1 m when the
+    room would need more than FIELD_CELLS_MAX cells (a 180 m x 124 m festival ground: 1 m)."""
+    for c in (FIELD_CELL, 0.5, 1.0):
+        if (room.width / c) * (room.depth / c) <= FIELD_CELLS_MAX:
+            return c
+    return 1.0
+
+
 @lru_cache(maxsize=8)
 def raster(room: Room, cell: float = FIELD_CELL) -> Raster:
     rows, cols = _dims(room.width, room.depth, cell)
@@ -305,7 +317,7 @@ class DbscanMethod:
     def analyze(self, points: Sequence[Point], threshold: float) -> Result:
         room = self.room
         pts = _inside(points, room)
-        r = raster(room)
+        r = raster(room, field_cell(room))
         flat = [0.0] * (r.rows * r.cols)
         hs, every = [], []
         for mp, outline, area in self.groups(pts):
@@ -342,7 +354,7 @@ class KdeMethod:
     def analyze(self, points: Sequence[Point], threshold: float) -> Result:
         room = self.room
         pts = _inside(points, room)
-        r = raster(room)
+        r = raster(room, field_cell(room))
         cols, rows, cell, free = r.cols, r.rows, r.cell, r.free
         flat = [0.0] * (rows * cols)
         cut, cut2, inv = self.cut, self.cut ** 2, 1.0 / (2 * self.sigma ** 2)
@@ -428,7 +440,7 @@ class VoronoiMethod:
     def analyze(self, points: Sequence[Point], threshold: float) -> Result:
         room = self.room
         pts = _inside(points, room)
-        r = raster(room)
+        r = raster(room, field_cell(room))
         flat = [0.0] * (r.rows * r.cols)
         if pts:
             # Each free cell takes the density of its nearest person within the radius. The cells nearest to a
@@ -479,7 +491,7 @@ class KnnMethod:
     def analyze(self, points: Sequence[Point], threshold: float) -> Result:
         room, k = self.room, self.k
         pts = _inside(points, room)
-        r = raster(room)
+        r = raster(room, field_cell(room))
         flat = [0.0] * (r.rows * r.cols)
         if len(pts) >= k:
             # Buckets.nearest(c, k, 3.0) per cell, done per 1 m block of cells: the candidates are the people in the
@@ -488,8 +500,12 @@ class KnnMethod:
             b = Buckets(pts, 1.0)
             per = round(1.0 / r.cell)
             cols, rows, free, centres = r.cols, r.rows, r.free, r.centres
+            # only blocks within 3 blocks of someone can hold a k-th distance within 3 m (a big, mostly empty venue)
+            near = {(bx + dx, by + dy) for bx, by in b.cells for dx in range(-3, 4) for dy in range(-3, 4)}
             for by in range(math.ceil(rows / per)):
                 for bx in range(math.ceil(cols / per)):
+                    if (bx, by) not in near:
+                        continue
                     pending = [iy * cols + ix for iy in range(by * per, min(rows, (by + 1) * per))
                                for ix in range(bx * per, min(cols, (bx + 1) * per)) if free[iy * cols + ix]]
                     n = 1

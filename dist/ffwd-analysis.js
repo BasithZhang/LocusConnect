@@ -166,7 +166,7 @@
   function mapSvg(data) {
     const v = demo.venue, an = data.analysis;
     if (!v) return '';
-    const S = 60, W = v.room.width, D = v.room.depth;
+    const W = v.room.width, D = v.room.depth, S = 60 * Math.min(1, 12 / Math.max(W, D));   // a big venue: smaller scale
     const out = ['<svg class="an-map" viewBox="-10 -10 ' + (W * S + 20) + ' ' + (D * S + 20) + '" role="img" aria-label="Room map: where people stood, bottlenecks and stuck spots">',
       '<rect x="0" y="0" width="' + W * S + '" height="' + D * S + '" class="an-floor"/>'];
     const g = an.dwell.grid, c = an.dwell.cell;
@@ -183,7 +183,7 @@
       out.push('<rect x="' + a[0] * S + '" y="' + a[1] * S + '" width="' + (a[2] - a[0]) * S + '" height="' + (a[3] - a[1]) * S + '" class="an-area"/>' +
         '<text x="' + (a[0] + a[2]) / 2 * S + '" y="' + (a[1] + a[3]) / 2 * S + '" class="an-label">' + esc(b.name) + '</text>');
     });
-    if (window.LocusLayoutDraw) out.push(LocusLayoutDraw.marks(v, W, D, m => Math.round(m * S * 10) / 10, { prefix: 'an', labels: false }));
+    if (window.LocusLayoutDraw) out.push(LocusLayoutDraw.marks(v, W, D, m => Math.round(m * S * 10) / 10, { prefix: 'an', labels: false, k: 60 / S }));
     an.stuck.spots.forEach(p => {
       const x = p.at[0] * S, y = p.at[1] * S;
       out.push('<path d="M' + x + ' ' + (y - 9) + 'L' + (x + 9) + ' ' + y + 'L' + x + ' ' + (y + 9) + 'L' + (x - 9) + ' ' + y + 'Z" class="an-stuck"><title>Stuck spot: ' + esc(p.near) + '</title></path>');

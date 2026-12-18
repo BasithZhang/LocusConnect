@@ -231,3 +231,37 @@ def test_switch_redraws_every_open_organizer_view(server, page, browser):
     page.wait_for_function("document.querySelectorAll('#demo-l-base .lx-door-g').length === 1", timeout=8000)
     other.wait_for_function("document.querySelectorAll('#demo-l-base .lx-door-g').length === 1", timeout=8000)
     other.context.close()
+
+
+def test_festival_ground_on_the_organizer_map_and_in_edit_layout(server, page):
+    """The 180 m festival: the map shows its outline, buildings, a 20 m scale bar and the OpenStreetMap credit at a
+    readable scale; Edit layout opens it with the gates fixed and still checks it; back to the classroom after."""
+    base, layouts = server
+    post = lambda name: urllib.request.urlopen(urllib.request.Request(  # noqa: E731
+        base + "/api/layouts/switch", data=json.dumps({"name": name}).encode(), method="POST",
+        headers={"Content-Type": "application/json"}), timeout=20).read()
+    post("nycu_festival")
+    try:
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.set_viewport_size({"width": 1600, "height": 1000})
+        page.goto(f"{base}/#demo")
+        page.wait_for_function("document.querySelectorAll('#demo-l-base .dm-building').length >= 5", timeout=15000)
+        assert page.evaluate("LocusDemo.scale()") < 10
+        assert "© OpenStreetMap contributors" in page.locator("#demo-l-base .dm-credit").text_content()
+        assert page.locator("#demo-l-base .dm-scale").text_content().strip() == "20 m"
+        assert page.locator("#demo-l-base .lx-door-g").count() == 5
+        assert page.locator("#demo-l-furniture .dm-stage-g").count() == 0     # the outside is not drawn as a stage
+        box = page.locator("#demo-map").bounding_box()
+        page.screenshot(path=os.environ.get("LC_SHOT", str(layouts.parent / "fest.png")))
+        assert box["width"] > 450
+        page.locator("#demo-edit-layout").click()
+        page.locator("#lp-layout").wait_for(state="visible", timeout=10000)
+        page.wait_for_function("LocusLayoutPlanner.plan && LocusLayoutPlanner.plan.edit === 'booths'", timeout=10000)
+        page.wait_for_function("document.querySelectorAll('#lp-issues li.lp-ok').length === 1", timeout=15000)
+        assert page.locator("#lp-add-door").is_disabled()
+        assert page.locator("#demo-l-plan .lp-door-hit").count() == 0
+        assert page.locator("#demo-l-plan .dm-outside").count() >= 1
+        assert not errors, errors
+    finally:
+        post("classroom_9x7")

@@ -20,7 +20,10 @@
   })();
   const withToken = url => orgToken && url ? url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(orgToken) : url;
   const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  const S = 100;                          // SVG user units per metre
+  // SVG user units per metre: 100 in the classroom; a big venue (the 180 m festival ground) gets fewer, so the map
+  // keeps about the classroom's size in units and every dot, label and line drawn in units stays readable
+  let S = 100;
+  const scaleFor = (W, D) => 100 * Math.min(1, 12 / Math.max(W, D, 1));
   const u = m => Math.round(m * S * 10) / 10;
   // Set markup only when it changed: the map re-renders several times a second, most layers rarely change.
   const setHtml = (el, html) => { if (el && el.__html !== html) { el.__html = html; el.innerHTML = html; } };
@@ -43,7 +46,7 @@
   // Crowd levels are shares of Max people (backend/crowd_rules.LEVEL_SHARES); the hub sends the counts (snapshot.crowd).
   const LEVELS = [{ id: 'quiet', name: 'Quiet', share: 0.10 }, { id: 'easy', name: 'Easy', share: 0.25 },
     { id: 'busy', name: 'Busy', share: 0.50 }, { id: 'crowded', name: 'Crowded', share: 0.75 }];
-  const MAX_TIP = 'Max people (10-300): the crowd levels are shares of it (Quiet 10 %, Easy 25 %, Busy 50 %, Crowded 75 %). This 9 m x 7 m classroom holds about 60-75 simulated people before the doorway jams; above that the room stays full.';
+  const MAX_TIP = 'Max people (10-300, kept per layout): the crowd levels are shares of it (Quiet 10 %, Easy 25 %, Busy 50 %, Crowded 75 %). The 9 m x 7 m classroom holds about 60-75 simulated people before the doorway jams; above that the room stays full. The NYCU festival ground starts at 200: up to about 150 people the simulator keeps 20 updates a second on this computer, at 225 about 5 and at 300 about 2.5 (the map still moves at 20 frames a second).';
   const levelCounts = cap => Object.fromEntries(LEVELS.map(l => [l.id, Math.max(1, Math.ceil(l.share * cap - 1e-9))]));
   let crowdCap = 100, crowdLevels = levelCounts(100);
   const INTENTS = {
@@ -53,7 +56,7 @@
     goal: { name: 'Goal-directed', tip: '1-2 booths, walks briskly, then leaves.' },
     social: { name: 'Social', tip: 'Meets people and chats in the aisle; walks slowly.' },
   };
-  const GRID_DESC = 'counts people in each 0.5 m square of the floor. With UWB noise On it can show extra, noise-made outlines in dense crowds.';
+  const GRID_DESC = 'counts people in each square of the floor (Grid cell: 1 m by default) per m² of free floor. With UWB noise On it can show extra, noise-made outlines in dense crowds.';
 
   const UWB_RATE_TIP = 'UWB update rate with noise On. 10 Hz: the LEAPS kit, with the dropouts, delays and outliers fitted to its recordings (about 8 readings a second arrive). 20 Hz: twice as many readings with the same per-reading error, dropout and outlier chances. Noise Off sends the exact positions 20 times a second either way. The display smooths either through the fog node\'s tracker.';
   const listeners = new Set();
@@ -675,28 +678,56 @@
     const v = state.venue;
     if (!v || !built) return;
     const W = v.room.width, D = v.room.depth;
-    $('demo-map').setAttribute('viewBox', [-30, -42, u(W) + 60, u(D) + 84].join(' '));
+    S = scaleFor(W, D);
+    const big = S < 100, poly = v.walkable && v.walkable.outer && v.walkable.outer.length > 2;
+    $('demo-map').setAttribute('viewBox', [-30, -42, u(W) + 60, u(D) + (big ? 110 : 84)].join(' '));
+    $('demo-map').classList.toggle('is-big', big);
     $('demo-map-sub').textContent = (v.name || 'Classroom') + ' · ' + W + ' m × ' + D + ' m';
     const tables = new Set(v.booths.map(b => b.table.join(',')));
-    let base = '<rect x="0" y="0" width="' + u(W) + '" height="' + u(D) + '" class="dm-floor"/>';
-    for (let x = 1; x < W; x++) base += '<line x1="' + u(x) + '" y1="0" x2="' + u(x) + '" y2="' + u(D) + '" class="dm-grid"/>';
-    for (let y = 1; y < D; y++) base += '<line x1="0" y1="' + u(y) + '" x2="' + u(W) + '" y2="' + u(y) + '" class="dm-grid"/>';
+    const ring = pts => 'M' + pts.map(p => u(p[0]) + ' ' + u(p[1])).join('L') + 'Z';
+    const outline = poly ? ring(v.walkable.outer) + (v.walkable.holes || []).map(ring).join('') : '';
+    let base = '';
+    if (poly) {        // a festival ground: the box around it is not walkable (grey), buildings from OpenStreetMap
+      base += '<rect x="0" y="0" width="' + u(W) + '" height="' + u(D) + '" class="dm-outside"/>' +
+        '<clipPath id="demo-box-clip"><rect x="0" y="0" width="' + u(W) + '" height="' + u(D) + '"/></clipPath><g clip-path="url(#demo-box-clip)">';
+      for (const b of v.buildings || []) {     // only the parts inside the map's box
+        base += '<path d="' + ring(b) + '" class="dm-building"><title>Building (outline © OpenStreetMap contributors)</title></path>';
+      }
+      base += '</g>';
+      base += '<path d="' + outline + '" fill-rule="evenodd" class="dm-floor"/>';
+    } else {
+      base += '<rect x="0" y="0" width="' + u(W) + '" height="' + u(D) + '" class="dm-floor"/>';
+    }
+    const step = big ? 10 : 1;          // grid lines every metre, every 10 m on a big venue
+    let grid = '';
+    for (let x = step; x < W; x += step) grid += '<line x1="' + u(x) + '" y1="0" x2="' + u(x) + '" y2="' + u(D) + '" class="dm-grid"/>';
+    for (let y = step; y < D; y += step) grid += '<line x1="0" y1="' + u(y) + '" x2="' + u(W) + '" y2="' + u(y) + '" class="dm-grid"/>';
+    if (poly) {
+      base += '<clipPath id="demo-walk-clip"><path d="' + outline + '" clip-rule="evenodd"/></clipPath><g clip-path="url(#demo-walk-clip)">' + grid + '</g>';
+    } else base += grid;
     for (const b of v.booths) {
       const [x0, y0, x1, y1] = b.area;
-      base += '<rect x="' + u(x0) + '" y="' + u(y0) + '" width="' + u(x1 - x0) + '" height="' + u(y1 - y0) + '" rx="6" class="dm-area"/>';
+      base += '<rect x="' + u(x0) + '" y="' + u(y0) + '" width="' + u(x1 - x0) + '" height="' + u(y1 - y0) + '" rx="' + (big ? 2 : 6) + '" class="dm-area"/>';
     }
-    base += '<rect x="0" y="0" width="' + u(W) + '" height="' + u(D) + '" class="dm-wall"/>';
-    if (window.LocusLayoutDraw) base += LocusLayoutDraw.marks(v, W, D, u, { prefix: 'dm' });   // doors, barriers, closed areas, obstacles
+    base += poly ? '<path d="' + outline + '" fill-rule="evenodd" class="dm-wall"/>'
+      : '<rect x="0" y="0" width="' + u(W) + '" height="' + u(D) + '" class="dm-wall"/>';
+    if (big) {          // a scale bar (bottom left) and the map credit (bottom right)
+      const bar = W >= 100 ? 20 : 10, by = u(D) + 62;
+      base += '<g class="dm-scale"><path d="M0 ' + (by - 8) + 'V' + by + 'H' + u(bar) + 'V' + (by - 8) + '" class="dm-scale-bar"/>' +
+        '<text x="' + (u(bar) + 10) + '" y="' + (by + 2) + '" class="dm-axis">' + bar + ' m</text></g>';
+      if (v.attribution) base += '<text x="' + u(W) + '" y="' + (by + 2) + '" text-anchor="end" class="dm-axis dm-credit">© OpenStreetMap contributors</text>';
+    }
+    if (window.LocusLayoutDraw) base += LocusLayoutDraw.marks(v, W, D, u, { prefix: 'dm', k: 100 / S });   // doors, barriers, closed areas, obstacles
     // the room's size: in a corner whose wall half holds no door label (top right, top left, bottom right, bottom left)
     const ds = window.LocusLayoutDraw ? LocusLayoutDraw.doorsOf(v, W, D) : [];
     const taken = (wall, right) => ds.some(d => d.wall === wall && (right ? d.b > W / 2 : d.a < W / 2));
     const corner = [['top', true], ['top', false], ['bottom', true], ['bottom', false]].find(([w, r]) => !taken(w, r)) || ['top', true];
     base += '<text x="' + (corner[1] ? u(W) : 0) + '" y="' + (corner[0] === 'top' ? -14 : u(D) + 30) + '" text-anchor="' +
-      (corner[1] ? 'end' : 'start') + '" class="dm-axis">' + esc(W) + ' m × ' + esc(D) + ' m · 1 m grid</text>';
+      (corner[1] ? 'end' : 'start') + '" class="dm-axis">' + esc(W) + ' m × ' + esc(D) + ' m · ' + step + ' m grid</text>';
     $('demo-l-base').innerHTML = base;
 
     let fur = '';
-    const elements = new Set((v.closed || []).concat(v.blocks || []).map(r => r.join(',')));   // drawn with the doors
+    const elements = new Set((v.closed || []).concat(v.blocks || [], v.outside || []).map(r => r.join(',')));   // drawn with the doors (outside: grey above)
     for (const o of v.obstacles) {
       if (tables.has(o.join(',')) || elements.has(o.join(','))) continue;
       const [x0, y0, x1, y1] = o;
@@ -717,7 +748,8 @@
     }
     for (const a of v.anchors || []) {
       const ax = u(a[0]), ay = u(a[1]);
-      fur += '<path d="M' + ax + ' ' + (ay - 11) + 'L' + (ax + 10) + ' ' + (ay + 7) + 'L' + (ax - 10) + ' ' + (ay + 7) + 'Z" class="dm-anchor"><title>UWB anchor</title></path>';
+      const k = S < 100 ? 0.55 : 1;      // 56 anchors round a festival ground: smaller marks
+      fur += '<path d="M' + ax + ' ' + (ay - 11 * k) + 'L' + (ax + 10 * k) + ' ' + (ay + 7 * k) + 'L' + (ax - 10 * k) + ' ' + (ay + 7 * k) + 'Z" class="dm-anchor"><title>UWB anchor</title></path>';
     }
     $('demo-l-furniture').innerHTML = fur;
     labelsFitted = false;
@@ -760,7 +792,7 @@
     return m ? m.label : String(id);
   };
   const glossary = label => (window.LocusHelp && window.LocusHelp.GLOSSARY[label]) || '';
-  const methodSentence = label => label === 'Grid' ? 'Counts people in each 0.5 m square of the floor.' : glossary(label);
+  const methodSentence = label => label === 'Grid' ? 'Counts people in each square of the floor (Grid cell, 1 m by default) per m² of free floor.' : glossary(label);
   const setPressed = (b, on) => { const v = String(on); if (b.getAttribute('aria-pressed') !== v) b.setAttribute('aria-pressed', v); };
   const pressMethod = id => $('demo-method').querySelectorAll('[data-method]').forEach(b => setPressed(b, b.dataset.method === id));
   const currentMethod = () => { const b = $('demo-method').querySelector('[aria-pressed=true]'); return b ? b.dataset.method : 'grid'; };
@@ -1824,6 +1856,13 @@
     lan,                                  // resolves with /api/demo/lan once (null if it failed)
     start: () => start(),
     reloadVenue: () => loadVenue(),       // layout-planner.js: after switching the layout
+    scale: () => S,                       // SVG units per metre on the map now (alert-banner.js, layout-planner.js)
+    frame(W, D) {                         // layout-planner.js: show a W x D layout (the festival over the classroom)
+      S = scaleFor(W, D);
+      const vb = [-30, -42, u(W) + 60, u(D) + (S < 100 ? 110 : 84)].join(' ');
+      const m = $('demo-map');
+      if (m && m.getAttribute('viewBox') !== vb) m.setAttribute('viewBox', vb);
+    },
   };
   window.LocusDemo = api;
 

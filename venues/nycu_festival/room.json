@@ -997,8 +997,8 @@
   "leave_margin_m": 0.5
  },
  "crowd": {
-  "default_max": 300,
-  "max_cap": 600
+  "default_max": 200,
+  "max_cap": 300
  },
  "edit": "booths",
  "alignment": {},

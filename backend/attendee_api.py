@@ -83,8 +83,8 @@ class DemoControl(BaseModel):
     tag: str | None = Field(default=None, min_length=1, max_length=32)   # follow: null stops following
     on: bool | None = None
     n: int | None = Field(default=None, ge=1, le=PEOPLE_MAX)        # the hub checks it against Max people
-    x: float | None = Field(default=None, ge=-50, le=50, allow_inf_nan=False)
-    y: float | None = Field(default=None, ge=-50, le=50, allow_inf_nan=False)
+    x: float | None = Field(default=None, ge=-500, le=500, allow_inf_nan=False)
+    y: float | None = Field(default=None, ge=-500, le=500, allow_inf_nan=False)
     dragging: bool | None = None
     id: str | None = Field(default=None, min_length=1, max_length=64)
     method: Literal["grid", "grid_1m", "lab_grid", "dbscan", "kde", "voronoi", "knn"] | None = None
@@ -370,6 +370,15 @@ def venue_json(hub: DemoHub) -> dict:
         "anchors": [list(a) for a in v.anchors],
         "presence": {"enter_s": float(v.presence.enter_s), "leave_s": float(v.presence.leave_s),
                      "leave_margin_m": float(v.presence.leave_margin_m)},
+        # a polygon venue (the festival ground): the outline, the box outside it (also in "obstacles"), buildings
+        # around it and their credit; the organizer's map draws them
+        "walkable": None if v.walkable is None else {"outer": [list(p) for p in v.walkable[0]],
+                                                     "holes": [[list(p) for p in h] for h in v.walkable[1]]},
+        "outside": [rect(r) for r in v.outside],
+        "buildings": [[list(p) for p in b] for b in v.buildings],
+        "attribution": v.attribution,
+        "outdoor": v.outdoor,
+        "edit": v.edit,
     }
 
 

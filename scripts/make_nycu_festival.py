@@ -19,6 +19,7 @@ import argparse
 import json
 import math
 import os
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -246,6 +247,8 @@ def main(argv=None) -> None:
             "highlights": [f"{label} stall", f"Visitors usually stay {lo}-{hi} s"], "tags": [cat, "festival"],
         }
 
+    tidy_stalls(booths, outer, W, D)
+
     # the main stage is the "booth" with the shows (room.json pitch_booth): its table is the stage, its presence strip
     # the audience in front of it (the stage's front faces the stall row's end, -y in this frame)
     sx0, sy0, sx1, sy1 = stage
@@ -284,7 +287,8 @@ def main(argv=None) -> None:
         "areas": _areas(outer, stage),
         "anchors": anchors,
         "presence": {"enter_s": 4, "leave_s": 3, "leave_margin_m": 0.5},
-        "crowd": {"default_max": 300, "max_cap": 600},
+        # measured with the server: the simulator keeps 20 Hz up to ~150 people (Crowded at 200), ~5 Hz at 225, ~2.5 at 300
+        "crowd": {"default_max": 200, "max_cap": 300},
         "edit": "booths",
         "alignment": {},
         "source": {"venue_sim_layout": LAYOUT, "scenario": "scenarios/nycu__midterm_event.json",
@@ -302,6 +306,64 @@ def main(argv=None) -> None:
          "booths": booths}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"{out}: {W} m x {D} m, {len(booths)} stalls, {len(doors)} doors, {len(anchors)} anchors, "
           f"{len(blds)} buildings, outline {len(outer)} corners (moved up to {shift:.2f} m by the snapping)")
+
+
+AISLE_M, CLOSED_GAP_M = 0.9, 0.4
+
+
+def _facing_gap(a, b):
+    """(gap, axis, a is before b) when rects a and b face each other across a gap along x or y, else None."""
+    if min(a[3], b[3]) - max(a[1], b[1]) > 1e-6:           # overlapping rows: a gap along x
+        if a[2] <= b[0] + 1e-6:
+            return b[0] - a[2], 0, True
+        if b[2] <= a[0] + 1e-6:
+            return a[0] - b[2], 0, False
+    if min(a[2], b[2]) - max(a[0], b[0]) > 1e-6:
+        if a[3] <= b[1] + 1e-6:
+            return b[1] - a[3], 1, True
+        if b[3] <= a[1] + 1e-6:
+            return a[1] - b[3], 1, False
+    return None
+
+
+def tidy_stalls(booths: dict, outer, W: float, D: float) -> None:
+    """venue-sim leaves 0.5-0.8 m between a stall and the ground's edge, and between neighbouring stalls: too narrow
+    to be an aisle, wide enough to be planned as one (the planner warns). Push a stall flush against the edge, and
+    widen neighbours until 0.4 m is left (a gap nobody walks through). Visitor strips move with their table."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from backend.demo_venue import complement_rects
+    edge = [(r.x0, r.y0, r.x1, r.y1) for r in complement_rects(outer, [], W, D)]
+    edge += [(-1.0, -1.0, W + 1, 0.0), (-1.0, D, W + 1, D + 1), (-1.0, -1.0, 0.0, D + 1), (W, -1.0, W + 1, D + 1)]
+    for b in booths.values():
+        t, ar = b["table"], b["area"]
+        for o in edge:
+            f = _facing_gap(t, o)
+            if f is None or not 1e-6 < f[0] < AISLE_M:
+                continue
+            gap, axis, before = f
+            d = gap if before else -gap
+            for r in (t, ar):
+                r[axis] = r1(r[axis] + d)
+                r[axis + 2] = r1(r[axis + 2] + d)
+    ids = list(booths)
+    for i, p in enumerate(ids):
+        for q in ids[i + 1:]:
+            a, c = booths[p]["table"], booths[q]["table"]
+            f = _facing_gap(a, c)
+            if f is None or not CLOSED_GAP_M + 1e-6 < f[0] < AISLE_M:
+                continue
+            gap, axis, before = f
+            grow = (gap - CLOSED_GAP_M) / 2
+            lo, hi = (a, c) if before else (c, a)
+            lo[axis + 2] = r1(lo[axis + 2] + grow)
+            hi[axis] = r1(hi[axis] - grow)
+    for b in booths.values():                # the strip spans its table's (possibly wider) side
+        t, ar = b["table"], b["area"]
+        if ar[1] >= t[3] - 1e-6 or ar[3] <= t[1] + 1e-6:
+            ar[0], ar[2] = t[0], t[2]
+        else:
+            ar[1], ar[3] = t[1], t[3]
 
 
 def _inside(poly, x, y) -> bool:
