@@ -398,7 +398,7 @@ def _intentions(stats: EventStats, end: float, talks) -> list[dict]:
         n = len(people)
         visits = [v for p in people for v in p.visits if v[2] is not None]
         booths = [len({v[0] for v in p.visits}) for p in people]
-        row = {"intent": intent, "label": label, "people": n,
+        row = {"intent": intent, "label": label, "people": n, **({"booth": pname} if intent == "pitch" else {}),
                "avg_time_s": round(sum(p.total_s(end) for p in people) / n, 1),
                "booths_per_visit": round(sum(booths) / n, 2),
                "avg_dwell_s": round(sum(v[2] - v[1] for v in visits) / len(visits), 1) if visits else None,
@@ -488,8 +488,8 @@ def _suggestions(a: dict, layout: dict | None) -> list[str]:
     rows = {r["intent"]: r for r in a["intentions"]}
     pr = rows.get("pitch")
     if pr and pr["people"] >= 3 and pr["outcome"].get("share", 1) < 0.7:
-        out.append(f"Only {_pct(pr['outcome']['share'])} of pitch listeners {pr['outcome']['label']}: give Startup "
-                   f"Alley more standing room or keep the way to it clear.")
+        out.append(f"Only {_pct(pr['outcome']['share'])} of pitch listeners {pr['outcome']['label']}: give "
+                   f"{pr.get('booth', 'Startup Alley')} more standing room or keep the way to it clear.")
     tr = rows.get("talker")
     if tr and tr["people"] >= 3 and tr["outcome"].get("share", 1) < 0.7:
         out.append(f"Only {_pct(tr['outcome']['share'])} of exhibitor talkers talked for {int(TALKED_S)} s or more: "

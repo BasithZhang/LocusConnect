@@ -123,3 +123,17 @@ def test_real_run_analysis_has_every_section():
     assert a["crowded"]["peak"] > 0 and a["suggestions"]
     for b in a["bottlenecks"]:
         assert b["width_m"] > 0 and b["near"]
+
+
+def test_talk_suggestion_names_the_layouts_own_stage_booth():
+    """On a layout whose talks run at another booth (the NYCU expo's Main stage), the advice names that booth."""
+    from backend.analysis import _suggestions
+    a = {"bottlenecks": [], "blocking": [], "stuck": {"spots": []}, "crowded": {"above2_s": 0, "periods": [], "peak": 0},
+         "planner": {"warnings": []}, "duration_s": 60,
+         "intentions": [{"intent": "pitch", "people": 5, "booth": "Main stage",
+                         "outcome": {"label": "heard a talk at Main stage", "share": 0.2}}]}
+    try:
+        text = " ".join(_suggestions(a, None))
+    except KeyError as missing:                       # the fixture lacks a section another rule reads: name it
+        raise AssertionError(f"test fixture needs {missing}") from None
+    assert "Main stage more standing room" in text and "Startup Alley" not in text
