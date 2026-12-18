@@ -170,7 +170,7 @@ class DemoHub:
     def __init__(self, venue: DemoVenue, root: Path, layout: str = "classroom_9x7"):
         self.venue = venue
         self.layout = layout                    # the named layout (venues/<layout>/) the venue was loaded from
-        self.timetable = timetable_of(venue)   # the Startup Alley talks (booths.json "schedule"), or None
+        self.timetable = timetable_of(venue, venue.pitch_booth)   # the Startup Alley talks (booths.json "schedule"), or None
         self.root = Path(root)
         self.mode: Mode = "simulation"
         self.sources: dict[str, bool] = {"actual": True, "simulated": False}
@@ -240,7 +240,7 @@ class DemoHub:
             self.archive.prune(mode, keep=5)
         self.venue = venue
         self.layout = layout
-        self.timetable = timetable_of(venue)
+        self.timetable = timetable_of(venue, venue.pitch_booth)
         self._room = Room.from_venue(venue)
         self._methods = {}
         fresh = new_codes(b.id for b in venue.booths)

@@ -1,0 +1,883 @@
+{
+ "note": "NYCU Daxue Rd campus festival stalls (made-up names) from venue-sim's midterm layout; table and area are [x0,y0,x1,y1] in metres. Building outlines © OpenStreetMap contributors (room.json buildings).",
+ "booths": {
+  "main_stage": {
+   "name": "Main stage",
+   "category": "stage",
+   "category_label": "Stage shows",
+   "description": "The festival's main stage: a show every 20 minutes (made up for the demo).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    81.7,
+    110.3,
+    97.7,
+    120.4
+   ],
+   "area": [
+    77.7,
+    100.3,
+    101.7,
+    110.3
+   ],
+   "popularity": 3.0,
+   "team": "Student clubs (made up).",
+   "highlights": [
+    "A show every 20 minutes",
+    "Dance, music, magic and a lucky draw"
+   ],
+   "tags": [
+    "stage",
+    "shows"
+   ],
+   "schedule": [
+    {
+     "start": "10:00",
+     "end": "10:16",
+     "speaker": "NYCU Dance Club",
+     "startup": "NYCU Dance Club",
+     "title": "Opening dance",
+     "captions": {
+      "en": [
+       "Welcome to the campus festival!",
+       "Thank you for watching!"
+      ],
+      "zh": [
+       "歡迎來到校園園遊會！",
+       "謝謝觀看！"
+      ],
+      "id": [
+       "Selamat datang di festival kampus!",
+       "Terima kasih sudah menonton!"
+      ]
+     }
+    },
+    {
+     "start": "10:20",
+     "end": "10:36",
+     "speaker": "Guitar Club",
+     "startup": "Guitar Club",
+     "title": "Acoustic set",
+     "captions": {
+      "en": [
+       "We will play three songs for you.",
+       "Thank you for watching!"
+      ],
+      "zh": [
+       "我們為大家演奏三首歌。",
+       "謝謝觀看！"
+      ],
+      "id": [
+       "Kami akan memainkan tiga lagu.",
+       "Terima kasih sudah menonton!"
+      ]
+     }
+    },
+    {
+     "start": "10:40",
+     "end": "10:56",
+     "speaker": "Student Band",
+     "startup": "Student Band",
+     "title": "Rock hour",
+     "captions": {
+      "en": [
+       "Make some noise, Daxue Road!",
+       "Thank you for watching!"
+      ],
+      "zh": [
+       "大學路，大聲一點！",
+       "謝謝觀看！"
+      ],
+      "id": [
+       "Ayo bersorak, Daxue Road!",
+       "Terima kasih sudah menonton!"
+      ]
+     }
+    },
+    {
+     "start": "11:00",
+     "end": "11:16",
+     "speaker": "Magic Society",
+     "startup": "Magic Society",
+     "title": "Close-up magic",
+     "captions": {
+      "en": [
+       "Watch the card closely.",
+       "Thank you for watching!"
+      ],
+      "zh": [
+       "請仔細看這張牌。",
+       "謝謝觀看！"
+      ],
+      "id": [
+       "Perhatikan kartu ini baik-baik.",
+       "Terima kasih sudah menonton!"
+      ]
+     }
+    },
+    {
+     "start": "11:20",
+     "end": "11:36",
+     "speaker": "A cappella Club",
+     "startup": "A cappella Club",
+     "title": "Voices only",
+     "captions": {
+      "en": [
+       "No instruments, only voices.",
+       "Thank you for watching!"
+      ],
+      "zh": [
+       "沒有樂器，只有人聲。",
+       "謝謝觀看！"
+      ],
+      "id": [
+       "Tanpa alat musik, hanya suara.",
+       "Terima kasih sudah menonton!"
+      ]
+     }
+    },
+    {
+     "start": "11:40",
+     "end": "11:56",
+     "speaker": "Festival team",
+     "startup": "Festival team",
+     "title": "Lucky draw",
+     "captions": {
+      "en": [
+       "Check your ticket number!",
+       "Thank you for watching!"
+      ],
+      "zh": [
+       "請確認你的抽獎號碼！",
+       "謝謝觀看！"
+      ],
+      "id": [
+       "Periksa nomor tiketmu!",
+       "Terima kasih sudah menonton!"
+      ]
+     }
+    }
+   ]
+  },
+  "stall_01": {
+   "name": "Bubble Tea Bar",
+   "category": "drinks",
+   "category_label": "Drinks",
+   "description": "Festival stall 1 on the Daxue Rd stall row (made up for the demo; venue-sim booth_1, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    176.0,
+    6.9,
+    179.0,
+    9.9
+   ],
+   "area": [
+    174.5,
+    6.9,
+    176.0,
+    9.9
+   ],
+   "popularity": 2.0,
+   "team": "Students of the campus festival (made up).",
+   "highlights": [
+    "Drinks stall",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "drinks",
+    "festival"
+   ]
+  },
+  "stall_02": {
+   "name": "Night Market Skewers",
+   "category": "food",
+   "category_label": "Food",
+   "description": "Festival stall 2 on the Daxue Rd stall row (made up for the demo; venue-sim booth_2, popularity 5, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    176.0,
+    10.5,
+    179.0,
+    13.6
+   ],
+   "area": [
+    174.5,
+    10.5,
+    176.0,
+    13.6
+   ],
+   "popularity": 5.0,
+   "team": "Students of the campus festival (made up).",
+   "highlights": [
+    "Food stall",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "food",
+    "festival"
+   ]
+  },
+  "stall_03": {
+   "name": "Robotics Club",
+   "category": "club",
+   "category_label": "Club",
+   "description": "Festival stall 3 on the Daxue Rd stall row (made up for the demo; venue-sim booth_3, popularity 1, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    176.0,
+    14.2,
+    179.0,
+    17.2
+   ],
+   "area": [
+    174.5,
+    14.2,
+    176.0,
+    17.2
+   ],
+   "popularity": 1.0,
+   "team": "Students of the campus festival (made up).",
+   "highlights": [
+    "Club stall",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "club",
+    "festival"
+   ]
+  },
+  "stall_04": {
+   "name": "Scallion Pancakes",
+   "category": "food",
+   "category_label": "Food",
+   "description": "Festival stall 4 on the Daxue Rd stall row (made up for the demo; venue-sim booth_4, popularity 4, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    176.0,
+    17.8,
+    179.0,
+    20.9
+   ],
+   "area": [
+    174.5,
+    17.8,
+    176.0,
+    20.9
+   ],
+   "popularity": 4.0,
+   "team": "Students of the campus festival (made up).",
+   "highlights": [
+    "Food stall",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "food",
+    "festival"
+   ]
+  },
+  "stall_05": {
+   "name": "Photo Booth",
+   "category": "fun",
+   "category_label": "Games & fun",
+   "description": "Festival stall 5 on the Daxue Rd stall row (made up for the demo; venue-sim booth_5, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    176.0,
+    21.5,
+    179.0,
+    24.5
+   ],
+   "area": [
+    174.5,
+    21.5,
+    176.0,
+    24.5
+   ],
+   "popularity": 2.0,
+   "team": "Students of the campus festival (made up).",
+   "highlights": [
+    "Games & fun stall",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "fun",
+    "festival"
+   ]
+  },
+  "stall_06": {
+   "name": "Esports Corner",
+   "category": "fun",
+   "category_label": "Games & fun",
+   "description": "Festival stall 6 on the Daxue Rd stall row (made up for the demo; venue-sim booth_6, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    176.0,
+    25.1,
+    179.0,
+    28.2
+   ],
+   "area": [
+    174.5,
+    25.1,
+    176.0,
+    28.2
+   ],
+   "popularity": 2.0,
+   "team": "Students of the campus festival (made up).",
+   "highlights": [
+    "Games & fun stall",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "fun",
+    "festival"
+   ]
+  },
+  "stall_07": {
+   "name": "Fried Chicken",
+   "category": "food",
+   "category_label": "Food",
+   "description": "Festival stall 7 on the Daxue Rd stall row (made up for the demo; venue-sim booth_7, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    176.0,
+    28.8,
+    179.0,
+    31.8
+   ],
+   "area": [
+    174.5,
+    28.8,
+    176.0,
+    31.8
+   ],
+   "popularity": 3.0,
+   "team": "Students of the campus festival (made up).",
+   "highlights": [
+    "Food stall",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "food",
+    "festival"
+   ]
+  },
+  "stall_08": {
+   "name": "Calligraphy Club",
+   "category": "club",
+   "category_label": "Club",
+   "description": "Festival stall 8 on the Daxue Rd stall row (made up for the demo; venue-sim booth_8, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    176.0,
+    32.4,
+    179.1,
+    35.5
+   ],
+   "area": [
+    174.5,
+    32.4,
+    176.0,
+    35.5
+   ],
+   "popularity": 2.0,
+   "team": "Students of the campus festival (made up).",
+   "highlights": [
+    "Club stall",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "club",
+    "festival"
+   ]
+  },
+  "stall_09": {
+   "name": "Ring Toss",
+   "category": "fun",
+   "category_label": "Games & fun",
+   "description": "Festival stall 9 on the Daxue Rd stall row (made up for the demo; venue-sim booth_9, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    176.0,
+    36.1,
+    179.1,
+    39.1
+   ],
+   "area": [
+    174.5,
+    36.1,
+    176.0,
+    39.1
+   ],
+   "popularity": 2.0,
+   "team": "Students of the campus festival (made up).",
+   "highlights": [
+    "Games & fun stall",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "fun",
+    "festival"
+   ]
+  },
+  "stall_10": {
+   "name": "Used Books",
+   "category": "shop",
+   "category_label": "Shop",
+   "description": "Festival stall 10 on the Daxue Rd stall row (made up for the demo; venue-sim booth_10, popularity 1, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    176.0,
+    39.7,
+    179.1,
+    42.8
+   ],
+   "area": [
+    174.5,
+    39.7,
+    176.0,
+    42.8
+   ],
+   "popularity": 1.0,
+   "team": "Students of the campus festival (made up).",
+   "highlights": [
+    "Shop stall",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "shop",
+    "festival"
+   ]
+  },
+  "stall_11": {
+   "name": "Taiwanese Shaved Ice",
+   "category": "food",
+   "category_label": "Food",
+   "description": "Festival stall 11 on the Daxue Rd stall row (made up for the demo; venue-sim booth_11, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    176.0,
+    43.4,
+    179.1,
+    46.4
+   ],
+   "area": [
+    174.5,
+    43.4,
+    176.0,
+    46.4
+   ],
+   "popularity": 3.0,
+   "team": "Students of the campus festival (made up).",
+   "highlights": [
+    "Food stall",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "food",
+    "festival"
+   ]
+  },
+  "stall_12": {
+   "name": "Guitar Club",
+   "category": "club",
+   "category_label": "Club",
+   "description": "Festival stall 12 on the Daxue Rd stall row (made up for the demo; venue-sim booth_12, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    176.0,
+    47.0,
+    179.1,
+    50.1
+   ],
+   "area": [
+    174.5,
+    47.0,
+    176.0,
+    50.1
+   ],
+   "popularity": 2.0,
+   "team": "Students of the campus festival (made up).",
+   "highlights": [
+    "Club stall",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "club",
+    "festival"
+   ]
+  },
+  "stall_13": {
+   "name": "Coffee Cart",
+   "category": "drinks",
+   "category_label": "Drinks",
+   "description": "Festival stall 13 on the Daxue Rd stall row (made up for the demo; venue-sim booth_13, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    176.0,
+    50.7,
+    179.1,
+    53.7
+   ],
+   "area": [
+    174.5,
+    50.7,
+    176.0,
+    53.7
+   ],
+   "popularity": 2.0,
+   "team": "Students of the campus festival (made up).",
+   "highlights": [
+    "Drinks stall",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "drinks",
+    "festival"
+   ]
+  },
+  "stall_14": {
+   "name": "Handmade Crafts",
+   "category": "shop",
+   "category_label": "Shop",
+   "description": "Festival stall 14 on the Daxue Rd stall row (made up for the demo; venue-sim booth_14, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    176.0,
+    54.3,
+    179.1,
+    57.4
+   ],
+   "area": [
+    174.5,
+    54.3,
+    176.0,
+    57.4
+   ],
+   "popularity": 3.0,
+   "team": "Students of the campus festival (made up).",
+   "highlights": [
+    "Shop stall",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "shop",
+    "festival"
+   ]
+  },
+  "stall_15": {
+   "name": "Dumplings",
+   "category": "food",
+   "category_label": "Food",
+   "description": "Festival stall 15 on the Daxue Rd stall row (made up for the demo; venue-sim booth_15, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    176.0,
+    58.0,
+    179.1,
+    61.0
+   ],
+   "area": [
+    174.5,
+    58.0,
+    176.0,
+    61.0
+   ],
+   "popularity": 2.0,
+   "team": "Students of the campus festival (made up).",
+   "highlights": [
+    "Food stall",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "food",
+    "festival"
+   ]
+  },
+  "stall_16": {
+   "name": "Board Games",
+   "category": "fun",
+   "category_label": "Games & fun",
+   "description": "Festival stall 16 on the Daxue Rd stall row (made up for the demo; venue-sim booth_16, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    176.1,
+    61.6,
+    179.1,
+    64.7
+   ],
+   "area": [
+    174.6,
+    61.6,
+    176.1,
+    64.7
+   ],
+   "popularity": 2.0,
+   "team": "Students of the campus festival (made up).",
+   "highlights": [
+    "Games & fun stall",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "fun",
+    "festival"
+   ]
+  },
+  "stall_17": {
+   "name": "Volunteer Society",
+   "category": "club",
+   "category_label": "Club",
+   "description": "Festival stall 17 on the Daxue Rd stall row (made up for the demo; venue-sim booth_17, popularity 1, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    176.1,
+    65.3,
+    179.1,
+    68.3
+   ],
+   "area": [
+    174.6,
+    65.3,
+    176.1,
+    68.3
+   ],
+   "popularity": 1.0,
+   "team": "Students of the campus festival (made up).",
+   "highlights": [
+    "Club stall",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "club",
+    "festival"
+   ]
+  },
+  "stall_18": {
+   "name": "Popcorn",
+   "category": "food",
+   "category_label": "Food",
+   "description": "Festival stall 18 on the Daxue Rd stall row (made up for the demo; venue-sim booth_18, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    176.1,
+    68.9,
+    179.1,
+    72.0
+   ],
+   "area": [
+    174.6,
+    68.9,
+    176.1,
+    72.0
+   ],
+   "popularity": 2.0,
+   "team": "Students of the campus festival (made up).",
+   "highlights": [
+    "Food stall",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "food",
+    "festival"
+   ]
+  },
+  "stall_19": {
+   "name": "Plant Swap",
+   "category": "shop",
+   "category_label": "Shop",
+   "description": "Festival stall 19 on the Daxue Rd stall row (made up for the demo; venue-sim booth_19, popularity 1, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    176.1,
+    72.6,
+    179.1,
+    75.6
+   ],
+   "area": [
+    174.6,
+    72.6,
+    176.1,
+    75.6
+   ],
+   "popularity": 1.0,
+   "team": "Students of the campus festival (made up).",
+   "highlights": [
+    "Shop stall",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "shop",
+    "festival"
+   ]
+  },
+  "stall_20": {
+   "name": "Lemon Juice",
+   "category": "drinks",
+   "category_label": "Drinks",
+   "description": "Festival stall 20 on the Daxue Rd stall row (made up for the demo; venue-sim booth_20, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    176.1,
+    76.2,
+    179.1,
+    79.3
+   ],
+   "area": [
+    174.6,
+    76.2,
+    176.1,
+    79.3
+   ],
+   "popularity": 2.0,
+   "team": "Students of the campus festival (made up).",
+   "highlights": [
+    "Drinks stall",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "drinks",
+    "festival"
+   ]
+  },
+  "stall_21": {
+   "name": "Dance Club",
+   "category": "club",
+   "category_label": "Club",
+   "description": "Festival stall 21 on the Daxue Rd stall row (made up for the demo; venue-sim booth_21, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    176.1,
+    79.9,
+    179.1,
+    82.9
+   ],
+   "area": [
+    174.6,
+    79.9,
+    176.1,
+    82.9
+   ],
+   "popularity": 3.0,
+   "team": "Students of the campus festival (made up).",
+   "highlights": [
+    "Club stall",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "club",
+    "festival"
+   ]
+  },
+  "stall_22": {
+   "name": "Balloon Darts",
+   "category": "fun",
+   "category_label": "Games & fun",
+   "description": "Festival stall 22 on the Daxue Rd stall row (made up for the demo; venue-sim booth_22, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    176.1,
+    83.5,
+    179.1,
+    86.6
+   ],
+   "area": [
+    174.6,
+    83.5,
+    176.1,
+    86.6
+   ],
+   "popularity": 2.0,
+   "team": "Students of the campus festival (made up).",
+   "highlights": [
+    "Games & fun stall",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "fun",
+    "festival"
+   ]
+  },
+  "stall_23": {
+   "name": "Pineapple Cakes",
+   "category": "food",
+   "category_label": "Food",
+   "description": "Festival stall 23 on the Daxue Rd stall row (made up for the demo; venue-sim booth_23, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    176.1,
+    87.2,
+    179.2,
+    90.2
+   ],
+   "area": [
+    174.6,
+    87.2,
+    176.1,
+    90.2
+   ],
+   "popularity": 2.0,
+   "team": "Students of the campus festival (made up).",
+   "highlights": [
+    "Food stall",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "food",
+    "festival"
+   ]
+  },
+  "stall_24": {
+   "name": "Fruit Tea",
+   "category": "drinks",
+   "category_label": "Drinks",
+   "description": "Festival stall 24 on the Daxue Rd stall row (made up for the demo; venue-sim booth_24, popularity 5, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    176.1,
+    90.8,
+    179.2,
+    93.9
+   ],
+   "area": [
+    174.6,
+    90.8,
+    176.1,
+    93.9
+   ],
+   "popularity": 5.0,
+   "team": "Students of the campus festival (made up).",
+   "highlights": [
+    "Drinks stall",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "drinks",
+    "festival"
+   ]
+  }
+ }
+}

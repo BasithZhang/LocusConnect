@@ -277,9 +277,9 @@ def _crowded(stats: EventStats, duration: float) -> dict:
             "peak_density": pk["density"] if pk else None, "peak_density_t": pk["t"] if pk else None}
 
 
-def _heard(visits: list, talks) -> bool:
+def _heard(visits: list, talks, pitch: str = PITCH_BOOTH) -> bool:
     for bid, a, b in visits:
-        if bid != PITCH_BOOTH or b is None:
+        if bid != pitch or b is None:
             continue
         for t0, t1 in talks:
             need = min(TALK_HEARD_S, 0.5 * (t1 - t0))
@@ -289,6 +289,8 @@ def _heard(visits: list, talks) -> bool:
 
 
 def _intentions(stats: EventStats, end: float, talks) -> list[dict]:
+    pitch = getattr(stats.venue, "pitch_booth", PITCH_BOOTH)
+    pname = next((b.name for b in stats.venue.booths if b.id == pitch), "Startup Alley")
     groups: dict[str, list] = {}
     for tag, p in stats.people.items():
         intent = stats.intents.get(tag)
@@ -310,11 +312,11 @@ def _intentions(stats: EventStats, end: float, talks) -> list[dict]:
                "left_share": round(sum(1 for p in people if p.left_at is not None) / n, 3)}
         if intent == "pitch":
             if talks:
-                k = sum(1 for p in people if _heard(p.visits, talks))
-                row["outcome"] = {"label": "heard a talk at Startup Alley", "share": round(k / n, 3)}
+                k = sum(1 for p in people if _heard(p.visits, talks, pitch))
+                row["outcome"] = {"label": f"heard a talk at {pname}", "share": round(k / n, 3)}
             else:
-                k = sum(1 for p in people if any(v[0] == PITCH_BOOTH for v in p.visits))
-                row["outcome"] = {"label": "reached Startup Alley", "share": round(k / n, 3)}
+                k = sum(1 for p in people if any(v[0] == pitch for v in p.visits))
+                row["outcome"] = {"label": f"reached {pname}", "share": round(k / n, 3)}
         elif intent == "talker":
             k = sum(1 for p in people if any(v[2] is not None and v[2] - v[1] >= TALKED_S for v in p.visits))
             row["outcome"] = {"label": f"talked with an exhibitor ({int(TALKED_S)} s or more)", "share": round(k / n, 3)}
