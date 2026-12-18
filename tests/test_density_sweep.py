@@ -126,7 +126,7 @@ def test_cost_flags(sw):
     assert {(f["venue"], f["setting"]) for f in flags} == {("festival", "voronoi {}"), ("classroom", "kde {}")}
 
 
-@pytest.mark.parametrize("layout,n", [("classroom_9x7", 80), ("nycu_festival", 400)])
+@pytest.mark.parametrize("layout,n", [("classroom_9x7", 80), ("nycu_festival", 400), ("nycu_grid", 300)])
 def test_bodies_between_fast_matches_live_sim(sw, layout, n):
     """The pruned count is the live simulator's count for every tag, including people near an anchor, people at
     the same spot and a dense group on one line of sight."""

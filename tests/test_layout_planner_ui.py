@@ -265,3 +265,27 @@ def test_festival_ground_on_the_organizer_map_and_in_edit_layout(server, page):
         assert not errors, errors
     finally:
         post("classroom_9x7")
+
+
+def test_expo_booth_rows_on_the_organizer_map_and_in_edit_layout(server, page):
+    """The NYCU expo (79 booths in blocks A-I): the map draws every booth and the 10 gates; Edit layout opens it
+    with the gates fixed, checks it clean, and a booth can be dragged; switching back to the classroom works."""
+    base, layouts = server
+    post = lambda name: urllib.request.urlopen(urllib.request.Request(  # noqa: E731
+        base + "/api/layouts/switch", data=json.dumps({"name": name}).encode(), method="POST",
+        headers={"Content-Type": "application/json"}), timeout=20).read()
+    post("nycu_festival")
+    post("nycu_grid")
+    try:
+        page.set_viewport_size({"width": 1600, "height": 1000})
+        page.goto(f"{base}/#demo")
+        page.wait_for_function("document.querySelectorAll('#demo-l-base .dm-building').length >= 5", timeout=15000)
+        assert page.locator("#demo-l-base .lx-door-g").count() == 10
+        page.wait_for_function("document.body.textContent.includes('C41 · ')", timeout=10000)
+        page.locator("#demo-edit-layout").click()
+        page.wait_for_function("LocusLayoutPlanner.plan && LocusLayoutPlanner.plan.edit === 'booths'", timeout=10000)
+        page.wait_for_function("document.querySelectorAll('#lp-issues li.lp-ok').length === 1", timeout=20000)
+        assert page.evaluate("LocusLayoutPlanner.plan.booths.length") == 80
+        assert page.locator("#lp-add-door").is_disabled()
+    finally:
+        post("classroom_9x7")

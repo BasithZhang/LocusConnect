@@ -156,35 +156,50 @@ def r1(v):
     return round(v * 10) / 10
 
 
-def main(argv=None) -> None:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--venue-sim", default=os.environ.get("LOCUSCONNECT_VENUE_SIM")
-                    or str(ROOT.parent / "Simulation" / "venue-sim"))
-    ap.add_argument("--out", default=str(ROOT / "venues" / "nycu_festival"))
-    a = ap.parse_args(argv)
-    vs = Path(a.venue_sim)
-    layout = json.loads((vs / LAYOUT).read_text(encoding="utf-8"))
-    meta = json.loads((vs / VENUE / "meta.json").read_text(encoding="utf-8"))
-    area = json.loads((vs / VENUE / "area.geojson").read_text(encoding="utf-8"))
-    buildings = json.loads((vs / VENUE / "buildings.geojson").read_text(encoding="utf-8"))
-    fr = Frame(meta)
+class Ground:
+    """The NYCU Daxue Rd ground (venue-sim area.geojson) in the Live demo frame: the outline snapped to horizontal and
+    vertical edges and shifted so it starts at MARGIN_M; `fr` maps lon/lat (and venue-sim local metres) into it."""
 
-    ring = [fr.turn(*fr.local(*p)) for p in area["features"][0]["geometry"]["coordinates"][0]]
-    outer = snap_rectilinear(ring)
-    x0, y0, _, _ = bbox(outer)
-    fr.dx, fr.dy = MARGIN_M - x0, MARGIN_M - y0
-    outer = [[round(x + fr.dx, 2), round(y + fr.dy, 2)] for x, y in outer]
-    W = r1(max(p[0] for p in outer) + MARGIN_M)
-    D = r1(max(p[1] for p in outer) + MARGIN_M)
-    shift = max(min(math.hypot(q[0] - fr.dx - p[0], q[1] - fr.dy - p[1]) for p in ring) for q in outer)
+    def __init__(self, vs: Path):
+        self.meta = json.loads((vs / VENUE / "meta.json").read_text(encoding="utf-8"))
+        area = json.loads((vs / VENUE / "area.geojson").read_text(encoding="utf-8"))
+        self.buildings_geo = json.loads((vs / VENUE / "buildings.geojson").read_text(encoding="utf-8"))
+        fr = self.fr = Frame(self.meta)
+        ring = [fr.turn(*fr.local(*p)) for p in area["features"][0]["geometry"]["coordinates"][0]]
+        outer = snap_rectilinear(ring)
+        x0, y0, _, _ = bbox(outer)
+        fr.dx, fr.dy = MARGIN_M - x0, MARGIN_M - y0
+        self.outer = [[round(x + fr.dx, 2), round(y + fr.dy, 2)] for x, y in outer]
+        self.W = r1(max(p[0] for p in self.outer) + MARGIN_M)
+        self.D = r1(max(p[1] for p in self.outer) + MARGIN_M)
+        self.shift = max(min(math.hypot(q[0] - fr.dx - p[0], q[1] - fr.dy - p[1]) for p in ring) for q in self.outer)
 
-    def demo_pts(local_pts):
+    def demo_pts(self, local_pts):
+        fr = self.fr
         return [(lambda q: (q[0] + fr.dx, q[1] + fr.dy))(fr.turn(*p)) for p in local_pts]
 
-    els = layout["elements"]
-    stage_e = next(e for e in els if e["type"] == "stage")
-    stage = [r1(v) for v in bbox(demo_pts(rect_corners(stage_e, fr)[0]))]
+    def buildings(self):
+        blds = []
+        for f in self.buildings_geo["features"]:
+            g = f["geometry"]
+            polys = [g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"]
+            for poly in polys:
+                pts = [self.fr.demo(*p) for p in poly[0]]
+                blds.append([[round(x, 1), round(y, 1)] for x, y in pts[:-1]])
+        return blds
 
+    def anchors(self, els):
+        out = []
+        for e in els:
+            if e["type"] == "anchor":
+                (x, y), = self.demo_pts([self.fr.local(*e["point"])]) if "point" in e else \
+                    self.demo_pts([rect_corners(e, self.fr)[1]])
+                out.append([r1(x), r1(y), float(e.get("height", 6.0))])
+        return out
+
+
+def make_doors(els, g: Ground) -> list[dict]:
+    fr, outer, W, D, demo_pts = g.fr, g.outer, g.W, g.D, g.demo_pts
     # doors: a venue-sim entrance / exit is a strip across the outline; the door is its long side on the nearest
     # outline edge, which (snapped) is horizontal or vertical
     edges = [(outer[i], outer[(i + 1) % len(outer)]) for i in range(len(outer))]
@@ -216,24 +231,46 @@ def main(argv=None) -> None:
         if abs(at - edge_at) > 1e-6:
             door["at"] = r1(at)
         doors.append(door)
+    return doors
+
+
+def front_strip(e: dict, table: list, g: Ground) -> list:
+    """The presence strip in front of a venue-sim booth: BOOTH_REACH_M deep on its open "front", the -y side before
+    the element's own rotation, as an axis-aligned rectangle beside the (demo-frame) table."""
+    _, (lcx, lcy), ang = rect_corners(e, g.fr)
+    h = e["rect"][3]
+    fx, fy = 0.0, -(h / 2 + BOOTH_REACH_M / 2)
+    ca, sa = math.cos(ang), math.sin(ang)
+    (fcx, fcy), = g.demo_pts([(lcx + fx * ca - fy * sa, lcy + fx * sa + fy * ca)])
+    tcx, tcy = (table[0] + table[2]) / 2, (table[1] + table[3]) / 2
+    if abs(fcx - tcx) > abs(fcy - tcy):       # the strip is left or right of the table
+        return [table[2], table[1], r1(table[2] + BOOTH_REACH_M), table[3]] if fcx > tcx else \
+            [r1(table[0] - BOOTH_REACH_M), table[1], table[0], table[3]]
+    return [table[0], table[3], table[2], r1(table[3] + BOOTH_REACH_M)] if fcy > tcy else \
+        [table[0], r1(table[1] - BOOTH_REACH_M), table[2], table[1]]
+
+
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--venue-sim", default=os.environ.get("LOCUSCONNECT_VENUE_SIM")
+                    or str(ROOT.parent / "Simulation" / "venue-sim"))
+    ap.add_argument("--out", default=str(ROOT / "venues" / "nycu_festival"))
+    a = ap.parse_args(argv)
+    vs = Path(a.venue_sim)
+    layout = json.loads((vs / LAYOUT).read_text(encoding="utf-8"))
+    g = Ground(vs)
+    fr, outer, W, D, meta, shift = g.fr, g.outer, g.W, g.D, g.meta, g.shift
+    demo_pts = g.demo_pts
+
+    els = layout["elements"]
+    stage_e = next(e for e in els if e["type"] == "stage")
+    stage = [r1(v) for v in bbox(demo_pts(rect_corners(stage_e, fr)[0]))]
+    doors = make_doors(els, g)
 
     booths = {}
     for i, e in enumerate([e for e in els if e["type"] == "booth"]):
-        corners, (lcx, lcy), ang = rect_corners(e, fr)
-        table = [r1(v) for v in bbox(demo_pts(corners))]
-        w, h = e["rect"][2], e["rect"][3]
-        # the open "front" is the -y side before the element's own rotation, BOOTH_REACH_M deep
-        fx, fy = 0.0, -(h / 2 + BOOTH_REACH_M / 2)
-        ca, sa = math.cos(ang), math.sin(ang)
-        front_local = (lcx + fx * ca - fy * sa, lcy + fx * sa + fy * ca)
-        (fcx, fcy), = demo_pts([front_local])
-        tcx, tcy = (table[0] + table[2]) / 2, (table[1] + table[3]) / 2
-        if abs(fcx - tcx) > abs(fcy - tcy):       # the strip is left or right of the table
-            area = [table[2], table[1], r1(table[2] + BOOTH_REACH_M), table[3]] if fcx > tcx else \
-                [r1(table[0] - BOOTH_REACH_M), table[1], table[0], table[3]]
-        else:
-            area = [table[0], table[3], table[2], r1(table[3] + BOOTH_REACH_M)] if fcy > tcy else \
-                [table[0], r1(table[1] - BOOTH_REACH_M), table[2], table[1]]
+        table = [r1(v) for v in bbox(demo_pts(rect_corners(e, fr)[0]))]
+        area = front_strip(e, table, g)
         name, cat, label = STALLS[i]
         bid = f"stall_{i + 1:02d}"
         lo, hi = e.get("dwell_s", [20, 60])
@@ -261,19 +298,8 @@ def main(argv=None) -> None:
         "highlights": ["A show every 20 minutes", "Dance, music, magic and a lucky draw"], "tags": ["stage", "shows"],
         "schedule": show_schedule()}, **booths}
 
-    anchors = []
-    for e in els:
-        if e["type"] == "anchor":
-            (x, y), = demo_pts([fr.local(*e["point"])]) if "point" in e else demo_pts([rect_corners(e, fr)[1]])
-            anchors.append([r1(x), r1(y), float(e.get("height", 6.0))])
-
-    blds = []
-    for f in buildings["features"]:
-        g = f["geometry"]
-        polys = [g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"]
-        for poly in polys:
-            pts = [fr.demo(*p) for p in poly[0]]
-            blds.append([[round(x, 1), round(y, 1)] for x, y in pts[:-1]])
+    anchors = g.anchors(els)
+    blds = g.buildings()
 
     room = {
         "name": NAME,

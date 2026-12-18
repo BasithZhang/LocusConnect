@@ -31,7 +31,7 @@ from backend.demo_venue import BARRIER_M, DOOR_ROLES, VENUES_DIR, WALLS, complem
 
 NAME_RE = re.compile(r"^[a-z0-9_-]{1,40}$")
 BOOTH_ID_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
-READ_ONLY = frozenset({"classroom_9x7", "nycu_festival"})
+READ_ONLY = frozenset({"classroom_9x7", "nycu_festival", "nycu_grid"})
 DEFAULT_LAYOUT = "classroom_9x7"
 MAX_BOOTHS = 16
 MAX_LAYOUTS = 40

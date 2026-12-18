@@ -61,10 +61,18 @@ def _dur(s: float) -> str:
 
 # ------------------------------------------------------------------ geometry
 
+def _edge(venue) -> str:
+    """The venue's boundary as a report names it: an outdoor ground has an edge, a room a wall."""
+    return "the ground's edge" if getattr(venue, "outdoor", False) else "the wall"
+
+
 def _blocker(venue, x: float, y: float) -> str | None:
     """What stands at (x, y): a wall, a table, the stage or a booth's visitor area (by booth name); None if walkway."""
     if not (0.0 <= x <= venue.width and 0.0 <= y <= venue.depth):
-        return "the wall"
+        return _edge(venue)
+    for o in getattr(venue, "outside", ()):        # a polygon venue: beyond its outline (also in obstacles)
+        if o.x0 < x < o.x1 and o.y0 < y < o.y1:
+            return _edge(venue)
     for b in venue.booths:
         t = b.table
         if t.x0 < x < t.x1 and t.y0 < y < t.y1:
@@ -110,7 +118,7 @@ def aisle_width(venue, x: float, y: float) -> dict:
                 else:
                     hi = mid
             span += (lo + hi) / 2
-            sides.append(hit or "the wall")
+            sides.append(hit or _edge(venue))
         if best is None or span < best[0]:
             best = (span, sides)
     return {"width_m": round(best[0], 2), "sides": best[1]}

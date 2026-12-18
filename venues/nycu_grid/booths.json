@@ -1,0 +1,2612 @@
+{
+ "note": "NYCU Daxue Rd expo booths (made-up names) in blocks A-I, from venue-sim's midterm NYCU layout; booth numbers are venue-sim's; table and area are [x0,y0,x1,y1] in metres. Building outlines © OpenStreetMap contributors (room.json buildings).",
+ "booths": {
+  "main_stage": {
+   "name": "Main stage",
+   "category": "stage",
+   "category_label": "Stage shows",
+   "description": "The expo's main stage: a show every 20 minutes (made up for the demo).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    83.7,
+    112.3,
+    95.7,
+    120.3
+   ],
+   "area": [
+    73.7,
+    102.3,
+    105.7,
+    124.3
+   ],
+   "popularity": 3.0,
+   "team": "Student clubs (made up).",
+   "highlights": [
+    "A show every 20 minutes",
+    "Dance, music, magic and a lucky draw"
+   ],
+   "tags": [
+    "stage",
+    "shows"
+   ],
+   "schedule": [
+    {
+     "start": "10:00",
+     "end": "10:16",
+     "speaker": "NYCU Dance Club",
+     "startup": "NYCU Dance Club",
+     "title": "Opening dance",
+     "captions": {
+      "en": [
+       "Welcome to the campus festival!",
+       "Thank you for watching!"
+      ],
+      "zh": [
+       "歡迎來到校園園遊會！",
+       "謝謝觀看！"
+      ],
+      "id": [
+       "Selamat datang di festival kampus!",
+       "Terima kasih sudah menonton!"
+      ]
+     }
+    },
+    {
+     "start": "10:20",
+     "end": "10:36",
+     "speaker": "Guitar Club",
+     "startup": "Guitar Club",
+     "title": "Acoustic set",
+     "captions": {
+      "en": [
+       "We will play three songs for you.",
+       "Thank you for watching!"
+      ],
+      "zh": [
+       "我們為大家演奏三首歌。",
+       "謝謝觀看！"
+      ],
+      "id": [
+       "Kami akan memainkan tiga lagu.",
+       "Terima kasih sudah menonton!"
+      ]
+     }
+    },
+    {
+     "start": "10:40",
+     "end": "10:56",
+     "speaker": "Student Band",
+     "startup": "Student Band",
+     "title": "Rock hour",
+     "captions": {
+      "en": [
+       "Make some noise, Daxue Road!",
+       "Thank you for watching!"
+      ],
+      "zh": [
+       "大學路，大聲一點！",
+       "謝謝觀看！"
+      ],
+      "id": [
+       "Ayo bersorak, Daxue Road!",
+       "Terima kasih sudah menonton!"
+      ]
+     }
+    },
+    {
+     "start": "11:00",
+     "end": "11:16",
+     "speaker": "Magic Society",
+     "startup": "Magic Society",
+     "title": "Close-up magic",
+     "captions": {
+      "en": [
+       "Watch the card closely.",
+       "Thank you for watching!"
+      ],
+      "zh": [
+       "請仔細看這張牌。",
+       "謝謝觀看！"
+      ],
+      "id": [
+       "Perhatikan kartu ini baik-baik.",
+       "Terima kasih sudah menonton!"
+      ]
+     }
+    },
+    {
+     "start": "11:20",
+     "end": "11:36",
+     "speaker": "A cappella Club",
+     "startup": "A cappella Club",
+     "title": "Voices only",
+     "captions": {
+      "en": [
+       "No instruments, only voices.",
+       "Thank you for watching!"
+      ],
+      "zh": [
+       "沒有樂器，只有人聲。",
+       "謝謝觀看！"
+      ],
+      "id": [
+       "Tanpa alat musik, hanya suara.",
+       "Terima kasih sudah menonton!"
+      ]
+     }
+    },
+    {
+     "start": "11:40",
+     "end": "11:56",
+     "speaker": "Festival team",
+     "startup": "Festival team",
+     "title": "Lucky draw",
+     "captions": {
+      "en": [
+       "Check your ticket number!",
+       "Thank you for watching!"
+      ],
+      "zh": [
+       "請確認你的抽獎號碼！",
+       "謝謝觀看！"
+      ],
+      "id": [
+       "Periksa nomor tiketmu!",
+       "Terima kasih sudah menonton!"
+      ]
+     }
+    }
+   ]
+  },
+  "booth_61": {
+   "name": "A61 · Information Desk",
+   "category": "info",
+   "category_label": "Welcome & sponsors",
+   "description": "Booth 61 in Block A (welcome) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_61, an endcap booth open at the front, left, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    144.3,
+    10.8,
+    150.4,
+    16.9
+   ],
+   "area": [
+    144.3,
+    16.9,
+    150.4,
+    18.4
+   ],
+   "popularity": 2.0,
+   "team": "Block A: Welcome (made up).",
+   "highlights": [
+    "Block A · Welcome",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "info",
+    "block-a",
+    "expo"
+   ]
+  },
+  "booth_62": {
+   "name": "A62 · Lost & Found",
+   "category": "info",
+   "category_label": "Welcome & sponsors",
+   "description": "Booth 62 in Block A (welcome) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_62, an island booth open at the front, popularity 1, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    150.4,
+    10.8,
+    156.5,
+    16.9
+   ],
+   "area": [
+    150.4,
+    16.9,
+    156.5,
+    18.4
+   ],
+   "popularity": 1.0,
+   "team": "Block A: Welcome (made up).",
+   "highlights": [
+    "Block A · Welcome",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "info",
+    "block-a",
+    "expo"
+   ]
+  },
+  "booth_63": {
+   "name": "A63 · Sponsor Lounge",
+   "category": "info",
+   "category_label": "Welcome & sponsors",
+   "description": "Booth 63 in Block A (welcome) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_63, an island booth open at the front, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    156.5,
+    10.8,
+    162.6,
+    16.9
+   ],
+   "area": [
+    156.5,
+    16.9,
+    162.6,
+    18.4
+   ],
+   "popularity": 3.0,
+   "team": "Block A: Welcome (made up).",
+   "highlights": [
+    "Block A · Welcome",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "info",
+    "block-a",
+    "expo"
+   ]
+  },
+  "booth_65": {
+   "name": "A65 · Campus Tours",
+   "category": "info",
+   "category_label": "Welcome & sponsors",
+   "description": "Booth 65 in Block A (welcome) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_65, an endcap booth open at the front, right, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    162.6,
+    10.8,
+    168.7,
+    16.9
+   ],
+   "area": [
+    162.6,
+    16.9,
+    168.7,
+    18.4
+   ],
+   "popularity": 3.0,
+   "team": "Block A: Welcome (made up).",
+   "highlights": [
+    "Block A · Welcome",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "info",
+    "block-a",
+    "expo"
+   ]
+  },
+  "booth_55": {
+   "name": "B55 · EdgeSense AI",
+   "category": "startup",
+   "category_label": "Startups",
+   "description": "Booth 55 in Block B (startups) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_55, an endcap booth open at the front, left, popularity 1, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    150.4,
+    28.0,
+    156.5,
+    34.1
+   ],
+   "area": [
+    150.4,
+    34.1,
+    156.5,
+    35.6
+   ],
+   "popularity": 1.0,
+   "team": "Block B: Startups (made up).",
+   "highlights": [
+    "Block B · Startups",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "startup",
+    "block-b",
+    "expo"
+   ]
+  },
+  "booth_56": {
+   "name": "B56 · GreenGrid Energy",
+   "category": "startup",
+   "category_label": "Startups",
+   "description": "Booth 56 in Block B (startups) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_56, an island booth open at the front, popularity 1, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    156.5,
+    28.0,
+    162.6,
+    34.1
+   ],
+   "area": [
+    156.5,
+    34.1,
+    162.6,
+    35.6
+   ],
+   "popularity": 1.0,
+   "team": "Block B: Startups (made up).",
+   "highlights": [
+    "Block B · Startups",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "startup",
+    "block-b",
+    "expo"
+   ]
+  },
+  "booth_57": {
+   "name": "B57 · MedTrack Wearables",
+   "category": "startup",
+   "category_label": "Startups",
+   "description": "Booth 57 in Block B (startups) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_57, an endcap booth open at the front, right, popularity 4, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    150.4,
+    21.9,
+    156.5,
+    28.0
+   ],
+   "area": [
+    150.4,
+    20.4,
+    156.5,
+    21.9
+   ],
+   "popularity": 4.0,
+   "team": "Block B: Startups (made up).",
+   "highlights": [
+    "Block B · Startups",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "startup",
+    "block-b",
+    "expo"
+   ]
+  },
+  "booth_58": {
+   "name": "B58 · Drone Delivery Lab",
+   "category": "startup",
+   "category_label": "Startups",
+   "description": "Booth 58 in Block B (startups) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_58, an endcap booth open at the front, right, popularity 4, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    162.6,
+    28.0,
+    168.7,
+    34.1
+   ],
+   "area": [
+    162.6,
+    34.1,
+    168.7,
+    35.6
+   ],
+   "popularity": 4.0,
+   "team": "Block B: Startups (made up).",
+   "highlights": [
+    "Block B · Startups",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "startup",
+    "block-b",
+    "expo"
+   ]
+  },
+  "booth_59": {
+   "name": "B59 · SmartFarm IoT",
+   "category": "startup",
+   "category_label": "Startups",
+   "description": "Booth 59 in Block B (startups) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_59, an island booth open at the front, popularity 4, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    156.5,
+    21.9,
+    162.6,
+    28.0
+   ],
+   "area": [
+    156.5,
+    20.4,
+    162.6,
+    21.9
+   ],
+   "popularity": 4.0,
+   "team": "Block B: Startups (made up).",
+   "highlights": [
+    "Block B · Startups",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "startup",
+    "block-b",
+    "expo"
+   ]
+  },
+  "booth_60": {
+   "name": "B60 · ChipForge",
+   "category": "startup",
+   "category_label": "Startups",
+   "description": "Booth 60 in Block B (startups) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_60, an endcap booth open at the front, left, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    162.6,
+    21.9,
+    168.7,
+    28.0
+   ],
+   "area": [
+    162.6,
+    20.4,
+    168.7,
+    21.9
+   ],
+   "popularity": 2.0,
+   "team": "Block B: Startups (made up).",
+   "highlights": [
+    "Block B · Startups",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "startup",
+    "block-b",
+    "expo"
+   ]
+  },
+  "booth_34": {
+   "name": "C34 · Fog Computing Lab",
+   "category": "lab",
+   "category_label": "Research labs",
+   "description": "Booth 34 in Block C (research labs) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_34, an endcap booth open at the front, left, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    144.2,
+    45.2,
+    150.3,
+    51.3
+   ],
+   "area": [
+    144.2,
+    51.3,
+    150.3,
+    52.8
+   ],
+   "popularity": 3.0,
+   "team": "Block C: Research labs (made up).",
+   "highlights": [
+    "Block C · Research labs",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "lab",
+    "block-c",
+    "expo"
+   ]
+  },
+  "booth_41": {
+   "name": "C41 · Robotics Lab",
+   "category": "lab",
+   "category_label": "Research labs",
+   "description": "Booth 41 in Block C (research labs) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_41, an island booth open at the front, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    150.3,
+    45.2,
+    156.4,
+    51.3
+   ],
+   "area": [
+    150.3,
+    51.3,
+    156.4,
+    52.8
+   ],
+   "popularity": 3.0,
+   "team": "Block C: Research labs (made up).",
+   "highlights": [
+    "Block C · Research labs",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "lab",
+    "block-c",
+    "expo"
+   ]
+  },
+  "booth_43": {
+   "name": "C43 · Quantum Optics Lab",
+   "category": "lab",
+   "category_label": "Research labs",
+   "description": "Booth 43 in Block C (research labs) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_43, an endcap booth open at the front, right, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    144.2,
+    39.1,
+    150.3,
+    45.2
+   ],
+   "area": [
+    144.2,
+    37.6,
+    150.3,
+    39.1
+   ],
+   "popularity": 2.0,
+   "team": "Block C: Research labs (made up).",
+   "highlights": [
+    "Block C · Research labs",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "lab",
+    "block-c",
+    "expo"
+   ]
+  },
+  "booth_47": {
+   "name": "C47 · Biomedical Imaging Lab",
+   "category": "lab",
+   "category_label": "Research labs",
+   "description": "Booth 47 in Block C (research labs) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_47, an island booth open at the front, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    156.4,
+    45.2,
+    162.5,
+    51.3
+   ],
+   "area": [
+    156.4,
+    51.3,
+    162.5,
+    52.8
+   ],
+   "popularity": 2.0,
+   "team": "Block C: Research labs (made up).",
+   "highlights": [
+    "Block C · Research labs",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "lab",
+    "block-c",
+    "expo"
+   ]
+  },
+  "booth_49": {
+   "name": "C49 · 6G Networks Lab",
+   "category": "lab",
+   "category_label": "Research labs",
+   "description": "Booth 49 in Block C (research labs) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_49, an island booth open at the front, popularity 1, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    150.3,
+    39.1,
+    156.4,
+    45.2
+   ],
+   "area": [
+    150.3,
+    37.6,
+    156.4,
+    39.1
+   ],
+   "popularity": 1.0,
+   "team": "Block C: Research labs (made up).",
+   "highlights": [
+    "Block C · Research labs",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "lab",
+    "block-c",
+    "expo"
+   ]
+  },
+  "booth_51": {
+   "name": "C51 · Semiconductor Lab",
+   "category": "lab",
+   "category_label": "Research labs",
+   "description": "Booth 51 in Block C (research labs) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_51, an island booth open at the front, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    156.4,
+    39.1,
+    162.5,
+    45.2
+   ],
+   "area": [
+    156.4,
+    37.6,
+    162.5,
+    39.1
+   ],
+   "popularity": 3.0,
+   "team": "Block C: Research labs (made up).",
+   "highlights": [
+    "Block C · Research labs",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "lab",
+    "block-c",
+    "expo"
+   ]
+  },
+  "booth_52": {
+   "name": "C52 · HCI Lab",
+   "category": "lab",
+   "category_label": "Research labs",
+   "description": "Booth 52 in Block C (research labs) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_52, an endcap booth open at the front, right, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    162.5,
+    45.2,
+    168.6,
+    51.3
+   ],
+   "area": [
+    162.5,
+    51.3,
+    168.6,
+    52.8
+   ],
+   "popularity": 3.0,
+   "team": "Block C: Research labs (made up).",
+   "highlights": [
+    "Block C · Research labs",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "lab",
+    "block-c",
+    "expo"
+   ]
+  },
+  "booth_54": {
+   "name": "C54 · Smart Mobility Lab",
+   "category": "lab",
+   "category_label": "Research labs",
+   "description": "Booth 54 in Block C (research labs) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_54, an endcap booth open at the front, left, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    162.5,
+    39.1,
+    168.6,
+    45.2
+   ],
+   "area": [
+    162.5,
+    37.6,
+    168.6,
+    39.1
+   ],
+   "popularity": 3.0,
+   "team": "Block C: Research labs (made up).",
+   "highlights": [
+    "Block C · Research labs",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "lab",
+    "block-c",
+    "expo"
+   ]
+  },
+  "booth_04": {
+   "name": "D4 · Computer Science",
+   "category": "dept",
+   "category_label": "Departments",
+   "description": "Booth 4 in Block D (departments) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_4, an endcap booth open at the front, left, popularity 4, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    132.0,
+    62.4,
+    138.1,
+    68.5
+   ],
+   "area": [
+    132.0,
+    68.5,
+    138.1,
+    70.0
+   ],
+   "popularity": 4.0,
+   "team": "Block D: Departments (made up).",
+   "highlights": [
+    "Block D · Departments",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "dept",
+    "block-d",
+    "expo"
+   ]
+  },
+  "booth_09": {
+   "name": "D9 · Electrical Engineering",
+   "category": "dept",
+   "category_label": "Departments",
+   "description": "Booth 9 in Block D (departments) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_9, an island booth open at the front, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    138.1,
+    62.4,
+    144.2,
+    68.5
+   ],
+   "area": [
+    138.1,
+    68.5,
+    144.2,
+    70.0
+   ],
+   "popularity": 2.0,
+   "team": "Block D: Departments (made up).",
+   "highlights": [
+    "Block D · Departments",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "dept",
+    "block-d",
+    "expo"
+   ]
+  },
+  "booth_10": {
+   "name": "D10 · Electronics",
+   "category": "dept",
+   "category_label": "Departments",
+   "description": "Booth 10 in Block D (departments) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_10, an endcap booth open at the front, right, popularity 1, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    132.0,
+    56.3,
+    138.1,
+    62.4
+   ],
+   "area": [
+    132.0,
+    54.8,
+    138.1,
+    56.3
+   ],
+   "popularity": 1.0,
+   "team": "Block D: Departments (made up).",
+   "highlights": [
+    "Block D · Departments",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "dept",
+    "block-d",
+    "expo"
+   ]
+  },
+  "booth_16": {
+   "name": "D16 · Photonics",
+   "category": "dept",
+   "category_label": "Departments",
+   "description": "Booth 16 in Block D (departments) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_16, an island booth open at the front, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    138.1,
+    56.3,
+    144.2,
+    62.4
+   ],
+   "area": [
+    138.1,
+    54.8,
+    144.2,
+    56.3
+   ],
+   "popularity": 2.0,
+   "team": "Block D: Departments (made up).",
+   "highlights": [
+    "Block D · Departments",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "dept",
+    "block-d",
+    "expo"
+   ]
+  },
+  "booth_17": {
+   "name": "D17 · Applied Mathematics",
+   "category": "dept",
+   "category_label": "Departments",
+   "description": "Booth 17 in Block D (departments) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_17, an island booth open at the front, popularity 1, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    144.2,
+    62.4,
+    150.3,
+    68.5
+   ],
+   "area": [
+    144.2,
+    68.5,
+    150.3,
+    70.0
+   ],
+   "popularity": 1.0,
+   "team": "Block D: Departments (made up).",
+   "highlights": [
+    "Block D · Departments",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "dept",
+    "block-d",
+    "expo"
+   ]
+  },
+  "booth_22": {
+   "name": "D22 · Materials Science",
+   "category": "dept",
+   "category_label": "Departments",
+   "description": "Booth 22 in Block D (departments) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_22, an island booth open at the front, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    144.2,
+    56.3,
+    150.3,
+    62.4
+   ],
+   "area": [
+    144.2,
+    54.8,
+    150.3,
+    56.3
+   ],
+   "popularity": 2.0,
+   "team": "Block D: Departments (made up).",
+   "highlights": [
+    "Block D · Departments",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "dept",
+    "block-d",
+    "expo"
+   ]
+  },
+  "booth_23": {
+   "name": "D23 · Mechanical Engineering",
+   "category": "dept",
+   "category_label": "Departments",
+   "description": "Booth 23 in Block D (departments) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_23, an island booth open at the front, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    150.3,
+    62.4,
+    156.4,
+    68.5
+   ],
+   "area": [
+    150.3,
+    68.5,
+    156.4,
+    70.0
+   ],
+   "popularity": 2.0,
+   "team": "Block D: Departments (made up).",
+   "highlights": [
+    "Block D · Departments",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "dept",
+    "block-d",
+    "expo"
+   ]
+  },
+  "booth_27": {
+   "name": "D27 · Civil Engineering",
+   "category": "dept",
+   "category_label": "Departments",
+   "description": "Booth 27 in Block D (departments) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_27, an island booth open at the front, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    150.3,
+    56.3,
+    156.4,
+    62.4
+   ],
+   "area": [
+    150.3,
+    54.8,
+    156.4,
+    56.3
+   ],
+   "popularity": 2.0,
+   "team": "Block D: Departments (made up).",
+   "highlights": [
+    "Block D · Departments",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "dept",
+    "block-d",
+    "expo"
+   ]
+  },
+  "booth_32": {
+   "name": "D32 · Biological Science",
+   "category": "dept",
+   "category_label": "Departments",
+   "description": "Booth 32 in Block D (departments) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_32, an island booth open at the front, popularity 1, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    156.4,
+    62.4,
+    162.5,
+    68.5
+   ],
+   "area": [
+    156.4,
+    68.5,
+    162.5,
+    70.0
+   ],
+   "popularity": 1.0,
+   "team": "Block D: Departments (made up).",
+   "highlights": [
+    "Block D · Departments",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "dept",
+    "block-d",
+    "expo"
+   ]
+  },
+  "booth_36": {
+   "name": "D36 · Management Science",
+   "category": "dept",
+   "category_label": "Departments",
+   "description": "Booth 36 in Block D (departments) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_36, an island booth open at the front, popularity 4, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    156.4,
+    56.3,
+    162.5,
+    62.4
+   ],
+   "area": [
+    156.4,
+    54.8,
+    162.5,
+    56.3
+   ],
+   "popularity": 4.0,
+   "team": "Block D: Departments (made up).",
+   "highlights": [
+    "Block D · Departments",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "dept",
+    "block-d",
+    "expo"
+   ]
+  },
+  "booth_42": {
+   "name": "D42 · Communication & Culture",
+   "category": "dept",
+   "category_label": "Departments",
+   "description": "Booth 42 in Block D (departments) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_42, an endcap booth open at the front, right, popularity 4, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    162.5,
+    62.4,
+    168.6,
+    68.5
+   ],
+   "area": [
+    162.5,
+    68.5,
+    168.6,
+    70.0
+   ],
+   "popularity": 4.0,
+   "team": "Block D: Departments (made up).",
+   "highlights": [
+    "Block D · Departments",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "dept",
+    "block-d",
+    "expo"
+   ]
+  },
+  "booth_46": {
+   "name": "D46 · Foreign Languages",
+   "category": "dept",
+   "category_label": "Departments",
+   "description": "Booth 46 in Block D (departments) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_46, an endcap booth open at the front, left, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    162.5,
+    56.3,
+    168.6,
+    62.4
+   ],
+   "area": [
+    162.5,
+    54.8,
+    168.6,
+    56.3
+   ],
+   "popularity": 2.0,
+   "team": "Block D: Departments (made up).",
+   "highlights": [
+    "Block D · Departments",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "dept",
+    "block-d",
+    "expo"
+   ]
+  },
+  "booth_01": {
+   "name": "E1 · Robotics Club",
+   "category": "club",
+   "category_label": "Clubs",
+   "description": "Booth 1 in Block E (clubs) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_1, an endcap booth open at the front, right, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    132.0,
+    73.5,
+    138.1,
+    79.6
+   ],
+   "area": [
+    132.0,
+    72.0,
+    138.1,
+    73.5
+   ],
+   "popularity": 2.0,
+   "team": "Block E: Clubs (made up).",
+   "highlights": [
+    "Block E · Clubs",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "club",
+    "block-e",
+    "expo"
+   ]
+  },
+  "booth_02": {
+   "name": "E2 · Calligraphy Club",
+   "category": "club",
+   "category_label": "Clubs",
+   "description": "Booth 2 in Block E (clubs) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_2, an endcap booth open at the front, left, popularity 5, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    132.0,
+    79.6,
+    138.1,
+    85.7
+   ],
+   "area": [
+    132.0,
+    85.7,
+    138.1,
+    87.2
+   ],
+   "popularity": 5.0,
+   "team": "Block E: Clubs (made up).",
+   "highlights": [
+    "Block E · Clubs",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "club",
+    "block-e",
+    "expo"
+   ]
+  },
+  "booth_03": {
+   "name": "E3 · Guitar Club",
+   "category": "club",
+   "category_label": "Clubs",
+   "description": "Booth 3 in Block E (clubs) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_3, an island booth open at the front, popularity 1, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    138.1,
+    73.5,
+    144.2,
+    79.6
+   ],
+   "area": [
+    138.1,
+    72.0,
+    144.2,
+    73.5
+   ],
+   "popularity": 1.0,
+   "team": "Block E: Clubs (made up).",
+   "highlights": [
+    "Block E · Clubs",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "club",
+    "block-e",
+    "expo"
+   ]
+  },
+  "booth_06": {
+   "name": "E6 · Dance Club",
+   "category": "club",
+   "category_label": "Clubs",
+   "description": "Booth 6 in Block E (clubs) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_6, an island booth open at the front, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    138.1,
+    79.6,
+    144.2,
+    85.7
+   ],
+   "area": [
+    138.1,
+    85.7,
+    144.2,
+    87.2
+   ],
+   "popularity": 2.0,
+   "team": "Block E: Clubs (made up).",
+   "highlights": [
+    "Block E · Clubs",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "club",
+    "block-e",
+    "expo"
+   ]
+  },
+  "booth_11": {
+   "name": "E11 · Photography Club",
+   "category": "club",
+   "category_label": "Clubs",
+   "description": "Booth 11 in Block E (clubs) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_11, an island booth open at the front, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    144.2,
+    73.5,
+    150.3,
+    79.6
+   ],
+   "area": [
+    144.2,
+    72.0,
+    150.3,
+    73.5
+   ],
+   "popularity": 3.0,
+   "team": "Block E: Clubs (made up).",
+   "highlights": [
+    "Block E · Clubs",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "club",
+    "block-e",
+    "expo"
+   ]
+  },
+  "booth_14": {
+   "name": "E14 · Chess Club",
+   "category": "club",
+   "category_label": "Clubs",
+   "description": "Booth 14 in Block E (clubs) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_14, an island booth open at the front, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    144.2,
+    79.6,
+    150.3,
+    85.7
+   ],
+   "area": [
+    144.2,
+    85.7,
+    150.3,
+    87.2
+   ],
+   "popularity": 3.0,
+   "team": "Block E: Clubs (made up).",
+   "highlights": [
+    "Block E · Clubs",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "club",
+    "block-e",
+    "expo"
+   ]
+  },
+  "booth_20": {
+   "name": "E20 · Volunteer Society",
+   "category": "club",
+   "category_label": "Clubs",
+   "description": "Booth 20 in Block E (clubs) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_20, an island booth open at the front, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    150.3,
+    73.5,
+    156.4,
+    79.6
+   ],
+   "area": [
+    150.3,
+    72.0,
+    156.4,
+    73.5
+   ],
+   "popularity": 2.0,
+   "team": "Block E: Clubs (made up).",
+   "highlights": [
+    "Block E · Clubs",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "club",
+    "block-e",
+    "expo"
+   ]
+  },
+  "booth_21": {
+   "name": "E21 · Hiking Club",
+   "category": "club",
+   "category_label": "Clubs",
+   "description": "Booth 21 in Block E (clubs) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_21, an island booth open at the front, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    150.3,
+    79.6,
+    156.4,
+    85.7
+   ],
+   "area": [
+    150.3,
+    85.7,
+    156.4,
+    87.2
+   ],
+   "popularity": 3.0,
+   "team": "Block E: Clubs (made up).",
+   "highlights": [
+    "Block E · Clubs",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "club",
+    "block-e",
+    "expo"
+   ]
+  },
+  "booth_28": {
+   "name": "E28 · Astronomy Club",
+   "category": "club",
+   "category_label": "Clubs",
+   "description": "Booth 28 in Block E (clubs) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_28, an island booth open at the front, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    156.4,
+    73.5,
+    162.5,
+    79.6
+   ],
+   "area": [
+    156.4,
+    72.0,
+    162.5,
+    73.5
+   ],
+   "popularity": 2.0,
+   "team": "Block E: Clubs (made up).",
+   "highlights": [
+    "Block E · Clubs",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "club",
+    "block-e",
+    "expo"
+   ]
+  },
+  "booth_30": {
+   "name": "E30 · Debate Club",
+   "category": "club",
+   "category_label": "Clubs",
+   "description": "Booth 30 in Block E (clubs) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_30, an island booth open at the front, popularity 5, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    156.4,
+    79.6,
+    162.5,
+    85.7
+   ],
+   "area": [
+    156.4,
+    85.7,
+    162.5,
+    87.2
+   ],
+   "popularity": 5.0,
+   "team": "Block E: Clubs (made up).",
+   "highlights": [
+    "Block E · Clubs",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "club",
+    "block-e",
+    "expo"
+   ]
+  },
+  "booth_38": {
+   "name": "E38 · Film Society",
+   "category": "club",
+   "category_label": "Clubs",
+   "description": "Booth 38 in Block E (clubs) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_38, an endcap booth open at the front, left, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    162.5,
+    73.5,
+    168.6,
+    79.6
+   ],
+   "area": [
+    162.5,
+    72.0,
+    168.6,
+    73.5
+   ],
+   "popularity": 2.0,
+   "team": "Block E: Clubs (made up).",
+   "highlights": [
+    "Block E · Clubs",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "club",
+    "block-e",
+    "expo"
+   ]
+  },
+  "booth_40": {
+   "name": "E40 · Magic Society",
+   "category": "club",
+   "category_label": "Clubs",
+   "description": "Booth 40 in Block E (clubs) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_40, an endcap booth open at the front, right, popularity 1, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    162.5,
+    79.6,
+    168.6,
+    85.7
+   ],
+   "area": [
+    162.5,
+    85.7,
+    168.6,
+    87.2
+   ],
+   "popularity": 1.0,
+   "team": "Block E: Clubs (made up).",
+   "highlights": [
+    "Block E · Clubs",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "club",
+    "block-e",
+    "expo"
+   ]
+  },
+  "booth_05": {
+   "name": "F5 · Night Market Skewers",
+   "category": "food",
+   "category_label": "Food",
+   "description": "Booth 5 in Block F (food court) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_5, an endcap booth open at the front, right, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    125.8,
+    90.7,
+    131.9,
+    96.8
+   ],
+   "area": [
+    125.8,
+    89.2,
+    131.9,
+    90.7
+   ],
+   "popularity": 2.0,
+   "team": "Block F: Food court (made up).",
+   "highlights": [
+    "Block F · Food court",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "food",
+    "block-f",
+    "expo"
+   ]
+  },
+  "booth_07": {
+   "name": "F7 · Scallion Pancakes",
+   "category": "food",
+   "category_label": "Food",
+   "description": "Booth 7 in Block F (food court) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_7, an endcap booth open at the front, left, right, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    114.8,
+    90.7,
+    120.9,
+    96.8
+   ],
+   "area": [
+    114.8,
+    89.2,
+    120.9,
+    90.7
+   ],
+   "popularity": 3.0,
+   "team": "Block F: Food court (made up).",
+   "highlights": [
+    "Block F · Food court",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "food",
+    "block-f",
+    "expo"
+   ]
+  },
+  "booth_08": {
+   "name": "F8 · Fried Chicken",
+   "category": "food",
+   "category_label": "Food",
+   "description": "Booth 8 in Block F (food court) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_8, an island booth open at the front, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    131.9,
+    90.7,
+    138.1,
+    96.8
+   ],
+   "area": [
+    131.9,
+    89.2,
+    138.1,
+    90.7
+   ],
+   "popularity": 2.0,
+   "team": "Block F: Food court (made up).",
+   "highlights": [
+    "Block F · Food court",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "food",
+    "block-f",
+    "expo"
+   ]
+  },
+  "booth_12": {
+   "name": "F12 · Dumplings",
+   "category": "food",
+   "category_label": "Food",
+   "description": "Booth 12 in Block F (food court) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_12, an endcap booth open at the front, left, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    125.8,
+    96.8,
+    132.0,
+    102.9
+   ],
+   "area": [
+    125.8,
+    102.9,
+    132.0,
+    104.4
+   ],
+   "popularity": 2.0,
+   "team": "Block F: Food court (made up).",
+   "highlights": [
+    "Block F · Food court",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "food",
+    "block-f",
+    "expo"
+   ]
+  },
+  "booth_13": {
+   "name": "F13 · Popcorn",
+   "category": "food",
+   "category_label": "Food",
+   "description": "Booth 13 in Block F (food court) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_13, an island booth open at the front, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    138.1,
+    90.7,
+    144.2,
+    96.8
+   ],
+   "area": [
+    138.1,
+    89.2,
+    144.2,
+    90.7
+   ],
+   "popularity": 2.0,
+   "team": "Block F: Food court (made up).",
+   "highlights": [
+    "Block F · Food court",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "food",
+    "block-f",
+    "expo"
+   ]
+  },
+  "booth_15": {
+   "name": "F15 · Beef Noodles",
+   "category": "food",
+   "category_label": "Food",
+   "description": "Booth 15 in Block F (food court) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_15, an island booth open at the front, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    132.0,
+    96.8,
+    138.1,
+    102.9
+   ],
+   "area": [
+    132.0,
+    102.9,
+    138.1,
+    104.4
+   ],
+   "popularity": 2.0,
+   "team": "Block F: Food court (made up).",
+   "highlights": [
+    "Block F · Food court",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "food",
+    "block-f",
+    "expo"
+   ]
+  },
+  "booth_18": {
+   "name": "F18 · Gua Bao",
+   "category": "food",
+   "category_label": "Food",
+   "description": "Booth 18 in Block F (food court) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_18, an island booth open at the front, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    144.2,
+    90.7,
+    150.3,
+    96.8
+   ],
+   "area": [
+    144.2,
+    89.2,
+    150.3,
+    90.7
+   ],
+   "popularity": 2.0,
+   "team": "Block F: Food court (made up).",
+   "highlights": [
+    "Block F · Food court",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "food",
+    "block-f",
+    "expo"
+   ]
+  },
+  "booth_19": {
+   "name": "F19 · Oyster Omelette",
+   "category": "food",
+   "category_label": "Food",
+   "description": "Booth 19 in Block F (food court) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_19, an island booth open at the front, popularity 1, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    138.1,
+    96.8,
+    144.2,
+    102.9
+   ],
+   "area": [
+    138.1,
+    102.9,
+    144.2,
+    104.4
+   ],
+   "popularity": 1.0,
+   "team": "Block F: Food court (made up).",
+   "highlights": [
+    "Block F · Food court",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "food",
+    "block-f",
+    "expo"
+   ]
+  },
+  "booth_24": {
+   "name": "F24 · Rice Balls",
+   "category": "food",
+   "category_label": "Food",
+   "description": "Booth 24 in Block F (food court) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_24, an island booth open at the front, popularity 5, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    144.2,
+    96.8,
+    150.3,
+    102.9
+   ],
+   "area": [
+    144.2,
+    102.9,
+    150.3,
+    104.4
+   ],
+   "popularity": 5.0,
+   "team": "Block F: Food court (made up).",
+   "highlights": [
+    "Block F · Food court",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "food",
+    "block-f",
+    "expo"
+   ]
+  },
+  "booth_25": {
+   "name": "F25 · Braised Pork Rice",
+   "category": "food",
+   "category_label": "Food",
+   "description": "Booth 25 in Block F (food court) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_25, an island booth open at the front, popularity 5, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    150.3,
+    90.7,
+    156.4,
+    96.8
+   ],
+   "area": [
+    150.3,
+    89.2,
+    156.4,
+    90.7
+   ],
+   "popularity": 5.0,
+   "team": "Block F: Food court (made up).",
+   "highlights": [
+    "Block F · Food court",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "food",
+    "block-f",
+    "expo"
+   ]
+  },
+  "booth_31": {
+   "name": "F31 · Hot Pot Cups",
+   "category": "food",
+   "category_label": "Food",
+   "description": "Booth 31 in Block F (food court) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_31, an island booth open at the front, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    150.3,
+    96.8,
+    156.4,
+    102.9
+   ],
+   "area": [
+    150.3,
+    102.9,
+    156.4,
+    104.4
+   ],
+   "popularity": 2.0,
+   "team": "Block F: Food court (made up).",
+   "highlights": [
+    "Block F · Food court",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "food",
+    "block-f",
+    "expo"
+   ]
+  },
+  "booth_35": {
+   "name": "F35 · Grilled Squid",
+   "category": "food",
+   "category_label": "Food",
+   "description": "Booth 35 in Block F (food court) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_35, an island booth open at the front, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    156.4,
+    90.7,
+    162.5,
+    96.8
+   ],
+   "area": [
+    156.4,
+    89.2,
+    162.5,
+    90.7
+   ],
+   "popularity": 3.0,
+   "team": "Block F: Food court (made up).",
+   "highlights": [
+    "Block F · Food court",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "food",
+    "block-f",
+    "expo"
+   ]
+  },
+  "booth_39": {
+   "name": "F39 · Sweet Potato Balls",
+   "category": "food",
+   "category_label": "Food",
+   "description": "Booth 39 in Block F (food court) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_39, an island booth open at the front, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    156.4,
+    96.8,
+    162.5,
+    102.9
+   ],
+   "area": [
+    156.4,
+    102.9,
+    162.5,
+    104.4
+   ],
+   "popularity": 2.0,
+   "team": "Block F: Food court (made up).",
+   "highlights": [
+    "Block F · Food court",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "food",
+    "block-f",
+    "expo"
+   ]
+  },
+  "booth_44": {
+   "name": "F44 · Stinky Tofu",
+   "category": "food",
+   "category_label": "Food",
+   "description": "Booth 44 in Block F (food court) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_44, an endcap booth open at the front, left, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    162.5,
+    90.7,
+    168.6,
+    96.8
+   ],
+   "area": [
+    162.5,
+    89.2,
+    168.6,
+    90.7
+   ],
+   "popularity": 2.0,
+   "team": "Block F: Food court (made up).",
+   "highlights": [
+    "Block F · Food court",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "food",
+    "block-f",
+    "expo"
+   ]
+  },
+  "booth_48": {
+   "name": "F48 · Pineapple Cakes",
+   "category": "food",
+   "category_label": "Food",
+   "description": "Booth 48 in Block F (food court) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_48, an endcap booth open at the front, right, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    162.5,
+    96.8,
+    168.6,
+    102.9
+   ],
+   "area": [
+    162.5,
+    102.9,
+    168.6,
+    104.4
+   ],
+   "popularity": 3.0,
+   "team": "Block F: Food court (made up).",
+   "highlights": [
+    "Block F · Food court",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "food",
+    "block-f",
+    "expo"
+   ]
+  },
+  "booth_26": {
+   "name": "G26 · Bubble Tea Bar",
+   "category": "drinks",
+   "category_label": "Drinks & desserts",
+   "description": "Booth 26 in Block G (drinks & desserts) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_26, an endcap booth open at the front, right, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    125.8,
+    107.9,
+    131.9,
+    114.0
+   ],
+   "area": [
+    125.8,
+    106.4,
+    131.9,
+    107.9
+   ],
+   "popularity": 3.0,
+   "team": "Block G: Drinks & desserts (made up).",
+   "highlights": [
+    "Block G · Drinks & desserts",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "drinks",
+    "block-g",
+    "expo"
+   ]
+  },
+  "booth_29": {
+   "name": "G29 · Coffee Cart",
+   "category": "drinks",
+   "category_label": "Drinks & desserts",
+   "description": "Booth 29 in Block G (drinks & desserts) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_29, an island booth open at the front, popularity 1, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    131.9,
+    107.9,
+    138.0,
+    114.0
+   ],
+   "area": [
+    131.9,
+    106.4,
+    138.0,
+    107.9
+   ],
+   "popularity": 1.0,
+   "team": "Block G: Drinks & desserts (made up).",
+   "highlights": [
+    "Block G · Drinks & desserts",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "drinks",
+    "block-g",
+    "expo"
+   ]
+  },
+  "booth_33": {
+   "name": "G33 · Lemon Juice",
+   "category": "drinks",
+   "category_label": "Drinks & desserts",
+   "description": "Booth 33 in Block G (drinks & desserts) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_33, an island booth open at the front, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    138.0,
+    107.9,
+    144.1,
+    114.0
+   ],
+   "area": [
+    138.0,
+    106.4,
+    144.1,
+    107.9
+   ],
+   "popularity": 3.0,
+   "team": "Block G: Drinks & desserts (made up).",
+   "highlights": [
+    "Block G · Drinks & desserts",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "drinks",
+    "block-g",
+    "expo"
+   ]
+  },
+  "booth_37": {
+   "name": "G37 · Fruit Tea",
+   "category": "drinks",
+   "category_label": "Drinks & desserts",
+   "description": "Booth 37 in Block G (drinks & desserts) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_37, an island booth open at the front, popularity 1, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    144.1,
+    107.9,
+    150.2,
+    114.0
+   ],
+   "area": [
+    144.1,
+    106.4,
+    150.2,
+    107.9
+   ],
+   "popularity": 1.0,
+   "team": "Block G: Drinks & desserts (made up).",
+   "highlights": [
+    "Block G · Drinks & desserts",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "drinks",
+    "block-g",
+    "expo"
+   ]
+  },
+  "booth_45": {
+   "name": "G45 · Shaved Ice",
+   "category": "drinks",
+   "category_label": "Drinks & desserts",
+   "description": "Booth 45 in Block G (drinks & desserts) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_45, an island booth open at the front, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    150.2,
+    107.9,
+    156.3,
+    114.0
+   ],
+   "area": [
+    150.2,
+    106.4,
+    156.3,
+    107.9
+   ],
+   "popularity": 3.0,
+   "team": "Block G: Drinks & desserts (made up).",
+   "highlights": [
+    "Block G · Drinks & desserts",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "drinks",
+    "block-g",
+    "expo"
+   ]
+  },
+  "booth_50": {
+   "name": "G50 · Soy Milk",
+   "category": "drinks",
+   "category_label": "Drinks & desserts",
+   "description": "Booth 50 in Block G (drinks & desserts) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_50, an island booth open at the front, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    156.3,
+    107.9,
+    162.4,
+    114.0
+   ],
+   "area": [
+    156.3,
+    106.4,
+    162.4,
+    107.9
+   ],
+   "popularity": 3.0,
+   "team": "Block G: Drinks & desserts (made up).",
+   "highlights": [
+    "Block G · Drinks & desserts",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "drinks",
+    "block-g",
+    "expo"
+   ]
+  },
+  "booth_53": {
+   "name": "G53 · Mango Smoothies",
+   "category": "drinks",
+   "category_label": "Drinks & desserts",
+   "description": "Booth 53 in Block G (drinks & desserts) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_53, an endcap booth open at the front, left, popularity 1, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    162.4,
+    107.9,
+    168.5,
+    114.0
+   ],
+   "area": [
+    162.4,
+    106.4,
+    168.5,
+    107.9
+   ],
+   "popularity": 1.0,
+   "team": "Block G: Drinks & desserts (made up).",
+   "highlights": [
+    "Block G · Drinks & desserts",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "drinks",
+    "block-g",
+    "expo"
+   ]
+  },
+  "booth_66": {
+   "name": "H66 · Photo Booth",
+   "category": "fun",
+   "category_label": "Games & fun",
+   "description": "Booth 66 in Block H (games & fun) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_66, an endcap booth open at the front, right, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    48.8,
+    96.6,
+    54.9,
+    102.7
+   ],
+   "area": [
+    48.8,
+    102.7,
+    54.9,
+    104.2
+   ],
+   "popularity": 2.0,
+   "team": "Block H: Games & fun (made up).",
+   "highlights": [
+    "Block H · Games & fun",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "fun",
+    "block-h",
+    "expo"
+   ]
+  },
+  "booth_68": {
+   "name": "H68 · Esports Corner",
+   "category": "fun",
+   "category_label": "Games & fun",
+   "description": "Booth 68 in Block H (games & fun) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_68, an island booth open at the front, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    42.7,
+    96.6,
+    48.8,
+    102.7
+   ],
+   "area": [
+    42.7,
+    102.7,
+    48.8,
+    104.2
+   ],
+   "popularity": 3.0,
+   "team": "Block H: Games & fun (made up).",
+   "highlights": [
+    "Block H · Games & fun",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "fun",
+    "block-h",
+    "expo"
+   ]
+  },
+  "booth_70": {
+   "name": "H70 · Ring Toss",
+   "category": "fun",
+   "category_label": "Games & fun",
+   "description": "Booth 70 in Block H (games & fun) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_70, an island booth open at the front, popularity 5, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    36.6,
+    96.6,
+    42.7,
+    102.7
+   ],
+   "area": [
+    36.6,
+    102.7,
+    42.7,
+    104.2
+   ],
+   "popularity": 5.0,
+   "team": "Block H: Games & fun (made up).",
+   "highlights": [
+    "Block H · Games & fun",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "fun",
+    "block-h",
+    "expo"
+   ]
+  },
+  "booth_72": {
+   "name": "H72 · Board Games",
+   "category": "fun",
+   "category_label": "Games & fun",
+   "description": "Booth 72 in Block H (games & fun) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_72, an island booth open at the front, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    30.5,
+    96.6,
+    36.6,
+    102.7
+   ],
+   "area": [
+    30.5,
+    102.7,
+    36.6,
+    104.2
+   ],
+   "popularity": 2.0,
+   "team": "Block H: Games & fun (made up).",
+   "highlights": [
+    "Block H · Games & fun",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "fun",
+    "block-h",
+    "expo"
+   ]
+  },
+  "booth_74": {
+   "name": "H74 · Balloon Darts",
+   "category": "fun",
+   "category_label": "Games & fun",
+   "description": "Booth 74 in Block H (games & fun) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_74, an island booth open at the front, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    24.4,
+    96.6,
+    30.5,
+    102.7
+   ],
+   "area": [
+    24.4,
+    102.7,
+    30.5,
+    104.2
+   ],
+   "popularity": 2.0,
+   "team": "Block H: Games & fun (made up).",
+   "highlights": [
+    "Block H · Games & fun",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "fun",
+    "block-h",
+    "expo"
+   ]
+  },
+  "booth_76": {
+   "name": "H76 · VR Arcade",
+   "category": "fun",
+   "category_label": "Games & fun",
+   "description": "Booth 76 in Block H (games & fun) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_76, an endcap booth open at the front, left, popularity 1, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    18.2,
+    96.6,
+    24.4,
+    102.7
+   ],
+   "area": [
+    18.2,
+    102.7,
+    24.4,
+    104.2
+   ],
+   "popularity": 1.0,
+   "team": "Block H: Games & fun (made up).",
+   "highlights": [
+    "Block H · Games & fun",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "fun",
+    "block-h",
+    "expo"
+   ]
+  },
+  "booth_78": {
+   "name": "H78 · Claw Machine",
+   "category": "fun",
+   "category_label": "Games & fun",
+   "description": "Booth 78 in Block H (games & fun) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_78, an endcap booth open at the front, right, left, popularity 4, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    7.2,
+    96.6,
+    13.3,
+    102.7
+   ],
+   "area": [
+    7.2,
+    102.7,
+    13.3,
+    104.2
+   ],
+   "popularity": 4.0,
+   "team": "Block H: Games & fun (made up).",
+   "highlights": [
+    "Block H · Games & fun",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "fun",
+    "block-h",
+    "expo"
+   ]
+  },
+  "booth_64": {
+   "name": "I64 · Used Books",
+   "category": "shop",
+   "category_label": "Crafts & shop",
+   "description": "Booth 64 in Block I (crafts & shop) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_64, an endcap booth open at the front, left, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    54.8,
+    107.7,
+    60.9,
+    113.9
+   ],
+   "area": [
+    54.8,
+    106.2,
+    60.9,
+    107.7
+   ],
+   "popularity": 3.0,
+   "team": "Block I: Crafts & shop (made up).",
+   "highlights": [
+    "Block I · Crafts & shop",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "shop",
+    "block-i",
+    "expo"
+   ]
+  },
+  "booth_67": {
+   "name": "I67 · Handmade Crafts",
+   "category": "shop",
+   "category_label": "Crafts & shop",
+   "description": "Booth 67 in Block I (crafts & shop) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_67, an island booth open at the front, popularity 1, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    48.7,
+    107.7,
+    54.8,
+    113.8
+   ],
+   "area": [
+    48.7,
+    106.2,
+    54.8,
+    107.7
+   ],
+   "popularity": 1.0,
+   "team": "Block I: Crafts & shop (made up).",
+   "highlights": [
+    "Block I · Crafts & shop",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "shop",
+    "block-i",
+    "expo"
+   ]
+  },
+  "booth_69": {
+   "name": "I69 · Plant Swap",
+   "category": "shop",
+   "category_label": "Crafts & shop",
+   "description": "Booth 69 in Block I (crafts & shop) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_69, an island booth open at the front, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    42.6,
+    107.7,
+    48.7,
+    113.8
+   ],
+   "area": [
+    42.6,
+    106.2,
+    48.7,
+    107.7
+   ],
+   "popularity": 3.0,
+   "team": "Block I: Crafts & shop (made up).",
+   "highlights": [
+    "Block I · Crafts & shop",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "shop",
+    "block-i",
+    "expo"
+   ]
+  },
+  "booth_71": {
+   "name": "I71 · NYCU Souvenirs",
+   "category": "shop",
+   "category_label": "Crafts & shop",
+   "description": "Booth 71 in Block I (crafts & shop) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_71, an island booth open at the front, popularity 1, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    36.5,
+    107.7,
+    42.6,
+    113.8
+   ],
+   "area": [
+    36.5,
+    106.2,
+    42.6,
+    107.7
+   ],
+   "popularity": 1.0,
+   "team": "Block I: Crafts & shop (made up).",
+   "highlights": [
+    "Block I · Crafts & shop",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "shop",
+    "block-i",
+    "expo"
+   ]
+  },
+  "booth_73": {
+   "name": "I73 · Stickers & Prints",
+   "category": "shop",
+   "category_label": "Crafts & shop",
+   "description": "Booth 73 in Block I (crafts & shop) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_73, an island booth open at the front, popularity 4, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    30.4,
+    107.7,
+    36.5,
+    113.8
+   ],
+   "area": [
+    30.4,
+    106.2,
+    36.5,
+    107.7
+   ],
+   "popularity": 4.0,
+   "team": "Block I: Crafts & shop (made up).",
+   "highlights": [
+    "Block I · Crafts & shop",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "shop",
+    "block-i",
+    "expo"
+   ]
+  },
+  "booth_75": {
+   "name": "I75 · Thrift Corner",
+   "category": "shop",
+   "category_label": "Crafts & shop",
+   "description": "Booth 75 in Block I (crafts & shop) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_75, an island booth open at the front, popularity 2, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    24.3,
+    107.7,
+    30.4,
+    113.8
+   ],
+   "area": [
+    24.3,
+    106.2,
+    30.4,
+    107.7
+   ],
+   "popularity": 2.0,
+   "team": "Block I: Crafts & shop (made up).",
+   "highlights": [
+    "Block I · Crafts & shop",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "shop",
+    "block-i",
+    "expo"
+   ]
+  },
+  "booth_77": {
+   "name": "I77 · Leather Workshop",
+   "category": "shop",
+   "category_label": "Crafts & shop",
+   "description": "Booth 77 in Block I (crafts & shop) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_77, an endcap booth open at the front, right, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    18.2,
+    107.7,
+    24.3,
+    113.8
+   ],
+   "area": [
+    18.2,
+    106.2,
+    24.3,
+    107.7
+   ],
+   "popularity": 3.0,
+   "team": "Block I: Crafts & shop (made up).",
+   "highlights": [
+    "Block I · Crafts & shop",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "shop",
+    "block-i",
+    "expo"
+   ]
+  },
+  "booth_79": {
+   "name": "I79 · Pottery Corner",
+   "category": "shop",
+   "category_label": "Crafts & shop",
+   "description": "Booth 79 in Block I (crafts & shop) of the NYCU Daxue Rd expo (made up for the demo; venue-sim booth_79, an endcap booth open at the front, left, right, popularity 3, visits of 20-60 s).",
+   "demos": [],
+   "offer": "",
+   "table": [
+    7.1,
+    107.7,
+    13.2,
+    113.8
+   ],
+   "area": [
+    7.1,
+    106.2,
+    13.2,
+    107.7
+   ],
+   "popularity": 3.0,
+   "team": "Block I: Crafts & shop (made up).",
+   "highlights": [
+    "Block I · Crafts & shop",
+    "Visitors usually stay 20-60 s"
+   ],
+   "tags": [
+    "shop",
+    "block-i",
+    "expo"
+   ]
+  }
+ }
+}
