@@ -467,6 +467,7 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
         if not is_organizer(request, token, hub.organizer_token):
             raise HTTPException(status_code=403, detail=ORGANIZER_ONLY)
         c = command
+        write = None                    # End event: its reports are built off the event loop (seconds on a long run)
         try:
             if c.action == "mode":
                 hub.set_mode(c.mode)
@@ -489,7 +490,7 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
             elif c.action == "density":
                 hub.set_density(c.method, float(c.threshold), cell=c.cell)
             elif c.action == "end_event":
-                hub.end_event(stream.clock())
+                _, write = hub._freeze_event(stream.clock(), "end")
             elif c.action == "ventilation":
                 hub.set_ventilation(c.ach)
             elif c.action == "speed":
@@ -515,6 +516,8 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
                 stream.dirty = True     # the settings changed: the next frame is a full snapshot
             if sim is not None and c.action in ("mode", "sources", "reset"):
                 sim.sync(hub)
+        if write is not None:
+            await asyncio.to_thread(write)   # the map keeps streaming while the report is written
         if c.action in ("end_event", "ventilation"):
             return settings() | {"event": hub.event_info()}
         return settings()
