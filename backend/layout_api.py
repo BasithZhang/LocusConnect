@@ -115,7 +115,7 @@ def register_layouts(application: FastAPI, hub: DemoHub, stream: DemoStream, sto
         except (OSError, KeyError, TypeError) as error:
             log.exception("Loading layout %s failed", name)
             raise HTTPException(status_code=422, detail=f"The layout {name} cannot be read.") from error
-        hub.set_venue(venue, name, stream.clock())
+        hub.set_venue(venue, name, stream.clock(), background=True)   # reports are written off the event loop
         sim = stream.sim
         if sim is not None:
             sim.venue_dir = folder

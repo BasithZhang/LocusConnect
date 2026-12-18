@@ -47,3 +47,27 @@ def test_max_people_is_remembered_per_layout(tmp_path):
     assert hub.max_people == 250
     again = DemoHub(load_venue(FEST), tmp_path, layout=FEST)   # after a restart too
     assert again.max_people == 250
+
+
+def test_layout_switch_writes_the_ended_events_reports_off_the_caller(tmp_path):
+    # a layout switch ends the running event; its report (with the analysis) is built on a worker thread, so the
+    # switch returns at once instead of stalling the Live demo stream for seconds
+    hub = DemoHub(load_venue(), tmp_path)
+    hub.set_mode("simulation")
+    for i in range(40):
+        t = 1000.0 + i * 0.5
+        hub.ingest(IngestMessage(source="t", kind="simulated",
+                                 positions=[{"tag": f"S{k}", "x": 1.0 + k * 0.3, "y": 2.0 + (i % 5) * 0.2, "t": t}
+                                            for k in range(6)]), t)
+        hub.tick(t)
+    eid = hub._states["simulation"].event_id
+    assert eid is not None
+    hub.set_venue(load_venue(FEST), FEST, 1030.0, background=True)
+    assert hub.layout == FEST
+    new = hub._states["simulation"].event
+    assert new is None or new.ended is None                     # the new layout starts afresh straight away
+    for t in hub.report_threads:
+        t.join(30)
+    report = hub.archive.read("simulation", eid, "event")
+    assert report is not None and "analysis" in report
+    assert report["meta"]["layout"] == "classroom_9x7"          # drawn on the layout it ran on
