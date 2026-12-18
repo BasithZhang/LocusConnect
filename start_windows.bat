@@ -7,6 +7,8 @@ rem demo's phone page), remove "rem" from the next line and open http://<this PC
 rem set LOCUSCONNECT_HOST=0.0.0.0
 if not defined LOCUSCONNECT_HOST set LOCUSCONNECT_HOST=127.0.0.1
 if not defined LOCUSCONNECT_PORT set LOCUSCONNECT_PORT=8000
+rem The server's log (and a crash's stack) also goes to logs\server.log: send it along when something went wrong.
+if not defined LOCUSCONNECT_LOG set LOCUSCONNECT_LOG=logs\server.log
 
 if not exist .venv\Scripts\python.exe (
   python -m venv .venv || goto :fail
