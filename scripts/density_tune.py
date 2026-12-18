@@ -62,14 +62,18 @@ def situation(a, venue, stage) -> tuple[str, bool]:
     return what, edge
 
 
-def record(people: int, seed: int, minutes: float, rate_hz: int = 10, labels: bool = False) -> dict:
+def record(people: int, seed: int, minutes: float, rate_hz: int = 10, labels: bool = False,
+           venue_name: str = "classroom_9x7", frame_s: float = FRAME_S, progress=None) -> dict:
+    """One headless run on the venue `venue_name`; a frame every `frame_s` (the hub's density rate: FRAME_S in a
+    classroom, attendee.DENSITY_EVERY_BIG_S on a big venue). `progress(step, steps)`, if given, is called every
+    simulated minute."""
     from backend.demo_venue import load_venue
     from backend.live_crowd import LiveCrowd
     from backend.uwb_model import LeapsUwbModel
     from backend.uwb_tracker import DisplayTracker
     from live_sim import TAG_Z, bodies_between_all
 
-    venue = load_venue()
+    venue = load_venue(venue_name)
     tables = {(b.table.x0, b.table.y0, b.table.x1, b.table.y1) for b in venue.booths}
     stage = [o for o in venue.obstacles if (o.x0, o.y0, o.x1, o.y1) not in tables]
     crowd = LiveCrowd(venue, people=people, seed=seed, tag_prefix="S")
@@ -78,10 +82,13 @@ def record(people: int, seed: int, minutes: float, rate_hz: int = 10, labels: bo
     tracker = DisplayTracker(venue.width, venue.depth, venue.obstacles)
     latest: dict[str, tuple] = {}            # tag -> (x, y, arrival, t_measured)
     flight, frames = [], []
-    per = int(round(FRAME_S / STEP_S))
+    per = int(round(frame_s / STEP_S))
     steps = int(round(minutes * 60 / STEP_S))
+    minute = int(round(60 / STEP_S))
     for k in range(1, steps + 1):
         t = round(k * STEP_S, 6)
+        if progress is not None and k % minute == 0:
+            progress(k, steps)
         exact = crowd.step(STEP_S)
         pts = [(x, y) for _, x, y in exact]
         due = [i for i, (tag, _x, _y) in enumerate(exact) if uwb.due(tag, t)]
@@ -111,7 +118,8 @@ def record(people: int, seed: int, minutes: float, rate_hz: int = 10, labels: bo
         if labels:
             frame["labels"] = [situation(a, venue, stage) for a in crowd.agents()]
         frames.append(frame)
-    return {"people": people, "seed": seed, "minutes": minutes, "frame_s": FRAME_S, "frames": frames}
+    return {"people": people, "seed": seed, "minutes": minutes, "frame_s": frame_s, "venue": venue_name,
+            "frames": frames}
 
 
 def references(run: dict, threshold: float) -> list[list[tuple[float, float]]]:
