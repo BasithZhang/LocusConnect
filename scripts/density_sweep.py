@@ -778,6 +778,23 @@ def ranking_tables(report: dict) -> list[str]:
     return out
 
 
+def threshold_ranking(report: dict, venue: str) -> list[str]:
+    """Per alert threshold: each method's best setting at that threshold (picked on the pick seeds), its test-seed
+    time-F1 with noise On (mean over the crowd sizes), methods in order."""
+    thrs = [f"{t:g}" for t in THRESHOLDS]
+    out = ["| Threshold | " + " | ".join(f"#{i}" for i in range(1, 6)) + " |", "|---|" + "---|" * 5]
+    for t in thrs:
+        cand = []
+        for m, b in report["best"][venue].items():
+            pt = (b.get("per_threshold") or {}).get(t)
+            if m == "lab_grid" or not pt or pt["test_time_f1_on"] is None:
+                continue
+            cand.append((pt["test_time_f1_on"], m, pt["params"]))
+        cand.sort(key=lambda c: -c[0])
+        out.append(f"| {t} /m² | " + " | ".join(f"{LABELS[m]} ({label(m, ps)}) {f1:.2f}" for f1, m, ps in cand) + " |")
+    return out
+
+
 def size_table(report: dict, venue: str) -> list[str]:
     """Time-F1 On / Off per crowd size at 2 /m2 for each method's best setting (test seeds)."""
     sizes = VENUES[venue]["sizes"]
@@ -853,6 +870,8 @@ def timing_table(report: dict) -> list[str]:
 def cmd_tables(path: Path) -> None:
     report = json.loads(OUT.read_text(encoding="utf-8"))
     lines = ["## Best settings", ""] + best_tables(report) + ["## Ranking", ""] + ranking_tables(report)
+    for v in VENUES:
+        lines += [f"## Ranking per threshold, {v}", ""] + threshold_ranking(report, v) + [""]
     for v in VENUES:
         lines += [f"## Per size, {v}", ""] + size_table(report, v) + [""]
     for m in METHODS:
