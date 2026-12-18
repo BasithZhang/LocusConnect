@@ -144,3 +144,39 @@ def test_booth_index_finds_every_booth_in_reach():
         got = tracker._best(x, y)
         assert got == best or (inside and _depth(next(b for b in v.booths if b.id == got), x, y) ==
                                _depth(next(b for b in v.booths if b.id == best), x, y))
+
+
+def _blocker_every_rect(venue, x, y):
+    """analysis._blocker checking every rectangle (the reference for the indexed one)."""
+    from backend.analysis import _edge
+    if not (0.0 <= x <= venue.width and 0.0 <= y <= venue.depth):
+        return _edge(venue)
+    inside = lambda o: o.x0 < x < o.x1 and o.y0 < y < o.y1  # noqa: E731
+    if any(inside(o) for o in venue.outside):
+        return _edge(venue)
+    for b in venue.booths:
+        if inside(b.table):
+            return b.name
+    if any(inside(o) for o in venue.closed):
+        return "a closed area"
+    if any(inside(o) for o in venue.blocks):
+        return "an obstacle"
+    if any(inside(o) for o in venue.obstacles):
+        return "the stage"
+    for b in venue.booths:
+        if b.area.contains(x, y):
+            return b.name
+    return None
+
+
+@pytest.mark.parametrize("layout", ["classroom_9x7", "nycu_festival", GRID])
+def test_analysis_blocker_index_matches_every_rect(layout):
+    import random
+
+    from backend.analysis import _blocker
+    v = load_venue(layout)
+    rng = random.Random(2)
+    for _ in range(6000):
+        x, y = rng.uniform(-0.5, v.width + 0.5), rng.uniform(-0.5, v.depth + 0.5)
+        assert _blocker(v, x, y) == _blocker_every_rect(v, x, y), (x, y)
+    assert _blocker(v, -1, 1) == ("the ground's edge" if v.outdoor else "the wall")
