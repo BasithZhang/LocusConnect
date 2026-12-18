@@ -748,8 +748,8 @@ def create_app(evaluation_dir=None, attendee_dir=None):
     @application.get("/api/validation")
     async def jps_validation():
         """Controlled validation of the JuPedSim runs: fog fed true positions vs fog fed the UWB model."""
-        from .results import validation
-        return await asyncio.to_thread(validation)
+        from .results import validation_shared
+        return await asyncio.to_thread(validation_shared)
 
     @application.get("/api/catalog")
     async def catalog():

@@ -238,3 +238,65 @@ def cell_size_comparison():
                         "false_alert_rate": fp / (fp + tn) if fp + tn else None,
                         "crossings": crossings, "detected_within_2s": found, "false_alerts": false})
     return out
+
+
+# ----------------------------------------------------------------------------- serving the validation without stalling the fog node
+# validation() replays every JuPedSim run in data/jupedsim twice: about a minute of pure-Python work. Run in a thread of the
+# server it holds the interpreter lock the whole time, so the live stream stutters, layout switches time out and every page
+# waits. It is computed once in a separate process, shared by requests that arrive while it runs, and kept on disk
+# (.runtime/, git-ignored) keyed by the replay files and the code that judges them, so a restart does not recompute it.
+
+import hashlib as _hashlib
+import json as _json
+import os as _os
+import threading as _threading
+from concurrent.futures import ProcessPoolExecutor as _Pool
+from multiprocessing import get_context as _get_context
+from pathlib import Path as _Path
+
+from . import simulator as _simulator
+
+VALIDATION_CACHE = _Path(__file__).resolve().parent.parent / ".runtime" / "validation-cache.json"
+_validation_lock = _threading.Lock()
+_validation_memo: dict = {}
+
+
+def _validation_key(files) -> str:
+    h = _hashlib.sha256()
+    for f in files:
+        st = f.stat()
+        h.update(f"{f.name}|{st.st_size}|{st.st_mtime_ns}\n".encode())
+    here = _Path(__file__).resolve().parent
+    for name in ("results.py", "model.py", "simulator.py"):
+        h.update((here / name).read_bytes())
+    return h.hexdigest()
+
+
+def validation_shared():
+    """validation(), computed at most once per set of replay files, outside this process, and remembered on disk."""
+    files = sorted(_Path(_simulator.REPLAY_DIR).glob("*.json")) if _Path(_simulator.REPLAY_DIR).is_dir() else []
+    if not files:
+        return validation()                                  # no data: the empty result is instant
+    with _validation_lock:                                   # later callers wait for the first one's answer
+        key = _validation_key(files)
+        if key in _validation_memo:
+            return _validation_memo[key]
+        try:
+            saved = _json.loads(VALIDATION_CACHE.read_text(encoding="utf-8"))
+            if saved.get("key") == key:
+                _validation_memo[key] = saved["result"]
+                return saved["result"]
+        except (OSError, ValueError, KeyError, AttributeError):
+            pass
+        with _Pool(max_workers=1, mp_context=_get_context("spawn")) as pool:
+            result = pool.submit(validation).result()
+        _validation_memo.clear()
+        _validation_memo[key] = result
+        try:
+            VALIDATION_CACHE.parent.mkdir(parents=True, exist_ok=True)
+            tmp = VALIDATION_CACHE.with_suffix(f".{_os.getpid()}.tmp")
+            tmp.write_text(_json.dumps({"key": key, "result": result}), encoding="utf-8")
+            _os.replace(tmp, VALIDATION_CACHE)
+        except OSError:
+            pass                                             # the memory copy still serves this run
+        return result
