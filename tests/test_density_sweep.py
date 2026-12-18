@@ -57,8 +57,10 @@ def test_settings_cover_the_asked_grid(sw):
     s = sw.settings()
     assert sorted({p["cell_m"] for p in s["grid"]}) == [0.5, 1.0, 1.5, 2.0]
     assert sorted(p["min_people"] for p in s["grid"] if p["cell_m"] == 1.0) == [2, 3, 4]
-    assert len(s["dbscan"]) == 7 * 4
-    assert sorted({p["eps_m"] for p in s["dbscan"]}) == [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+    assert len(s["dbscan"]) == 7 * 4 + 1           # + the live default
+    assert sorted({p["eps_m"] for p in s["dbscan"]}) == [0.4, 0.5, 0.6, 0.65, 0.7, 0.8, 0.9, 1.0]
+    for m in s:                                    # every live default is one of the settings
+        assert DEFAULTS[m] in s[m]
     assert [p["k"] for p in s["knn"]] == [3, 4, 5, 6, 7, 8, 10]
     assert all(p["threshold"] == 5.0 for p in s["lab_grid"])
     for m, sets in s.items():                 # every setting has every parameter the method takes

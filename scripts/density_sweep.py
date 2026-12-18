@@ -82,7 +82,7 @@ def settings() -> dict[str, list[dict]]:
     grid = [grid_params(c) for c in GRID_CELLS] + [{"cell_m": 1.0, "min_people": n} for n in (2, 4)]
     lab = [{**DEFAULTS["lab_grid"], "cell_m": c, "min_people": people_needed(LAB_LEVEL, c * c)} for c in GRID_CELLS]
     dbscan = [{**DEFAULTS["dbscan"], "eps_m": round(0.4 + 0.1 * i, 1), "min_people": n}
-              for i in range(7) for n in (3, 4, 5, 6)]
+              for i in range(7) for n in (3, 4, 5, 6)] + [dict(DEFAULTS["dbscan"])]   # + the live default (eps 0.65)
     kde = [{**DEFAULTS["kde"], "sigma_m": s} for s in (0.35, 0.45, 0.55, 0.65, 0.8, 1.0)]
     voronoi = [{**DEFAULTS["voronoi"], "max_radius_m": r} for r in (1.0, 1.5, 2.0, 3.0)]
     knn = [{**DEFAULTS["knn"], "k": k} for k in (3, 4, 5, 6, 7, 8, 10)]
@@ -527,12 +527,21 @@ def cost_flags(timing: dict) -> list[dict]:
     return flags
 
 
+def _rel(p: Path) -> str:
+    try:
+        return p.relative_to(ROOT).as_posix()
+    except ValueError:
+        return str(p)
+
+
 def charts(rows: list[dict], timing: dict) -> list[str]:
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     CHARTS.mkdir(parents=True, exist_ok=True)
-    colors = {1.5: "#2a6fdb", 2.0: "#d1495b", 3.0: "#edae49", 4.0: "#00798c", 5.0: "#6b4e9b"}
+    # the validated default categorical slots, in order (dataviz palette): one per threshold, then per method
+    colors = {1.5: "#257de0", 2.0: "#f47230", 3.0: "#00b894", 4.0: "#f2a600", 5.0: "#ee7fac"}
+    mcolors = dict(zip(METHODS, ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17")))
     made = []
     for m in METHODS:
         key = MAIN_PARAM[m]
@@ -541,8 +550,6 @@ def charts(rows: list[dict], timing: dict) -> list[str]:
             for j, c in enumerate(("on", "off")):
                 ax = axes[i][j]
                 mine = [r for r in rows if r["venue"] == v and r["method"] == m]
-                if m == "dbscan":       # one line per threshold at the best min_people per eps
-                    pass
                 thr_pairs = sorted({(r["threshold"], r["reference_threshold"]) for r in mine})
                 for mt, rt in thr_pairs:
                     rs = [r for r in mine if r["threshold"] == mt and r["reference_threshold"] == rt]
@@ -563,7 +570,7 @@ def charts(rows: list[dict], timing: dict) -> list[str]:
                         ys.append(best)
                     lab = f"alert {mt:g} /m²" if mt == rt else f"alert {mt:g}, reference {rt:g} /m²"
                     ax.plot(xs, [y if y is not None else float("nan") for y in ys], marker="o",
-                            color=colors.get(rt if m == "lab_grid" else mt, "#555"), label=lab)
+                            color=colors.get(rt if m == "lab_grid" else mt, "#666666"), label=lab, lw=2, ms=6)
                 ax.set_title(f"{v.capitalize()}, UWB noise {c.capitalize()}", fontsize=10)
                 ax.set_xlabel(key + (" (best min_people per eps)" if m == "dbscan" else ""))
                 ax.grid(alpha=0.3)
@@ -577,7 +584,7 @@ def charts(rows: list[dict], timing: dict) -> list[str]:
         p = CHARTS / f"{m}.png"
         fig.savefig(p, dpi=110)
         plt.close(fig)
-        made.append(str(p.relative_to(ROOT)))
+        made.append(_rel(p))
     if timing:
         fig, axes = plt.subplots(1, 2, figsize=(11, 4.5))
         for ax, v in zip(axes, VENUES):
@@ -593,8 +600,9 @@ def charts(rows: list[dict], timing: dict) -> list[str]:
                         if vv == v and sk.startswith(m + " "):
                             worst[int(s)] = max(worst.get(int(s), 0), t["median_ms"])
                     pts = sorted((s, {"median_ms": w}) for s, w in worst.items())
-                ax.plot([p[0] for p in pts], [p[1]["median_ms"] for p in pts], marker="o", label=LABELS[m])
-            ax.axhline(COST_LIMIT_MS[v], color="#d1495b", ls="--", lw=1, label=f"limit {COST_LIMIT_MS[v]:g} ms")
+                ax.plot([p[0] for p in pts], [p[1]["median_ms"] for p in pts], marker="o", label=LABELS[m],
+                        color=mcolors[m], lw=2, ms=6)
+            ax.axhline(COST_LIMIT_MS[v], color="#666666", ls="--", lw=1, label=f"limit {COST_LIMIT_MS[v]:g} ms")
             ax.set_yscale("log")
             ax.set_title(f"{v.capitalize()}: ms per analysis (median, default settings)", fontsize=10)
             ax.set_xlabel("people")
@@ -605,7 +613,7 @@ def charts(rows: list[dict], timing: dict) -> list[str]:
         p = CHARTS / "compute_time.png"
         fig.savefig(p, dpi=110)
         plt.close(fig)
-        made.append(str(p.relative_to(ROOT)))
+        made.append(_rel(p))
     return made
 
 
@@ -663,9 +671,202 @@ def cmd_report(no_charts: bool = False) -> dict:
     return report
 
 
+
+# ---------------------------------------------------------------- markdown tables for the written report
+
+SHORT = {"cell_m": "cell", "min_people": "min", "eps_m": "eps", "sigma_m": "σ", "max_radius_m": "R", "k": "k"}
+VARIED = {"grid": ("cell_m", "min_people"), "lab_grid": ("cell_m",), "dbscan": ("eps_m", "min_people"),
+          "kde": ("sigma_m",), "voronoi": ("max_radius_m",), "knn": ("k",)}
+
+
+def label(method: str, params: dict) -> str:
+    return ", ".join(f"{SHORT[k]} {params[k]:g}" for k in VARIED[method])
+
+
+def _f(v, nd=2):
+    return "—" if v is None else f"{v:.{nd}f}"
+
+
+def _avg(rows, seedset, cond, key):
+    vals = [_m(r, seedset, cond, key) for r in rows]
+    vals = [v for v in vals if v is not None]
+    return statistics.fmean(vals) if vals else None
+
+
+def _by_setting(rows, venue, method, matched=True):
+    out: dict = {}
+    for r in rows:
+        if r["venue"] == venue and r["method"] == method and (r["threshold"] == r["reference_threshold"]) == matched:
+            out.setdefault(json.dumps(r["params"], sort_keys=True), []).append(r)
+    return out
+
+
+DETAIL = (("time_precision", "Time P", 2), ("time_recall", "Time R", 2), ("f1", "Per-alert F1", 2),
+          ("false_alerts_per_h", "False/h", 0), ("missed_per_h", "Missed/h", 0), ("delay_median_s", "Delay med s", 1),
+          ("delay_p90_s", "Delay p90 s", 1), ("clear_delay_median_s", "Clear s", 1), ("location_error_m", "Loc err m", 2),
+          ("area_ratio", "Area ratio", 2), ("density_mae", "MAE /m²", 2), ("density_bias", "Bias /m²", 2),
+          ("flaps_per_h", "Flaps/h", 0))
+
+
+def method_table(report: dict, venue: str, method: str, top: int = 6, seedset: str = "all") -> list[str]:
+    """The best settings of a method on a venue: time-F1 per threshold and every score at 2 /m2 (Lab grid: 5 /m2),
+    means over the crowd sizes and seeds (noise On; Off in brackets for time-F1)."""
+    rows = report["rows"]
+    timing = report.get("timing") or {}
+    big = max(VENUES[venue]["sizes"])
+    bys = _by_setting(rows, venue, method)
+    ranked = sorted(bys.items(), key=lambda kv: -(_avg(kv[1], seedset, "on", "time_f1") or -1))
+    thrs = sorted({r["threshold"] for r in rows if r["venue"] == venue and r["method"] == method
+                   and r["threshold"] == r["reference_threshold"]})
+    main_thr = 2.0 if 2.0 in thrs else thrs[0]
+    head = ("| Setting | Time-F1 On (Off), mean | " + " | ".join(f"@{t:g} On" for t in thrs)
+            + f" | " + " | ".join(d[1] + f" @{main_thr:g}" for d in DETAIL) + f" | Drop Off→On | ms @{big} med / p95 |")
+    out = [head, "|" + "---|" * (head.count("|") - 1)]
+    for ps, rs in ranked[:top]:
+        params = json.loads(ps)
+        cells = [label(method, params) + (" (default)" if params == DEFAULTS[method] else ""),
+                 f"{_f(_avg(rs, seedset, 'on', 'time_f1'))} ({_f(_avg(rs, seedset, 'off', 'time_f1'))})"]
+        for t in thrs:
+            cells.append(_f(_avg([r for r in rs if r["threshold"] == t], seedset, "on", "time_f1")))
+        at = [r for r in rs if r["threshold"] == main_thr]
+        for key, _lab, nd in DETAIL:
+            cells.append(_f(_avg(at, seedset, "on", key), nd))
+        cells.append(_f(_avg(at, seedset, "drop", None)))
+        tk = timing.get(f"{venue}|{big}|{setting_key(method, params)}")
+        cells.append(f"{tk['median_ms']:.1f} / {tk['p95_ms']:.1f}" if tk else "—")
+        out.append("| " + " | ".join(cells) + " |")
+    return out
+
+
+def best_tables(report: dict) -> list[str]:
+    out = []
+    for v in VENUES:
+        cfg = VENUES[v]
+        out += [f"#### {v.capitalize()} (pick seeds {', '.join(map(str, cfg['pick']))}; test seeds "
+                f"{', '.join(map(str, cfg['test']))})", "",
+                "| Method | Best setting (picked on pick seeds) | Time-F1 On, pick | Time-F1 On, test | Time-F1 Off, test "
+                "| Default setting | Default time-F1 On, test | Best per threshold (1.5 / 2 / 3 / 4 /m²) |",
+                "|---|---|---|---|---|---|---|---|"]
+        for m, b in report["best"][v].items():
+            pt = b.get("per_threshold") or {}
+            per = " / ".join(label(m, pt[k]["params"]) for k in sorted(pt, key=float)) if m != "lab_grid" else "—"
+            out.append(f"| {LABELS[m]} | {label(m, b['params'])} | {_f(b['pick_time_f1_on'])} | "
+                       f"{_f(b['test_time_f1_on'])} | {_f(b['test_time_f1_off'])} | {label(m, b['default_params'])} | "
+                       f"{_f(b['default_test_time_f1_on'])} | {per} |")
+        out.append("")
+    return out
+
+
+def ranking_tables(report: dict) -> list[str]:
+    out = []
+    for v, lst in report["ranking"].items():
+        out += [f"#### {v.capitalize()} (test seeds; mean over crowd sizes and the four thresholds)", "",
+                "| Rank | Method | Setting | Time-F1 On | Time-F1 Off |", "|---|---|---|---|---|"]
+        k = 0
+        for d in lst:
+            if d["method"] == "lab_grid":
+                continue
+            k += 1
+            out.append(f"| {k} | {LABELS[d['method']]} | {label(d['method'], d['params'])} | "
+                       f"{_f(d['test_time_f1_on'])} | {_f(d['test_time_f1_off'])} |")
+        lab = next((d for d in lst if d["method"] == "lab_grid"), None)
+        if lab:
+            out.append(f"| — | Lab grid | {label('lab_grid', report['best'][v]['lab_grid']['params'])} | "
+                       f"{_f(lab['test_time_f1_on_own_5'])} vs its own 5 /m² reference; "
+                       f"{_f(lab['test_time_f1_on_vs_2'])} vs 2 /m² | not ranked |")
+        out.append("")
+    return out
+
+
+def size_table(report: dict, venue: str) -> list[str]:
+    """Time-F1 On / Off per crowd size at 2 /m2 for each method's best setting (test seeds)."""
+    sizes = VENUES[venue]["sizes"]
+    out = ["| Method (best setting) | " + " | ".join(f"{s} people" for s in sizes) + " |",
+           "|---|" + "---|" * len(sizes)]
+    for m, b in report["best"][venue].items():
+        thr = LAB_LEVEL if m == "lab_grid" else 2.0
+        cells = []
+        for s in sizes:
+            r = next((r for r in report["rows"] if r["venue"] == venue and r["method"] == m and r["size"] == s
+                      and r["params"] == b["params"] and r["threshold"] == thr and r["reference_threshold"] == thr),
+                     None)
+            cells.append(f"{_f(_m(r, 'test', 'on', 'time_f1'))} / {_f(_m(r, 'test', 'off', 'time_f1'))}" if r else "—")
+        out.append(f"| {LABELS[m]} ({label(m, b['params'])}) | " + " | ".join(cells) + " |")
+    share = []
+    for s in sizes:
+        r = next((r for r in report["rows"] if r["venue"] == venue and r["size"] == s and r["threshold"] == 2.0
+                  and r["reference_threshold"] == 2.0), None)
+        v = _m(r, "test", "on", "reference_crowded_share") if r else None
+        share.append("—" if v is None else f"{100 * v:.0f} %")
+    out.append("| *Reference crowded time @2* | " + " | ".join(share) + " |")
+    return out
+
+
+def appendix(report: dict) -> list[str]:
+    cols = (("time_f1", 2), ("time_precision", 2), ("time_recall", 2), ("f1", 2), ("false_alerts_per_h", 0),
+            ("missed_per_h", 0), ("delay_median_s", 1), ("delay_p90_s", 1), ("clear_delay_median_s", 1),
+            ("location_error_m", 2), ("area_ratio", 2), ("density_mae", 2), ("density_bias", 2), ("flaps_per_h", 0))
+    out = []
+    for v in VENUES:
+        for m in METHODS:
+            rs = [r for r in report["rows"] if r["venue"] == v and r["method"] == m]
+            if not rs:
+                continue
+            out += [f"#### {v.capitalize()}: {LABELS[m]}", "",
+                    "| Setting | Thr (ref) | People | Time-F1 On / Off | Time P | Time R | Per-alert F1 | False/h | "
+                    "Missed/h | Delay med | Delay p90 | Clear | Loc err | Area | MAE | Bias | Flaps/h | Drop |",
+                    "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+            rs.sort(key=lambda r: (json.dumps([r["params"][k] for k in VARIED[m]]), r["threshold"],
+                                   r["reference_threshold"], r["size"]))
+            for r in rs:
+                thr = f"{r['threshold']:g}" + (f" ({r['reference_threshold']:g})"
+                                               if r["threshold"] != r["reference_threshold"] else "")
+                cells = [label(m, r["params"]), thr, str(r["size"]),
+                         f"{_f(_m(r, 'all', 'on', 'time_f1'))} / {_f(_m(r, 'all', 'off', 'time_f1'))}"]
+                cells += [_f(_m(r, "all", "on", k), nd) for k, nd in cols[1:]]
+                cells.append(_f(_m(r, "all", "drop", None)))
+                out.append("| " + " | ".join(cells) + " |")
+            out.append("")
+    return out
+
+
+def timing_table(report: dict) -> list[str]:
+    timing = report.get("timing") or {}
+    out = []
+    for v in VENUES:
+        sizes = VENUES[v]["sizes"]
+        out += [f"#### {v.capitalize()} (ms per analysis, median / p95; limit {COST_LIMIT_MS[v]:g} ms)", "",
+                "| Method | Setting | " + " | ".join(f"{s} people" for s in sizes) + " |",
+                "|---|---|" + "---|" * len(sizes)]
+        for m in METHODS:
+            for params in settings()[m]:
+                cells = []
+                for s in sizes:
+                    t = timing.get(f"{v}|{s}|{setting_key(m, params)}")
+                    flag = " ⚠" if t and max(t["median_ms"], t["p95_ms"]) > COST_LIMIT_MS[v] else ""
+                    cells.append(f"{t['median_ms']:.1f} / {t['p95_ms']:.1f}{flag}" if t else "—")
+                out.append(f"| {LABELS[m]} | {label(m, params)} | " + " | ".join(cells) + " |")
+        out.append("")
+    return out
+
+
+def cmd_tables(path: Path) -> None:
+    report = json.loads(OUT.read_text(encoding="utf-8"))
+    lines = ["## Best settings", ""] + best_tables(report) + ["## Ranking", ""] + ranking_tables(report)
+    for v in VENUES:
+        lines += [f"## Per size, {v}", ""] + size_table(report, v) + [""]
+    for m in METHODS:
+        for v in VENUES:
+            lines += [f"## {LABELS[m]}, {v}: best settings (all seeds)", ""] + method_table(report, v, m) + [""]
+    lines += ["## Timing", ""] + timing_table(report)
+    lines += ["## Appendix", ""] + appendix(report)
+    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("cmd", choices=("record", "score", "time", "report", "all"))
+    ap.add_argument("cmd", choices=("record", "score", "time", "report", "tables", "all"))
+    ap.add_argument("--tables-out", type=Path, default=WORKDIR / "tables.md")
     ap.add_argument("--venues", default=",".join(VENUES))
     ap.add_argument("--methods", default=",".join(METHODS))
     ap.add_argument("--jobs", type=int, default=MAX_JOBS)
@@ -682,6 +883,8 @@ def main(argv=None) -> int:
         cmd_time(venues, methods)
     if a.cmd in ("report", "all"):
         cmd_report(a.no_charts)
+    if a.cmd in ("tables", "all"):
+        cmd_tables(a.tables_out)
     return 0
 
 
