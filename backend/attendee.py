@@ -243,25 +243,26 @@ class DemoHub:
         booths that stay, new booths get new codes (removed booths' codes stop working). With background the ended
         events' reports are written on a worker thread (report_threads), so the switch does not stall the stream."""
         _, writers = self.end_live_events(now, by="layout", defer=True)
-        if writers and background:
-            def run() -> None:
-                for mode, eid, write in writers:
-                    try:
-                        write()
-                    except Exception:
-                        log.exception("Writing the %s event %s reports after a layout switch failed", mode, eid)
-            t = threading.Thread(target=run, name="layout-switch-reports", daemon=False)
-            self.report_threads = [x for x in getattr(self, "report_threads", []) if x.is_alive()] + [t]
-            t.start()
-        else:
+
+        def finish() -> None:   # the ended events' reports, then the old reports beyond the newest 5 are deleted
             for mode, eid, write in writers:
                 try:
                     write()
                 except Exception:
-                    log.exception("Ending the %s event %s (layout) failed", mode, eid)
+                    log.exception("Writing the %s event %s reports after a layout switch failed", mode, eid)
+            for mode in MODES:
+                try:
+                    self.archive.prune(mode, keep=5)
+                except OSError:
+                    log.exception("Pruning old %s reports failed", mode)
         for mode in MODES:
             self._states[mode].store.clear()
-            self.archive.prune(mode, keep=5)
+        if background:          # deleting old report folders alone took ~3 s on the event loop
+            t = threading.Thread(target=finish, name="layout-switch-reports", daemon=False)
+            self.report_threads = [x for x in getattr(self, "report_threads", []) if x.is_alive()] + [t]
+            t.start()
+        else:
+            finish()
         self.venue = venue
         self.layout = layout
         self.max_people = self._layout_max(venue, layout)
