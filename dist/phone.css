@@ -187,3 +187,6 @@ html.ph-page,html.ph-page body{height:100%;margin:0;background:var(--navy)}
 .pm-axis.lx-door-label{font-size:24px;fill:#0E9488;font-weight:650}
 .lx-entrance .pm-axis.lx-door-label{fill:#15803D}
 .lx-exit .pm-axis.lx-door-label{fill:#C2410C}
+.pm-outside{fill:#DDE3EB}
+.ph-zoom{display:block;margin:6px auto 2px;border:1px solid var(--ph-line);background:#fff;color:#2563EB;border-radius:20px;padding:4px 12px;font-size:12px;font-weight:600}
+.ph-zoom[hidden]{display:none}

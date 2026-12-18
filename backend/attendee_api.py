@@ -355,6 +355,8 @@ def venue_json(hub: DemoHub) -> dict:
     rect = lambda r: [r.x0, r.y0, r.x1, r.y1]  # noqa: E731
     return {
         "name": v.name,
+        "layout": hub.layout,
+        "rev": getattr(hub, "venue_rev", 0),      # the layout counter the frames carry: a page redraws when it changes
         "room": {"width": v.width, "depth": v.depth},
         "door": list(v.door),
         "doors": [dict(d.to_json(), segment=list(d.segment)) for d in v.doors],

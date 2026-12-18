@@ -710,7 +710,7 @@ class DemoHub:
         reviews, photos = st.store.reviews(), st.store.photos()
         tags = set(ev.people)
         report = event_report(ev, now, venue=self.venue, event_id=st.event_id, mode=self.mode,
-                              reviews=reviews, photos=photos, talks=self.talk_windows(ev, now))
+                              reviews=reviews, photos=photos, talks=self.talk_windows(ev, now), layout_name=self.layout)
         if self._check_private(report, tags, "event"):
             self.archive.write(self.mode, st.event_id, "event", report)
         for b in self.venue.booths:
@@ -1045,6 +1045,7 @@ class DemoHub:
             "type": "full",
             "mode": self.mode,
             "venue_rev": getattr(self, "venue_rev", 0),
+            "layout": self.layout,
             "sources": dict(self.sources),
             "auto_reset": self.auto_reset,
             "noise": self.noise,

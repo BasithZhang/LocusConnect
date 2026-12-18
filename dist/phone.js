@@ -12,7 +12,7 @@
   const fin = v => typeof v === 'number' && Number.isFinite(v);
   const clock = t => fin(t) ? new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
   const clockS = t => fin(t) ? new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
-  const S = 100;                                   // SVG user units per metre
+  let S = 100;                                     // SVG user units per metre (30 on a big venue: venue-mini.js)
   const u = m => Math.round(m * S * 10) / 10;
   const MAX_TEXT = 280;
   const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
@@ -52,6 +52,7 @@
       tags: f.me ? [f.me] : [], events: f.events || [], booths: f.booths || [], feed: f.feed || [],
       mode: f.mode, noise: f.noise, sources: f.sources || {}, room: f.room || null, event: f.event || null,
       summary: f.summary || null, clock: f.clock || null, speed: f.speed || 1,
+      layout: f.layout || null, venue_rev: f.layout ? f.layout.rev : undefined,
     };
   }
   function ownSource(getTag) {
@@ -94,7 +95,7 @@
       const load = async () => {
         if (closed) return;
         try {
-          const r = await fetch('/api/demo/venue');
+          const r = await fetch('/api/demo/venue', { cache: 'no-store' });
           if (!r.ok) throw new Error('HTTP ' + r.status);
           resolve(await r.json());
         } catch (_) {
@@ -187,6 +188,7 @@
   function mountPhone(container, options) {
     const opts = options || {};
     const standalone = !!opts.standalone;
+    const MM = window.LocusMiniMap;
     const id = 'ph' + (++seq);
     const st = {
       venue: null,
@@ -230,7 +232,8 @@
         '<p class="ph-ended" role="status" hidden></p>' +
         '<div class="ph-body">' +
           '<section class="ph-view ph-v-map" aria-label="Map">' +
-            '<div class="ph-mapbox"><svg class="ph-map" viewBox="-25 -45 950 770" role="img" aria-label="Venue map: tap a booth to open it"></svg></div>' +
+            '<div class="ph-mapbox"><svg class="ph-map" viewBox="-25 -45 950 770" role="img" aria-label="Venue map: tap a booth to open it"></svg>' +
+              '<button type="button" class="ph-zoom" hidden></button></div>' +
             '<p class="ph-fix"></p>' +
             '<div class="ph-move"><label class="ph-move-label"><input type="checkbox" class="ph-move-cb"> Move me</label>' +
               '<small class="ph-move-note"></small></div>' +
@@ -253,7 +256,7 @@
     const q = sel => root.querySelector(sel);
     const el = {
       venue: q('.ph-venue'), who: q('.ph-who'), mode: q('.ph-mode'), simchip: q('.ph-simchip'), conn: q('.ph-conn'),
-      map: q('.ph-map'), fix: q('.ph-fix'), near: q('.ph-near'), body: q('.ph-body'),
+      map: q('.ph-map'), zoom: q('.ph-zoom'), fix: q('.ph-fix'), near: q('.ph-near'), body: q('.ph-body'),
       vMap: q('.ph-v-map'), vBooth: q('.ph-v-booth'), vVisits: q('.ph-v-visits'), vPicker: q('.ph-v-picker'),
       toast: q('.ph-toast'), badge: q('.ph-badge'), moveCb: q('.ph-move-cb'), moveNote: q('.ph-move-note'),
       vRoom: q('.ph-v-room'), vSummary: q('.ph-v-summary'), noise: q('.ph-noise'), ended: q('.ph-ended'),
@@ -355,7 +358,27 @@
       if (now - lastDraw >= 200) { lastDraw = now; clearTimeout(drawTimer); drawTimer = 0; render(); return; }
       if (!drawTimer) drawTimer = setTimeout(() => { drawTimer = 0; lastDraw = performance.now(); render(); }, 200 - (now - lastDraw) + 5);
     }
+    // The organizer switched layout (Edit layout / Use this layout): load the new venue and redraw, no reload needed.
+    // Every frame carries the layout counter; the venue says which counter it was loaded at.
+    let venueTry = 0, venueLoading = false;
+    async function reloadVenue() {
+      if (venueLoading || Date.now() - venueTry < 1500) return;
+      venueLoading = true; venueTry = Date.now();
+      try {
+        const r = await fetch('/api/demo/venue', { cache: 'no-store' });
+        if (r.ok) {
+          const v = await r.json();
+          st.venue = v; mapBuilt = false; mapKey = ''; nearKey = '';
+          st.visited = new Set([...st.visited].filter(bid => booth(bid)));
+          if ((st.view === 'booth' && !booth(st.open)) || st.view === 'visits') setView('map');
+          st.open = booth(st.open) ? st.open : null;
+          render();
+        }
+      } catch (_) { /* the next frame tries again */ }
+      venueLoading = false;
+    }
     function onFrame(snap) {
+      if (st.venue && snap.venue_rev !== undefined && st.venue.rev !== undefined && snap.venue_rev !== st.venue.rev) reloadVenue();
       if (st.mode !== null && snap.mode !== st.mode) { resetSession(); toast('Switched to ' + (MODE_LABEL[snap.mode] || snap.mode) + '.'); }
       st.mode = snap.mode;
       const evId = snap.event ? snap.event.id || null : null;
@@ -451,6 +474,7 @@
 
     // map: static parts once per venue, then the dot and booth states per frame
     let mapBuilt = false, mapKey = '', nearKey = '', hotKey = '';
+    let mapBig = false, mapM = null, win = null, vbKey = '', zoomNear = true;
     function renderHots() {
       const hots = (st.snap && st.snap.room && st.snap.room.hotspots) || [];
       const k = JSON.stringify(hots.map(h => [h.booth_id, h.outline]));
@@ -462,43 +486,34 @@
     }
     function buildMap() {
       const v = st.venue;
-      const W = v.room.width, D = v.room.depth;
-      el.map.setAttribute('viewBox', [-25, -45, u(W) + 50, u(D) + 70].join(' '));
-      let g = '<rect x="0" y="0" width="' + u(W) + '" height="' + u(D) + '" rx="8" class="pm-floor"/>';
-      const tables = new Set(v.booths.map(b => b.table.join(',')));
-      const elements = new Set((v.closed || []).concat(v.blocks || []).map(r => r.join(',')));
-      for (const o of v.obstacles || []) {
-        if (tables.has(o.join(',')) || elements.has(o.join(','))) continue;
-        g += '<rect x="' + u(o[0]) + '" y="' + u(o[1]) + '" width="' + u(o[2] - o[0]) + '" height="' + u(o[3] - o[1]) + '" rx="5" class="pm-stage"/>' +
-          '<text x="' + u((o[0] + o[2]) / 2) + '" y="' + (u((o[1] + o[3]) / 2) + 8) + '" text-anchor="middle" class="pm-stage-label">STAGE</text>';
-      }
-      if (window.LocusLayoutDraw) {   // doors (by role), barriers, closed areas and obstacles; an exit badge on each exit
-        g += LocusLayoutDraw.marks(v, W, D, u, { prefix: 'pm', phone: true });
-        for (const d of LocusLayoutDraw.doorsOf(v, W, D)) {
-          if (d.role === 'entrance') continue;
-          const rot = { top: 0, bottom: 180, left: -90, right: 90 }[d.wall];
-          g += '<g class="pm-exit" transform="translate(' + u(d.mid[0]) + ' ' + u(d.mid[1]) + ') rotate(' + rot + ')"><title>Exit</title><circle r="13"/><path d="M0 9V-6M-6 0l6-6 6 6"/></g>';
-        }
-      }
-      for (const b of v.booths) {
-        const [a0, a1, a2, a3] = b.area, [t0, t1, t2, t3] = b.table;
-        const cx = u((t0 + t2) / 2), cy = u((t1 + t3) / 2), tall = (t3 - t1) > (t2 - t0);
-        const label = String(b.name).split(/\s+/)[0];
-        const room = u(Math.max(t2 - t0, t3 - t1)) - 14;
-        const size = Math.max(18, Math.min(34, room / (0.6 * Math.max(4, label.length))));
-        g += '<g class="pm-booth" data-booth="' + esc(b.id) + '" role="button" tabindex="0" aria-label="' + esc(b.name) + '">' +
-          '<rect x="' + u(a0) + '" y="' + u(a1) + '" width="' + u(a2 - a0) + '" height="' + u(a3 - a1) + '" rx="10" class="pm-area"/>' +
-          '<rect x="' + u(t0) + '" y="' + u(t1) + '" width="' + u(t2 - t0) + '" height="' + u(t3 - t1) + '" rx="7" class="pm-table"/>' +
-          '<text transform="translate(' + cx + ' ' + cy + ')' + (tall ? ' rotate(-90)' : '') + '" y="' + Math.round(size * 0.35) + '" text-anchor="middle" class="pm-label" style="font-size:' + size.toFixed(1) + 'px">' + esc(label) + '</text>' +
-          '<g class="pm-check" transform="translate(' + (u(t2) - 4) + ' ' + (u(t1) + 4) + ')"><circle r="17"/><path d="M-8 0l5 5 10-10"/></g>' +
-          '</g>';
-      }
+      const m = MM.metrics(v);
+      S = m.S;
+      mapBig = m.big; mapM = m; win = null; vbKey = '';
+      el.map.setAttribute('viewBox', MM.wholeBox(m).join(' '));
+      let g = MM.floor(v, m) + MM.booths(v, m, { interactive: true });
       g += '<g class="pm-hots"></g>';
       g += '<g class="pm-me" hidden><circle r="46" class="pm-pulse"/><circle r="20" class="pm-dot"/></g>';
       el.map.innerHTML = g;
       el.venue.textContent = v.name || 'Tech Expo';
+      el.zoom.hidden = !mapBig;
       mapBuilt = true;
       hotKey = '';
+    }
+    // a big venue: a window of 40 m that follows the visitor (re-centred when they near its edge), or the whole ground
+    function placeView(dp) {
+      if (!mapBig) return 1;
+      const m = mapM;
+      let box;
+      if (!zoomNear || !dp) box = MM.wholeBox(m);
+      else {
+        const half = MM.WIN_M / 2;
+        if (!win || Math.abs(dp[0] - win[0]) > 0.3 * MM.WIN_M || Math.abs(dp[1] - win[1]) > 0.25 * MM.WIN_M) win = [dp[0], dp[1]];
+        box = MM.windowBox(m, win[0], win[1]);
+      }
+      const k = box.join(' ');
+      if (k !== vbKey) { vbKey = k; el.map.setAttribute('viewBox', k); }
+      el.zoom.textContent = zoomNear ? 'Show the whole ground' : 'Zoom to me';
+      return MM.dotScale(m, box);
     }
     function renderMap() {
       if (!mapBuilt) buildMap();
@@ -506,9 +521,10 @@
       const dot = el.map.querySelector('.pm-me');
       const lp = st.move && TT() && st.tag ? TT().get(st.tag) : null;     // while moving, the dot follows the finger
       const dp = lp || p;
+      const z = placeView(dp);                                   // 1 in a room; on a big venue the dot keeps its on-screen size
       if (dp) {
         dot.removeAttribute('hidden');
-        dot.setAttribute('transform', 'translate(' + u(dp[0]) + ' ' + u(dp[1]) + ')');
+        dot.setAttribute('transform', 'translate(' + u(dp[0]) + ' ' + u(dp[1]) + ')' + (z !== 1 ? ' scale(' + z.toFixed(2) + ')' : ''));
         dot.classList.toggle('is-sim', !!t && t.kind === 'simulated');
       } else dot.setAttribute('hidden', '');
       renderHots();
@@ -842,6 +858,7 @@
     el.map.addEventListener('pointerup', endMove);
     el.map.addEventListener('pointercancel', endMove);
     el.map.addEventListener('lostpointercapture', endMove);
+    el.zoom.addEventListener('click', () => { zoomNear = !zoomNear; win = null; renderMap(); });
     el.moveCb.addEventListener('change', () => { if (el.moveCb.checked) startMove(false); else { stopMove(); render(); } });
 
     // ------------------------------------------------ actions
