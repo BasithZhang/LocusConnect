@@ -216,6 +216,8 @@ class DemoVenue:
     closed: tuple[Rect, ...] = ()                                 # cordoned-off areas
     blocks: tuple[Rect, ...] = ()                                 # obstacle elements (pillars, equipment)
     stage: Rect | None = None
+    stage_name: str = ""                                          # room.json "stage_name" (optional)
+    areas: tuple[tuple[str, Rect], ...] = ()                      # named walkable areas (room.json "areas", optional)
 
     def __post_init__(self):
         if not self.doors:
@@ -312,6 +314,35 @@ def _door_of(raw: dict, w: float, d: float) -> Door:
 def nearest_booth(venue: DemoVenue, x: float, y: float) -> str:
     """The booth whose presence strip is nearest to (x, y); ties go to the first booth."""
     return min(venue.booths, key=lambda b: b.area.distance_outside(x, y)).id
+
+
+def door_name(venue: DemoVenue, i: int) -> str:
+    """A door as the organizer reads it: 'Entrance 2', 'Exit 1', or 'Door' / 'Door 2' for an in-and-out door."""
+    d = venue.doors[i]
+    if d.role == "both":
+        return door_label(venue, i)
+    same = [j for j, o in enumerate(venue.doors) if o.role == d.role]
+    word = "Entrance" if d.role == "entrance" else "Exit"
+    return word if len(same) == 1 else f"{word} {same.index(i) + 1}"
+
+
+def place_name(venue: DemoVenue, x: float, y: float) -> tuple[str, str]:
+    """(name, kind) of the place nearest to (x, y) for an alert: the booth whose presence strip holds the point, else
+    the nearest booth strip, door, stage or named area (kind "booth" / "door" / "stage" / "area")."""
+    best = (math.inf, "", "")
+    for b in venue.booths:
+        d = b.area.distance_outside(x, y)
+        if d == 0.0:
+            return b.name, "booth"
+        best = min(best, (d, b.name, "booth"), key=lambda c: c[0])
+    for i, door in enumerate(venue.doors):
+        best = min(best, (door.distance(x, y), door_name(venue, i), "door"), key=lambda c: c[0])
+    if venue.stage is not None:
+        best = min(best, (venue.stage.distance_outside(x, y), venue.stage_name or "Stage", "stage"),
+                   key=lambda c: c[0])
+    for name, r in venue.areas:
+        best = min(best, (r.distance_outside(x, y), name, "area"), key=lambda c: c[0])
+    return best[1], best[2]
 
 
 def room_stage(room: dict):

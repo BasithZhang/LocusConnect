@@ -25,7 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from backend.attendee_store import ModeStore
 from backend.crowd_rules import LEVEL_SHARES, level_counts
 from backend import alignment as uwb_alignment
-from backend.demo_venue import ROOT, DemoVenue, nearest_booth  # noqa: F401  (re-exported)
+from backend.demo_venue import ROOT, DemoVenue, nearest_booth, place_name  # noqa: F401  (re-exported)
 from backend.density import DEFAULT_METHOD, DEFAULT_THRESHOLD, LIVE_METHODS, LABELS, THRESHOLD_RANGE, Result, make_method
 from backend.density_alerts import AlertEvent, AlertTracker
 from backend.density_score import Agreement, reference_density, reference_hotspots, reference_tracker
@@ -897,14 +897,27 @@ class DemoHub:
         return {"followed": followed,
                 "crowd": {"cell": 0.5, "grid": [[round(v, 2) for v in row] for row in crowd]}}
 
-    def _density(self) -> dict:
+    def _alert_items(self, now: float) -> list[dict]:
+        """The crowding alerts now (organizer only): where (the nearest booth, door, stage or area), how dense, how
+        many people and for how long (hub clock), for the map outlines and the organizer's alert banner."""
+        v = self.venue
+        r3 = lambda a: round(a, 3)  # noqa: E731
+        out = []
+        for tr in self._st.alerts.alerting():
+            h = tr.hotspot
+            where, kind = place_name(v, h.x, h.y)
+            since = tr.episode.start
+            out.append({"id": tr.id, "x": r3(h.x), "y": r3(h.y), "people": h.people,
+                        "density": round(h.density, 2), "outline": [[r3(x), r3(y)] for x, y in h.outline],
+                        "booth_id": nearest_booth(v, h.x, h.y), "since": since, "where": where, "where_kind": kind,
+                        "for_s": round(max(0.0, now - since), 1) if since is not None else 0.0})
+        return out
+
+    def _density(self, now: float) -> dict:
         st, v = self._st, self.venue
         r3 = lambda a: round(a, 3)  # noqa: E731
         res = st.density
-        alerts = [{"id": tr.id, "x": r3(tr.hotspot.x), "y": r3(tr.hotspot.y), "people": tr.hotspot.people,
-                   "density": round(tr.hotspot.density, 2), "outline": [[r3(x), r3(y)] for x, y in tr.hotspot.outline],
-                   "booth_id": nearest_booth(v, tr.hotspot.x, tr.hotspot.y), "since": tr.episode.start}
-                  for tr in st.alerts.alerting()]
+        alerts = self._alert_items(now)
         events = [{"kind": e.kind, "id": e.id, "t": e.t, "x": r3(e.x), "y": r3(e.y), "people": e.people,
                    "density": round(e.density, 2), "booth_id": nearest_booth(v, e.x, e.y)}
                   for e in st.density_events]
@@ -953,11 +966,7 @@ class DemoHub:
         last full snapshot (keys absent here keep their last value; "density" is merged key by key)."""
         st = self._st
         r3 = lambda a: round(a, 3)  # noqa: E731
-        alerts = [{"id": tr.id, "x": r3(tr.hotspot.x), "y": r3(tr.hotspot.y), "people": tr.hotspot.people,
-                   "density": round(tr.hotspot.density, 2),
-                   "outline": [[r3(x), r3(y)] for x, y in tr.hotspot.outline],
-                   "booth_id": nearest_booth(self.venue, tr.hotspot.x, tr.hotspot.y), "since": tr.episode.start}
-                  for tr in st.alerts.alerting()]
+        alerts = self._alert_items(now)
         events = [{"kind": e.kind, "id": e.id, "t": e.t, "x": r3(e.x), "y": r3(e.y), "people": e.people,
                    "density": round(e.density, 2), "booth_id": nearest_booth(self.venue, e.x, e.y)}
                   for e in st.density_events]
@@ -976,7 +985,7 @@ class DemoHub:
         stats = ev.live(now)
         env = stats.pop("env")
         env["assumptions"] = ev.air.assumptions()
-        density = self._density()
+        density = self._density(now)
         n_fixes = sum(1 for t in tags if t["x"] is not None)
         items: dict[str, list[dict]] = {}
         for r in st.store.reviews() + st.store.photos():

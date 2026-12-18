@@ -72,6 +72,12 @@ Immersa XR, ChipCraft Labs, NestSense IoT, GreenCompute and Startup Alley. The v
   kept) and restarts the live crowd at the door of the chosen layout. Without a `startup` booth nobody comes for the
   talks. `LOCUSCONNECT_LAYOUT=<name>` starts the server on a saved layout; `LOCUSCONNECT_LAYOUTS_DIR` saves layouts
   elsewhere. Big outdoor venues are planned in the Studio (`Simulation/venue-sim`).
+- **Crowding alert banner** (organizer only). While a density alert is on (a hotspot at or above **Alert at** for 2 s;
+  it clears after 3 s below), a banner across the top of the map says **Crowded** near the nearest booth, door, stage
+  or area, with the density in people/m², the people in it and how long it has lasted. **Show on map** rings the
+  hotspot. With several alerts it shows the densest and "+N more"; orange, red at 1.5 x Alert at or more. When the
+  last one clears it says **Cleared** for 5 s. An estimated CO₂ alert is a second line. It works in Simulation,
+  Real-time and Presentation. Phones and exhibitor pages never get it (no positions or tag ids).
 - **Heatmap:** **Followed person** (where the person selected under **Follow** has been), **Crowd** (density of
   everyone) or **Off**. Trails are kept 30 minutes.
 - **Phone.** The phone panel on the page follows the selected tag. `/phone.html` is the same phone view as a stand-alone
