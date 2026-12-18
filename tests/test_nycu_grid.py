@@ -39,6 +39,7 @@ def test_grid_has_79_booths_in_lettered_blocks():
         assert len({b.category for b in bs}) == 1 and f"block-{k.lower()}" in bs[0].tags
     zones = [n for n, _ in v.areas if n.startswith("Block ")]
     assert [z.split(" ")[1] for z in zones] == list("ABCDEFGHI")
+    assert [n for n, _ in v.zones] == zones and load_venue().zones == ()    # labelled on the organizer's map
 
 
 def test_doors_are_the_five_entrances_and_five_exits_on_the_outline():

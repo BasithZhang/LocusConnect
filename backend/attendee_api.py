@@ -383,6 +383,7 @@ def venue_json(hub: DemoHub) -> dict:
         "attribution": v.attribution,
         "outdoor": v.outdoor,
         "edit": v.edit,
+        "zones": [{"name": n, "rect": rect(r)} for n, r in v.zones],   # blocks of booths (the expo): map labels
     }
 
 

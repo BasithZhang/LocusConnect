@@ -725,6 +725,7 @@
  "areas": [
   {
    "name": "Block A · Welcome",
+   "zone": true,
    "rect": [
     141.8,
     8.3,
@@ -734,6 +735,7 @@
   },
   {
    "name": "Block B · Startups",
+   "zone": true,
    "rect": [
     147.9,
     19.4,
@@ -743,6 +745,7 @@
   },
   {
    "name": "Block C · Research labs",
+   "zone": true,
    "rect": [
     141.7,
     36.6,
@@ -752,6 +755,7 @@
   },
   {
    "name": "Block D · Departments",
+   "zone": true,
    "rect": [
     129.5,
     53.8,
@@ -761,6 +765,7 @@
   },
   {
    "name": "Block E · Clubs",
+   "zone": true,
    "rect": [
     129.5,
     71.0,
@@ -770,6 +775,7 @@
   },
   {
    "name": "Block F · Food court",
+   "zone": true,
    "rect": [
     112.3,
     88.2,
@@ -779,6 +785,7 @@
   },
   {
    "name": "Block G · Drinks & desserts",
+   "zone": true,
    "rect": [
     123.3,
     105.4,
@@ -788,6 +795,7 @@
   },
   {
    "name": "Block H · Games & fun",
+   "zone": true,
    "rect": [
     4.7,
     94.1,
@@ -797,6 +805,7 @@
   },
   {
    "name": "Block I · Crafts & shop",
+   "zone": true,
    "rect": [
     4.6,
     105.2,

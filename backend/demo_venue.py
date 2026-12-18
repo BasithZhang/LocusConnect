@@ -249,6 +249,8 @@ class DemoVenue:
     stage: Rect | None = None
     stage_name: str = ""                                          # room.json "stage_name" (optional)
     areas: tuple[tuple[str, Rect], ...] = ()                      # named walkable areas (room.json "areas", optional)
+    zones: tuple[tuple[str, Rect], ...] = ()                      # the areas marked "zone": true (blocks of booths),
+                                                                  # labelled on the organizer's map
     # A polygon venue (room.json "walkable"): the outline and holes, and the parts of the width x depth box that are
     # not walkable as rectangles (`outside`, also in `obstacles`, so every rectangle-based part excludes them).
     walkable: tuple | None = None                                 # (outer ring, (hole rings...)) or None: the box
@@ -452,6 +454,8 @@ def load_venue(name: str = "classroom_9x7", folder: Path | None = None) -> DemoV
         height=_height(room.get("height", 3.0)),
         stage_name=str(room.get("stage_name", "")),
         areas=tuple((str(a["name"]), Rect(*(float(v) for v in a["rect"]))) for a in room.get("areas") or []),
+        zones=tuple((str(a["name"]), Rect(*(float(v) for v in a["rect"]))) for a in room.get("areas") or []
+                    if a.get("zone") is True),
         walkable=walkable, outside=outside,
         buildings=tuple(tuple((float(p[0]), float(p[1])) for p in b) for b in room.get("buildings") or []),
         attribution=str(room.get("attribution", "")),

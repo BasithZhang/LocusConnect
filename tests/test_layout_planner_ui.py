@@ -281,6 +281,8 @@ def test_expo_booth_rows_on_the_organizer_map_and_in_edit_layout(server, page):
         page.goto(f"{base}/#demo")
         page.wait_for_function("document.querySelectorAll('#demo-l-base .dm-building').length >= 5", timeout=15000)
         assert page.locator("#demo-l-base .lx-door-g").count() == 10
+        zones = page.locator("#demo-l-base .dm-zone").all_text_contents()
+        assert len(zones) == 9 and zones[2] == "Block C · Research labs"     # the blocks are labelled
         page.wait_for_function("document.body.textContent.includes('C41 · ')", timeout=10000)
         page.locator("#demo-edit-layout").click()
         page.wait_for_function("LocusLayoutPlanner.plan && LocusLayoutPlanner.plan.edit === 'booths'", timeout=10000)

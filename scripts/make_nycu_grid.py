@@ -18,8 +18,8 @@ tables touch, or that stand in the same row less than BLOCK_GAP_M apart, form a 
 east first, north to south (A-G), then the two west rows (H, I). Each booth keeps venue-sim's number and is named
 "<block><number> · <name>" (venue-sim booth_41 in Block C is "C41 · ..."), so booth lists, alerts and reports carry
 the zone, and the numbers match venue-sim's maps, without a new field the phone and exhibitor pages would need to
-learn. Each block is also a named area of room.json "areas" (the block and half the aisle around it), so an alert
-between booths reads "Crowded near Block F · Food court". The doors keep venue-sim's order, so "Entrance 3" is its
+learn. Each block is also a named area of room.json "areas" (the block and half the aisle around it, "zone": true),
+so an alert between booths reads "Crowded near Block F · Food court" and the organizer's map labels the block. The doors keep venue-sim's order, so "Entrance 3" is its
 In 3 and "Exit 4" its Out 4. The stage's audience area is the ground within AUDIENCE_M of the stage, like
 venue-sim's (a rectangle here).
 """
@@ -175,7 +175,7 @@ def main(argv=None) -> None:
         for k, i in enumerate(sorted(idx)):
             letter_of[i] = (letter, k)
         bb = _bb(tables, idx)
-        areas.append({"name": f"Block {letter} · {theme}",
+        areas.append({"name": f"Block {letter} · {theme}", "zone": True,
                       "rect": [r1(max(0.0, bb[0] - AISLE_HALF_M)), r1(max(0.0, bb[1] - AISLE_HALF_M)),
                                r1(min(W, bb[2] + AISLE_HALF_M)), r1(min(D, bb[3] + AISLE_HALF_M))]})
 
