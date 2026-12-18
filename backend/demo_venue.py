@@ -42,6 +42,24 @@ class Rect:
         return math.hypot(dx, dy)
 
 
+class RectIndex:
+    """Which of many rectangles can lie within `reach` of a point: a bucket grid of `cell` m, each rectangle listed in
+    every bucket its rectangle grown by `reach` touches. near(x, y) gives keys in the order they were given, a superset
+    of those within reach: a key not listed is more than `reach` from the point. With 80 booths, presence and booth
+    stats check the few booths near a person instead of all of them, every frame."""
+
+    def __init__(self, items, reach: float = 0.0, cell: float = 4.0):
+        self.cell = float(cell)
+        self._cells: dict[tuple[int, int], list] = {}
+        for key, r in items:
+            for cx in range(math.floor((r.x0 - reach) / cell), math.floor((r.x1 + reach) / cell) + 1):
+                for cy in range(math.floor((r.y0 - reach) / cell), math.floor((r.y1 + reach) / cell) + 1):
+                    self._cells.setdefault((cx, cy), []).append(key)
+
+    def near(self, x: float, y: float):
+        return self._cells.get((math.floor(x / self.cell), math.floor(y / self.cell)), ())
+
+
 ALIGN_LIMIT_M = 100.0
 SCALE_RANGE = (0.5, 2.0)
 
@@ -231,6 +249,8 @@ class DemoVenue:
     stage: Rect | None = None
     stage_name: str = ""                                          # room.json "stage_name" (optional)
     areas: tuple[tuple[str, Rect], ...] = ()                      # named walkable areas (room.json "areas", optional)
+    zones: tuple[tuple[str, Rect], ...] = ()                      # the areas marked "zone": true (blocks of booths),
+                                                                  # labelled on the organizer's map
     # A polygon venue (room.json "walkable"): the outline and holes, and the parts of the width x depth box that are
     # not walkable as rectangles (`outside`, also in `obstacles`, so every rectangle-based part excludes them).
     walkable: tuple | None = None                                 # (outer ring, (hole rings...)) or None: the box
@@ -434,6 +454,8 @@ def load_venue(name: str = "classroom_9x7", folder: Path | None = None) -> DemoV
         height=_height(room.get("height", 3.0)),
         stage_name=str(room.get("stage_name", "")),
         areas=tuple((str(a["name"]), Rect(*(float(v) for v in a["rect"]))) for a in room.get("areas") or []),
+        zones=tuple((str(a["name"]), Rect(*(float(v) for v in a["rect"]))) for a in room.get("areas") or []
+                    if a.get("zone") is True),
         walkable=walkable, outside=outside,
         buildings=tuple(tuple((float(p[0]), float(p[1])) for p in b) for b in room.get("buildings") or []),
         attribution=str(room.get("attribution", "")),

@@ -759,6 +759,11 @@
       if (v.attribution) base += '<text x="' + u(W) + '" y="' + (by + 2) + '" text-anchor="end" class="dm-axis dm-credit">© OpenStreetMap contributors</text>';
     }
     if (window.LocusLayoutDraw) base += LocusLayoutDraw.marks(v, W, D, u, { prefix: 'dm', k: 100 / S });   // doors, barriers, closed areas, obstacles
+    for (const z of v.zones || []) {    // blocks of booths (the expo): the name in the walkway above the block
+      const [x0, y0, x1] = z.rect;
+      base += '<text x="' + u((x0 + x1) / 2) + '" y="' + u(y0 + 1.3) + '" text-anchor="middle" dominant-baseline="middle" class="dm-zone">' +
+        esc(z.name) + '</text>';
+    }
     // the room's size: in a corner whose wall half holds no door label (top right, top left, bottom right, bottom left)
     const ds = window.LocusLayoutDraw ? LocusLayoutDraw.doorsOf(v, W, D) : [];
     const taken = (wall, right) => ds.some(d => d.wall === wall && (right ? d.b > W / 2 : d.a < W / 2));
@@ -780,7 +785,7 @@
     }
     for (const b of v.booths) {
       const [x0, y0, x1, y1] = b.table;
-      const cx = u((x0 + x1) / 2), cy = u((y0 + y1) / 2), tall = (y1 - y0) > (x1 - x0);
+      const cx = u((x0 + x1) / 2), cy = u((y0 + y1) / 2), tall = (y1 - y0) > (x1 - x0) + 1e-6;   // a square table stays level
       const room = u(Math.max(x1 - x0, y1 - y0)) - 12;
       fur += '<g data-booth="' + esc(b.id) + '"><title>' + esc(b.name) + ' · ' + esc(b.category_label) + '</title>' +
         '<rect x="' + u(x0) + '" y="' + u(y0) + '" width="' + u(x1 - x0) + '" height="' + u(y1 - y0) + '" rx="5" class="dm-table"/>' +
@@ -797,8 +802,11 @@
   }
 
   // a label that is squeezed (never overflows its table) when the estimated width is too long
+  // a name like "C41 · Robotics Lab" (the expo's numbered booths) keeps only "C41" when the whole name would be tiny
   function fitText(text, y, cls, size, room) {
-    return '<text y="' + y + '" text-anchor="middle" class="' + cls + '" data-room="' + Math.round(room) + '">' + esc(text) + '</text>';
+    const i = String(text).indexOf(' · ');
+    const short = i > 0 ? ' data-short="' + esc(String(text).slice(0, i)) + '"' : '';
+    return '<text y="' + y + '" text-anchor="middle" class="' + cls + '" data-room="' + Math.round(room) + '"' + short + '>' + esc(text) + '</text>';
   }
   // squeeze a label only when its measured width is wider than its table (needs the page to be visible)
   let labelsFitted = false;
@@ -807,9 +815,13 @@
     const texts = $('demo-l-furniture').querySelectorAll('text[data-room]');   // font-size is in SVG user units
     if (!texts.length) return;
     for (const t of texts) {
-      const w = t.getComputedTextLength();
+      let w = t.getComputedTextLength();
       if (!w) return;                       // not laid out yet: try again on the next frame
       const room = Number(t.getAttribute('data-room'));
+      if (w > 2 * room && t.dataset.short) {   // under half size: the booth number alone, readable
+        t.textContent = t.dataset.short;
+        w = t.getComputedTextLength();
+      }
       if (w > room) {                       // shrink the font (squeezing glyphs looks broken in rotated text)
         const size = parseFloat(getComputedStyle(t).fontSize) || 20;
         t.style.fontSize = (size * room / w).toFixed(1) + 'px';

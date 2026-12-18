@@ -21,7 +21,7 @@ import math
 
 from backend import svg_charts as ch
 from backend.crowd_rules import PITCH_BOOTH
-from backend.demo_venue import door_label, nearest_booth
+from backend.demo_venue import RectIndex, door_label, nearest_booth
 from backend.event_stats import DOOR_JAM_N, DOOR_QUEUE_M, NEAR_STUCK_S, SAMPLE_S, STUCK_S, EventStats
 from backend.layout_planner import AISLE_MIN_M, check, plan_of
 from backend.reports import aisle_cells, bottleneck_cells, regions
@@ -61,21 +61,56 @@ def _dur(s: float) -> str:
 
 # ------------------------------------------------------------------ geometry
 
+def _edge(venue) -> str:
+    """The venue's boundary as a report names it: an outdoor ground has an edge, a room a wall."""
+    return "the ground's edge" if getattr(venue, "outdoor", False) else "the wall"
+
+
+class _Solids:
+    """A venue's rectangles in RectIndex buckets, for _blocker: the analysis scans thousands of points across the
+    aisles, and on a ground with 80 booths checking every rectangle at each point took seconds."""
+
+    def __init__(self, venue):
+        self.venue = venue
+        self.outside = RectIndex([(o, o) for o in getattr(venue, "outside", ())])
+        self.tables = RectIndex([(b, b.table) for b in venue.booths])
+        self.closed = RectIndex([(o, o) for o in getattr(venue, "closed", ())])
+        self.blocks = RectIndex([(o, o) for o in getattr(venue, "blocks", ())])
+        self.obstacles = RectIndex([(o, o) for o in venue.obstacles])
+        self.areas = RectIndex([(b, b.area) for b in venue.booths])
+
+
+_SOLIDS: list[_Solids] = []          # the last few venues analysed (a venue is not hashable)
+
+
+def _solids(venue) -> _Solids:
+    for s in _SOLIDS:
+        if s.venue is venue:
+            return s
+    s = _Solids(venue)
+    _SOLIDS[:] = [s] + _SOLIDS[:3]
+    return s
+
+
 def _blocker(venue, x: float, y: float) -> str | None:
     """What stands at (x, y): a wall, a table, the stage or a booth's visitor area (by booth name); None if walkway."""
     if not (0.0 <= x <= venue.width and 0.0 <= y <= venue.depth):
-        return "the wall"
-    for b in venue.booths:
+        return _edge(venue)
+    sd = _solids(venue)
+    for o in sd.outside.near(x, y):        # a polygon venue: beyond its outline (also in obstacles)
+        if o.x0 < x < o.x1 and o.y0 < y < o.y1:
+            return _edge(venue)
+    for b in sd.tables.near(x, y):
         t = b.table
         if t.x0 < x < t.x1 and t.y0 < y < t.y1:
             return b.name
-    for k, o in enumerate(getattr(venue, "closed", ())):
+    for o in sd.closed.near(x, y):
         if o.x0 < x < o.x1 and o.y0 < y < o.y1:
             return "a closed area"
-    for k, o in enumerate(getattr(venue, "blocks", ())):
+    for o in sd.blocks.near(x, y):
         if o.x0 < x < o.x1 and o.y0 < y < o.y1:
             return "an obstacle"
-    for o in venue.obstacles:
+    for o in sd.obstacles.near(x, y):
         if o.x0 < x < o.x1 and o.y0 < y < o.y1:
             return "the stage"
     for pts in getattr(venue, "barriers", ()):
@@ -85,7 +120,7 @@ def _blocker(venue, x: float, y: float) -> str | None:
             u = 0.0 if L2 == 0 else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / L2))
             if math.hypot(x - ax - u * dx, y - ay - u * dy) < 0.05:
                 return "a barrier"
-    for b in venue.booths:
+    for b in sd.areas.near(x, y):
         if b.area.contains(x, y):
             return b.name
     return None
@@ -110,7 +145,7 @@ def aisle_width(venue, x: float, y: float) -> dict:
                 else:
                     hi = mid
             span += (lo + hi) / 2
-            sides.append(hit or "the wall")
+            sides.append(hit or _edge(venue))
         if best is None or span < best[0]:
             best = (span, sides)
     return {"width_m": round(best[0], 2), "sides": best[1]}

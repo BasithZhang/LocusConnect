@@ -29,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, m
 
 from backend.talks import schedule_json
 from backend.roles import attendee_frame, check_code, exhibitor_frame
-from backend.attendee import (MAX_PHOTO_BYTES, MAX_TEXT, PEOPLE_MAX, UWB_RATE_DEFAULT, DemoHub, EventEnded, IngestMessage, NotVisited,
+from backend.attendee import (MAX_PHOTO_BYTES, MAX_TEXT, PEOPLE_DEFAULT, PEOPLE_MAX, UWB_RATE_DEFAULT, DemoHub, EventEnded, IngestMessage, NotVisited,
                               PhotoTooLarge)
 
 FULL_EVERY = 10         # every 10th frame (2 Hz) is a full snapshot; the others carry only what moves
@@ -329,6 +329,8 @@ async def serve_ingest(websocket: WebSocket, hub: DemoHub, stream: DemoStream) -
         out.put({"cmd": "uwb_rate", "hz": hub.uwb_rate})
     if hub.speed != 1:      # a restarted simulator starts at x1: tell it the fast-forward
         out.put({"cmd": "speed", "n": hub.speed})
+    if hub.people != PEOPLE_DEFAULT:   # a people change sent while the simulator was (re)starting was lost: the count
+        out.put({"cmd": "people", "n": hub.people})
 
     async def receive():
         while True:
@@ -384,6 +386,7 @@ def venue_json(hub: DemoHub) -> dict:
         "attribution": v.attribution,
         "outdoor": v.outdoor,
         "edit": v.edit,
+        "zones": [{"name": n, "rect": rect(r)} for n, r in v.zones],   # blocks of booths (the expo): map labels
     }
 
 
