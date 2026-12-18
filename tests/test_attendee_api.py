@@ -389,3 +389,11 @@ def test_alignment_applied_through_the_api(app, client, clock):
     a, b = tag_of(snap, "A"), tag_of(snap, "B")
     assert (a["x"], a["y"]) == pytest.approx((4.0, 2.5))
     assert (b["x"], b["y"]) == pytest.approx((3.0, 2.0))
+
+
+def test_new_ingest_socket_is_told_the_people_count(client, app):
+    """Max people or the crowd count changed while the simulator was (re)starting (a layout switch, Simulation just
+    picked): the command had no socket to go to, so the next simulator socket is told the count."""
+    assert control(client, action="people", n=40).status_code == 200      # no socket open: the command is lost
+    with client.websocket_connect("/ws/positions/ingest") as sim:
+        assert sim.receive_json() == {"cmd": "people", "n": 40}
