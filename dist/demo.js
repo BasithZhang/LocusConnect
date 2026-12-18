@@ -394,11 +394,13 @@
                   '<li><i class="lg-actual"></i>Actual tag</li><li><i class="lg-sim"></i>Simulated person</li>' +
                   '<li><i class="lg-follow"></i>Followed · drag to move</li><li><i class="lg-truth"></i>True position</li>' +
                   '<li title="With UWB noise On the faint small dot is the raw UWB reading. With Smooth display On the person\'s dot is the fog node\'s tracked estimate (outliers dropped, Kalman-smoothed); Off, it is the newest reading. Density and its alerts use the tracked estimate; visits use the readings."><i class="lg-raw"></i>Raw UWB reading (noise On)</li>' +
-                  '<li><i class="lg-area"></i>Booth presence area</li><li><i class="lg-anchor"></i>UWB anchor</li></ul>' +
+                  '<li><i class="lg-area"></i>Booth presence area</li><li><i class="lg-anchor"></i>UWB anchor</li>' +
+                  '<li id="demo-legend-density" title="How the crowd density is measured now (Density tab)."><i class="lg-cell"></i><span>Density: k-NN</span></li></ul>' +
                   '<ul class="demo-intents" id="demo-intents" aria-label="Intentions"></ul>' +
                   '<div class="demo-heat-key" id="demo-heat-key"></div></div>' +
                 '<div class="demo-side-block" id="demo-safety-block"><span class="mini-label">SAFETY</span>' +
                   '<div id="demo-method-desc"></div>' +
+                  '<div class="demo-alert-level"><span id="demo-alert-level">Alerts at 2 /m²</span> <button type="button" class="button demo-small" id="demo-alert-change" title="Change the alert level, the density method or the Grid cell size (Density tab).">Change</button></div>' +
                   '<ul class="demo-alerts" id="demo-alerts"></ul>' +
                   '<div class="demo-safety-lines"><div id="demo-peak">No peak yet</div><div id="demo-above"></div><div id="demo-clear-time"></div></div></div>' +
                 '<div class="demo-side-block" id="demo-air-block"><span class="mini-label">AIR · ESTIMATED</span>' +
@@ -430,6 +432,8 @@
               '<div class="demo-seg demo-seg-sm demo-methods" role="group" aria-label="Density method" id="demo-method" title="How the fog node measures crowd density for the heatmap and the alerts. Hover a method for what it does.">' +
                 '<span class="demo-label">Density</span><button type="button" data-method="grid" aria-pressed="true">Grid</button></div>' +
               '<label class="demo-follow demo-thr" for="demo-threshold"><span class="demo-label">Alert at</span><input type="number" id="demo-threshold" min="1" max="6" step="0.5" value="2" title="Density in people per m² at which a crowded spot alerts after 2 s; it clears after 3 s below. 1 to 6, default 2."> /m²</label>' +
+              '<label class="demo-follow demo-cell" for="demo-grid-cell"><span class="demo-label">Grid cell</span><select id="demo-grid-cell" title="Grid only: the size of the squares the floor is cut into. Density = people in a square / its free floor (tables and the stage left out). A square needs 3 people (2 in 0.5 m squares) and Alert at to alert. Default 1 m.">' +
+                '<option value="0.5">0.5 m</option><option value="1" selected>1 m</option><option value="1.5">1.5 m</option><option value="2">2 m</option></select></label>' +
                 '</div></div>' +
                 '<div class="demo-side-block" id="demo-accuracy-block"><span class="mini-label">ACCURACY</span>' +
                   '<label class="demo-ref-toggle" for="demo-ref-toggle" title="Draw where the true positions say it is crowded (thin dashed outlines), to compare with the method\'s red alert outlines. Simulation only."><input type="checkbox" id="demo-ref-toggle"> Show reference on the map</label>' +
@@ -583,6 +587,8 @@
       if (b && b.getAttribute('aria-pressed') !== 'true') sendDensity(b.dataset.method);
     });
     $('demo-threshold').addEventListener('change', () => sendDensity());
+    $('demo-grid-cell').addEventListener('change', () => sendDensity());
+    $('demo-alert-change').addEventListener('click', () => { setTab('density'); $('demo-threshold').focus(); });
     $('demo-ref-toggle').addEventListener('change', e => {
       showRef = !!e.target.checked;
       store('lc-density-ref', showRef ? '1' : '0');
@@ -763,6 +769,7 @@
     if (!d) return;
     pressMethod(d.method);
     $('demo-threshold').value = fmtNum(d.threshold);
+    if (fin(d.cell_m)) $('demo-grid-cell').value = fmtNum(d.cell_m);
   }
   async function sendDensity(picked) {
     const method = picked || currentMethod();
@@ -774,9 +781,10 @@
       restoreDensity();
       return;
     }
+    const cell = Number($('demo-grid-cell').value) || 1;
     densityPendingUntil = Date.now() + 1500;
-    const res = await act('density', { method, threshold },
-      'Density method: ' + methodLabel(method) + '. Alerts at ' + fmtNum(threshold) + ' /m².');
+    const res = await act('density', { method, threshold, cell },
+      'Density method: ' + methodLabel(method) + (method === 'grid' ? ' (' + fmtNum(cell) + ' m cells)' : '') + '. Alerts at ' + fmtNum(threshold) + ' /m².');
     if (!res) { densityPendingUntil = 0; restoreDensity(); }
   }
   let methodOptsKey = '', methodDescKey = '';
@@ -791,10 +799,17 @@
         esc(m.label + ': ' + methodSentence(m.label)) + '">' + esc(m.label) + '</button>').join('');
       pressMethod(d.method);
     }
+    const cellSel = $('demo-grid-cell');
     if (Date.now() >= densityPendingUntil) {
       pressMethod(d.method);
       if (document.activeElement !== thr) thr.value = fmtNum(d.threshold);
+      if (fin(d.cell_m) && document.activeElement !== cellSel) cellSel.value = fmtNum(d.cell_m);
     }
+    const cellTxt = d.method === 'grid' && fin(d.cell_m) ? ', ' + fmtNum(d.cell_m) + ' m cells' : '';
+    const lvl = d.method === 'lab_grid' ? 'Alerts at 5 /m² (Lab grid)' : 'Alerts at ' + fmtNum(d.threshold) + ' /m² · ' + methodLabel(d.method) + cellTxt;
+    if ($('demo-alert-level').textContent !== lvl) $('demo-alert-level').textContent = lvl;
+    const leg = $('demo-legend-density').querySelector('span'), legTxt = 'Density: ' + methodLabel(d.method) + cellTxt;
+    if (leg.textContent !== legTxt) leg.textContent = legTxt;
     const fixed = d.method === 'lab_grid';      // Lab grid alerts at its own 5 /m2: Alert at does not apply
     thr.disabled = fixed;
     thr.closest('label').title = fixed ? 'Lab grid alerts at its own fixed 5 people per m² (1 m cells, 5 or more people); Alert at does not apply to it.' : '';

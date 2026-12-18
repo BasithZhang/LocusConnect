@@ -26,7 +26,8 @@ from backend.attendee_store import ModeStore
 from backend.crowd_rules import LEVEL_SHARES, level_counts
 from backend import alignment as uwb_alignment
 from backend.demo_venue import ROOT, DemoVenue, nearest_booth, place_name  # noqa: F401  (re-exported)
-from backend.density import DEFAULT_METHOD, DEFAULT_THRESHOLD, LIVE_METHODS, LABELS, THRESHOLD_RANGE, Result, make_method
+from backend.density import (DEFAULT_METHOD, DEFAULT_THRESHOLD, DEFAULTS, GRID_CELLS, LIVE_METHODS, LABELS,
+                             THRESHOLD_RANGE, Result, build_method, grid_params, make_method)
 from backend.density_alerts import AlertEvent, AlertTracker
 from backend.density_score import Agreement, reference_density, reference_hotspots, reference_tracker
 from backend.density_geom import Room, buffered_hull
@@ -191,6 +192,7 @@ class DemoHub:
         self.commands: list[dict] = []
         self.density_method: str = DEFAULT_METHOD      # crowd density method and alert level: global, like noise
         self.density_threshold: float = DEFAULT_THRESHOLD
+        self.grid_cell: float = DEFAULTS["grid"]["cell_m"]   # the Grid method's cell size (organizer's choice)
         self._methods: dict = {}
         self._room = Room.from_venue(venue)
         self._states = {m: self._new_state(m) for m in MODES}
@@ -315,7 +317,7 @@ class DemoHub:
         st.dragging.clear()
         if not self.noise:
             self.set_noise(True)  # a reset also puts the noise back on
-        self.set_density(DEFAULT_METHOD, DEFAULT_THRESHOLD)   # and the density method and alert level back
+        self.set_density(DEFAULT_METHOD, DEFAULT_THRESHOLD, cell=DEFAULTS["grid"]["cell_m"])   # and density back
         if self.sim_clock.speed != 1:
             self.set_speed(1)                            # and fast-forward back to x1
         self.commands.append({"cmd": "reset"})
@@ -345,11 +347,16 @@ class DemoHub:
             return None
         return (len(q) - 1) / (q[-1] - q[0])
 
-    def set_density(self, method: str, threshold: float) -> None:
-        """Choose the crowd density method and the alert level (people per m2). Clears the alerts of both modes
-        without emitting any event."""
+    def set_density(self, method: str, threshold: float, cell: float | None = None) -> None:
+        """Choose the crowd density method, the alert level (people per m2) and, optionally, the Grid's cell size
+        (GRID_CELLS; kept when not given). Clears the alerts of both modes without emitting any event."""
         if method not in LIVE_METHODS:
             raise ValueError(f"unknown density method {method!r}")
+        if cell is not None:
+            if isinstance(cell, bool) or not isinstance(cell, (int, float)) or float(cell) not in GRID_CELLS:
+                raise ValueError("the Grid cell size must be one of " + ", ".join(f"{c:g}" for c in GRID_CELLS) + " m")
+            self.grid_cell = float(cell)
+            self._methods.pop("grid", None)
         lo, hi = THRESHOLD_RANGE
         if (isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not math.isfinite(threshold)
                 or not lo <= threshold <= hi):
@@ -366,7 +373,11 @@ class DemoHub:
     def _method(self):
         m = self._methods.get(self.density_method)
         if m is None:
-            m = self._methods[self.density_method] = make_method(self.density_method, self._room)
+            if self.density_method == "grid":
+                m = build_method("grid", self._room, grid_params(self.grid_cell))
+            else:
+                m = make_method(self.density_method, self._room)
+            self._methods[self.density_method] = m
         return m
 
     def set_people(self, n: int, level: str | None = None) -> None:
@@ -924,6 +935,7 @@ class DemoHub:
                   for e in st.density_events]
         st.density_events = []
         return {"method": self.density_method, "threshold": self.density_threshold,
+                "cell_m": self.grid_cell, "cells": list(GRID_CELLS),
                 "accuracy": st.accuracy, "clusters": self._clusters(),
                 "methods": [{"id": m, "label": LABELS[m]} for m in LIVE_METHODS],
                 "field": None if res is None else {"cell": res.cell,

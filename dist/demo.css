@@ -565,3 +565,5 @@ html.demo-presenting .noise-switch button,html.demo-presenting .noise-switch-lab
 @keyframes dab-pulse{from{opacity:1}to{opacity:.35}}
 html.demo-presenting .demo-alert-banner{font-size:18px;padding:10px 16px}
 html.demo-presenting .demo-alert-banner .dab-air{font-size:16px}
+.demo-alert-level{display:flex;align-items:center;gap:8px;margin:4px 0;font-size:13px}
+.demo-legend .lg-cell{border:1.5px dashed #64748b;background:transparent}

@@ -34,8 +34,18 @@ LIVE_METHODS = ("grid", "grid_1m", "lab_grid", "dbscan", "kde", "voronoi", "knn"
 LABELS = {"grid": "Grid", "dbscan": "DBSCAN", "kde": "KDE", "voronoi": "Voronoi", "knn": "k-NN",
           "lab_grid": "Lab grid", "grid_1m": "Grid 1 m"}
 
+GRID_CELLS = (0.5, 1.0, 1.5, 2.0)   # the Grid cell sizes the organizer can choose (Density tab); default 1 m
+def grid_params(cell_m: float) -> dict:
+    """The Grid's parameters for a cell size: a pair alone never alerts in a 1 m or larger cell (3 people at least;
+    scripts/density_tune.py at 40 and 75 people, noise Off, time-F1 0.57 -> 0.72 and 0.90 -> 0.95 against the old
+    0.5 m Grid); a 0.5 m cell (0.25 m2) rarely fits 3 people, so it keeps 2."""
+    return {"cell_m": float(cell_m), "min_people": 2 if cell_m < 1.0 else 3}
+
+
+GRID_MIN_FREE = 0.5                 # a cell mostly under a table counts at least this share of its area as floor
+
 DEFAULTS = {   # tuned on separate runs (scripts/density_tune.py; evaluation/density_tuning.json)
-    "grid": {"cell_m": 0.5, "min_people": 2},
+    "grid": {"cell_m": 1.0, "min_people": 3},
     "dbscan": {"eps_m": 0.65, "min_people": 5, "buffer_m": 0.25, "max_area_m2": 4.0, "split_factor": 0.8,
                "min_eps_m": 0.4},
     "kde": {"sigma_m": 0.65, "cut_sigmas": 2.5},
@@ -185,28 +195,42 @@ class _Fix:
 
 
 class GridMethod:
-    """crowd_grid unchanged: people per cell / cell area. A hotspot is a cell at or above the threshold holding at
-    least min_people. `fixed_threshold` (the Lab grid) ignores the demo threshold."""
+    """People per cell / the cell's free floor: the cell's area inside the room minus booth tables, the stage, closed
+    areas, obstacles and (a polygon venue) the ground outside its outline, but at least GRID_MIN_FREE of the cell, so
+    a person beside a table is not one person on a sliver. A hotspot is a cell at or above the threshold holding at
+    least min_people (and so at least threshold x its free floor). `fixed_threshold` (the Lab grid) ignores the
+    demo threshold."""
 
     def __init__(self, room: Room, cell_m: float, min_people: int, fixed_threshold: float | None = None,
                  name: str = "grid"):
         self.room, self.cell, self.min_people, self.fixed_threshold, self.name = (
             room, cell_m, min_people, fixed_threshold, name)
+        self.rows, self.cols = _dims(room.width, room.depth, cell_m)
+        self._free: dict[tuple[int, int], float] = {}
+
+    def floor(self, iy: int, ix: int) -> float:
+        """The free floor (m2) a cell's people are divided by (cached per cell)."""
+        a = self._free.get((iy, ix))
+        if a is None:
+            c = self.cell
+            x0, y0 = ix * c, iy * c
+            a = free_area([(x0, y0), (x0 + c, y0), (x0 + c, y0 + c), (x0, y0 + c)], self.room)
+            a = self._free[(iy, ix)] = max(a, GRID_MIN_FREE * c * c)
+        return a
 
     def analyze(self, points: Sequence[Point], threshold: float) -> Result:
         pts = _inside(points, self.room)
-        c, room = self.cell, self.room
-        grid = crowd_grid([_Fix(x, y) for x, y in pts], room.width, room.depth, c)
-        rows, cols = len(grid), len(grid[0])
+        c, rows, cols = self.cell, self.rows, self.cols
+        grid = [[0.0] * cols for _ in range(rows)]
         thr = self.fixed_threshold if self.fixed_threshold is not None else threshold
         cells: dict[tuple[int, int], list[Point]] = {}
         for x, y in pts:
             cells.setdefault((min(rows - 1, int(y // c)), min(cols - 1, int(x // c))), []).append((x, y))
         hs = []
         for (iy, ix), members in cells.items():
-            value = grid[iy][ix]
-            people = round(value * c * c)
-            if value >= thr and people >= self.min_people:
+            people = len(members)
+            value = grid[iy][ix] = people / self.floor(iy, ix)
+            if value >= thr - 1e-9 and people >= self.min_people:
                 x0, y0 = ix * c, iy * c
                 hs.append(Hotspot(sum(p[0] for p in members) / len(members), sum(p[1] for p in members) / len(members),
                                   people, value, ((x0, y0), (x0 + c, y0), (x0 + c, y0 + c), (x0, y0 + c))))

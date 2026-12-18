@@ -22,9 +22,9 @@ def test_one_person_is_never_a_hotspot(name):
 
 
 def test_grid_tight_cluster():
-    (h,) = make_method("grid", room()).analyze(CLUSTER6, 2.0).hotspots
-    assert (h.people, h.density) == (6, 24.0)
-    assert set(h.outline) == {(6.5, 1.5), (7.0, 1.5), (7.0, 2.0), (6.5, 2.0)}
+    (h,) = make_method("grid", room()).analyze(CLUSTER6, 2.0).hotspots     # 1 m cells by default, all free floor
+    assert (h.people, h.density) == (6, 6.0)
+    assert set(h.outline) == {(6.0, 1.0), (7.0, 1.0), (7.0, 2.0), (6.0, 2.0)}
     assert (h.x, h.y) == pytest.approx((6.75, 1.75))
 
 

@@ -68,6 +68,7 @@ _NEEDS: dict[str, set[str]] = {
     "end_event": set(), "ventilation": {"ach"}, "speed": {"speed"}, "uwb_rate": {"hz"},
     "level": {"level"}, "max_people": {"max_people"},
 }
+_OPTIONAL: dict[str, set[str]] = {"density": {"cell"}}   # density: the Grid cell size may be given too
 
 
 class DemoControl(BaseModel):
@@ -88,6 +89,7 @@ class DemoControl(BaseModel):
     id: str | None = Field(default=None, min_length=1, max_length=64)
     method: Literal["grid", "grid_1m", "lab_grid", "dbscan", "kde", "voronoi", "knn"] | None = None
     threshold: float | None = Field(default=None, ge=1, le=6, allow_inf_nan=False)
+    cell: float | None = Field(default=None, ge=0.5, le=2, allow_inf_nan=False)   # Grid cell size (m)
     ach: float | int | None = Field(default=None, ge=0.5, le=12, allow_inf_nan=False)
     speed: StrictInt | None = None                  # fast-forward x1/x2/x5/x10 (Simulation only; the hub checks it)
     hz: Literal[10, 20] | None = None               # uwb_rate: the simulated UWB update rate with noise On
@@ -98,7 +100,7 @@ class DemoControl(BaseModel):
     def valid_payload(self):
         given = self.model_fields_set - {"action"}
         need = _NEEDS[self.action]
-        if given != need:
+        if not need <= given <= need | _OPTIONAL.get(self.action, set()):
             raise ValueError(f"Action '{self.action}' takes {sorted(need) or 'no values'}.")
         if self.action != "follow" and any(getattr(self, k) is None for k in need):
             raise ValueError(f"Action '{self.action}' needs a value for each of {sorted(need)}.")
@@ -410,7 +412,8 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
         return {"mode": hub.mode, "sources": dict(hub.sources), "auto_reset": hub.auto_reset,
                 "follow": hub.follow, "people": hub.people, "noise": hub.noise, "speed": hub.speed_status(),
                 "max_people": hub.max_people, "levels": hub.levels(), "level": hub.level, "uwb_rate": hub.uwb_rate,
-                "density": {"method": hub.density_method, "threshold": hub.density_threshold}, "ach": hub.ach}
+                "density": {"method": hub.density_method, "threshold": hub.density_threshold,
+                            "cell_m": hub.grid_cell}, "ach": hub.ach}
 
     @application.get("/api/demo/venue")
     async def demo_venue():
@@ -467,7 +470,7 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
             elif c.action == "noise":
                 hub.set_noise(c.on)
             elif c.action == "density":
-                hub.set_density(c.method, float(c.threshold))
+                hub.set_density(c.method, float(c.threshold), cell=c.cell)
             elif c.action == "end_event":
                 hub.end_event(stream.clock())
             elif c.action == "ventilation":
