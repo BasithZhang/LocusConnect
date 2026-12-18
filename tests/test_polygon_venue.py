@@ -7,7 +7,7 @@ from backend.demo_venue import Door, complement_rects, in_walkable, load_venue, 
 def test_complement_of_an_l_shape_is_exact():
     outer = [(0, 0), (10, 0), (10, 10), (4, 10), (4, 4), (0, 4)]
     rects = complement_rects(outer, (), 10, 10)
-    assert sum((r.x1 - r.x0) * (r.y1 - r.y0) for r in rects) == pytest.approx(36.0)
+    assert sum((r.x1 - r.x0) * (r.y1 - r.y0) for r in rects) == pytest.approx(24.0)
     assert any(r.x0 == 0 and r.y0 == 4 and r.x1 == 4 and r.y1 == 10 for r in rects)
 
 
