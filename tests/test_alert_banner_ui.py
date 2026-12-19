@@ -59,7 +59,7 @@ def test_banner_shows_worst_alert_more_show_on_map_and_clears(server, page):
     th = groups(server, 6, [RF6, GC6])
     page.wait_for_function("(document.querySelector('#dab-more') || {}).textContent === '+1 more'", timeout=8000)
     text = page.locator("#dab-text").text_content()
-    assert text.startswith("Crowded near ") and "people/m²" in text and "6 people" in text and " for " in text
+    assert text.startswith("Crowded: ") and "people/m²" in text and "6 people" in text and " for " in text
     assert ("RoboForge" in text) or ("GreenCompute" in text)
     assert banner.get_attribute("role") == "alert"
     cls = banner.get_attribute("class")

@@ -1,4 +1,4 @@
-/* The Security staff page (security.html). Phone first: the status and the crowded spots come before the map. */
+/* The Security staff page (security.html). Phone first: the status and the crowded zones come before the map. */
 .security-page{--navy:#132A46;--text:#172B45;--muted:#5B6E85;--border:#DCE5EF;--surface:#fff;--look:#B45309;--act:#B91C1C;--clear:#0F766E;
   color-scheme:light;display:block;margin:0;min-height:100vh;background:#F4F7FB;color:var(--text);font:15px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 .security-page *{box-sizing:border-box}
@@ -66,9 +66,11 @@
 .spot-centre{fill:currentColor;stroke:#fff;stroke-width:5}
 .spot.is-picked .spot-centre{stroke:var(--navy)}
 .spot-count{fill:#fff;font-size:30px;font-weight:800;text-anchor:middle}
-.spot-wave{fill:none;stroke:currentColor;stroke-width:5;opacity:0;animation:spot-wave 2.4s ease-out infinite}
-.spot-wave.wave-two{animation-delay:1.2s}
-@keyframes spot-wave{0%{opacity:.8;transform:scale(.9)}100%{opacity:0;transform:scale(3.4)}}
+.zone-shape{fill:currentColor;fill-opacity:.22;stroke:currentColor;stroke-width:3;vector-effect:non-scaling-stroke}
+.zone-shape.is-open{animation:zone-pulse 1.6s ease-in-out infinite}
+@keyframes zone-pulse{50%{fill-opacity:.5}}
+.alert-item.is-clearing{opacity:.65}
+.alert-item.is-clearing .alert-level{background:var(--clear)}
 .log-list{margin:0;padding:6px 16px 10px;list-style:none;max-height:300px;overflow:auto}
 .log-list li{display:grid;padding:8px 0;border-bottom:1px solid #EDF1F6;font-size:13px}
 .log-list li:last-child{border-bottom:0}
@@ -83,4 +85,4 @@
   .summary-row>div{padding:8px 10px}
   .summary-row dd{font-size:15px}
 }
-@media(prefers-reduced-motion:reduce){.spot-wave{animation:none;opacity:.45;transform:scale(1.7)}}
+@media(prefers-reduced-motion:reduce){.zone-shape.is-open{animation:none;fill-opacity:.4}}

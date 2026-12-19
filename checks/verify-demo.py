@@ -24,7 +24,7 @@ or photos, against auto-reset being on, or against a non-loopback --base-url.
 test tag (Add test tag, arrow keys, drag, remove), move me (phone: embedded and stand-alone), presentation, noise
 switch, test tag noise (exact positions while Noise is Off), real-time crowd layer (a real tag auto-followed beside simulated people),
 density method buttons (each of the seven methods reaches the hub; the Crowd heatmap draws), edit layout (drag a booth, an overlap refused; never saves), density alert (six tags at
-RoboForge raise an outline and a "Crowded near RoboForge" feed item, which clears when they leave). The JSON
+RoboForge raise an outline and a "Crowded: RoboForge" feed item, which clears when they leave). The JSON
 report and screenshots go to verification/demo/. Exit code 0 only if every
 group passes. At the end the server is put back in Simulation, actual on /
 simulated off.
@@ -663,7 +663,7 @@ def run(base_url, output):
                     sd.start()
                 try:
                     wait_for(page, lambda: page.locator('#demo-l-alerts .dm-alert').count() >= 1, 'an alert outline', 10)
-                    wait_for(page, lambda: 'Crowded near RoboForge' in feed_text(page), 'the Crowded near RoboForge feed item', 10)
+                    wait_for(page, lambda: 'Crowded: RoboForge' in feed_text(page), 'the Crowded: RoboForge feed item', 10)
                     shot(page, 'density-alert.png')
                 finally:
                     for sd in group_senders:

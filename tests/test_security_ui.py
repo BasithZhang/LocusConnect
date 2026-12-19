@@ -40,10 +40,11 @@ def test_staff_answer_reaches_the_organizer_and_clears_to_the_log(server, page, 
     shot(staff, "phone-clear.png")
     page.goto(f"{server}/#demo")
 
-    th = groups(server, 10, [RF6])
+    th = groups(server, 10, [RF6, [(x, y - 0.9) for x, y in RF6]])      # two groups, one zone
     staff.locator(".alert-item[data-level=look]").wait_for(timeout=8000)
     assert "RoboForge" in staff.locator(".alert-place").text_content()
-    assert staff.locator("#security-marks .spot-count").text_content() == "6"
+    assert staff.locator("#security-marks .spot-count").text_content() == "12"
+    assert staff.locator(".alert-item").count() == 1
     shot(staff, "phone-look.png")
     staff.locator(".alert-item[data-level=act]").wait_for(timeout=8000)
     assert "Nobody is going" in staff.locator("#security-subline").text_content()

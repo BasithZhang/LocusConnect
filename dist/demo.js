@@ -290,8 +290,8 @@
     for (const e of snap.events || []) {
       if (e && (e.kind === 'arrive' || e.kind === 'leave')) state.events.unshift(e);
     }
-    for (const e of (snap.density && snap.density.events) || []) {   // crowding alerts; a clear only removes the outline
-      if (e && e.kind === 'alert') state.events.unshift({ kind: 'crowded', id: e.id, t: e.t, booth_id: e.booth_id, people: e.people, density: e.density });
+    for (const e of (snap.density && snap.density.zone_events) || []) {   // zones that became crowded, not every group in them
+      if (e) state.events.unshift({ kind: 'crowded', id: e.id, t: e.t, where: e.where, people: e.people, density: e.density });
     }
     if (state.events.length > MAX_EVENTS) {   // newest first: keep the newest visits, and the alerts beside them
       let visits = 0, notes = 0;
@@ -1041,13 +1041,13 @@
       $('demo-method-note').innerHTML = '<strong>' + esc(label) + '</strong> · ' + esc(label === 'Grid' ? GRID_DESC.charAt(0).toUpperCase() + GRID_DESC.slice(1) : methodSentence(label));
     }
     const ul = $('demo-alerts');
-    const alerts = d.alerts || [];
+    const alerts = d.zones || [];
     ul.innerHTML = alerts.length
-      ? alerts.map(a => '<li class="is-alert">Crowded near <strong>' + esc(boothName(a.booth_id)) + '</strong> · ' + (a.people | 0) + ' people · ' + (fin(a.density) ? a.density.toFixed(1) : '—') + ' /m²' +
+      ? alerts.map(a => '<li class="is-alert">Crowded: <strong>' + esc(a.where) + '</strong> · ' + (a.people | 0) + ' people · ' + (fin(a.density) ? a.density.toFixed(1) : '—') + ' /m²' +
           '<span class="demo-staff">' + staffLine(a) + '</span></li>').join('')
-      : '<li class="demo-empty">No crowded spots. A spot alerts after 1\u00a0s at or above ' + esc(fmtNum(d.threshold)) + '\u00a0/m² (Alert at).</li>';
+      : '<li class="demo-empty">No crowded zones. A zone alerts after 1\u00a0s at or above ' + esc(fmtNum(d.threshold)) + '\u00a0/m² (Alert at).</li>';
     const badge = $('demo-safety-badge');            // the Safety card's status, readable at a glance
-    const badgeText = alerts.length ? alerts.length + (alerts.length === 1 ? ' crowded spot' : ' crowded spots') : 'All clear';
+    const badgeText = alerts.length ? alerts.length + (alerts.length === 1 ? ' crowded zone' : ' crowded zones') : 'All clear';
     if (badge && badge.textContent !== badgeText) {
       badge.textContent = badgeText;
       badge.className = 'ov-badge ' + (alerts.length ? 'is-bad' : 'is-ok');
@@ -1784,7 +1784,7 @@
       const e = i.e, air = e.kind === 'air';
       return '<li class="demo-item is-alert"><span class="demo-ico" aria-hidden="true">!</span><div class="demo-item-body">' +
         (air ? '<span><strong>Air poor</strong></span><span class="demo-meta">≈\u00a0' + (e.co2_ppm | 0) + '\u00a0ppm CO₂ · estimated from the number of people</span>'
-          : '<span>Crowded near <strong>' + esc(boothName(e.booth_id)) + '</strong></span><span class="demo-meta">' + (e.people | 0) + ' people · ' +
+          : '<span>Crowded: <strong>' + esc(e.where) + '</strong></span><span class="demo-meta">' + (e.people | 0) + ' people · ' +
             (fin(e.density) ? e.density.toFixed(1) : '—') + '\u00a0/m² · crowding alert</span>') + '</div>' + feedTime(e.t) + '</li>';
     }
     const f = i.f, photo = i.kind === 'photo';
@@ -2086,7 +2086,7 @@
 
   // A crowding alert's level (backend/staff.py) and the security staff's answer to it
   function staffLine(a) {
-    return (a.level === 'act' ? '<b>Act</b>: still crowded after 30\u00a0s' : '<b>Look</b>: new, may clear by itself') + ' · ' +
+    return (a.clearing ? '<b>Clearing</b>' : a.level === 'act' ? '<b>Act</b>: still crowded after 30\u00a0s' : '<b>Look</b>: new, may clear by itself') + ' · ' +
       (a.staff ? esc(a.staff.who) + (a.staff.state === 'there' ? ' is there' : ' is going') : 'no staff yet');
   }
 
@@ -2163,7 +2163,7 @@
       else {
         const svg = qrSvg(url);
         html += (svg ? '<div class="demo-qr" role="img" aria-label="Security Staff QR code">' + svg + '</div>' : '') +
-          '<p class="demo-muted">Scan on the phone. It opens the Security staff page: crowded spots only, no positions.</p>';
+          '<p class="demo-muted">Scan on the phone. It opens the Security staff page: crowded zones only, no positions.</p>';
       }
     }
     return html + '</div>';

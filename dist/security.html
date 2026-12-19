@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#132A46">
   <meta name="referrer" content="no-referrer">
-  <meta name="description" content="Security staff view: crowded spots on the venue map, never individual people.">
+  <meta name="description" content="Security staff view: crowded zones on the venue map, never individual people.">
   <title>LocusConnect · Security staff</title>
   <link rel="stylesheet" href="/phone.css">
   <link rel="stylesheet" href="/security.css">
@@ -44,10 +44,10 @@
 
     <div class="security-layout">
       <section class="card alerts-card" aria-labelledby="alerts-title">
-        <div class="card-heading"><h2 id="alerts-title">Crowded spots</h2></div>
+        <div class="card-heading"><h2 id="alerts-title">Crowded zones</h2></div>
         <div id="security-alerts" class="alerts-list"><p class="empty-state">Waiting for crowd data.</p></div>
         <div class="level-guide">
-          <p><span class="level-dot look"></span><strong>Look</strong> new alert. It may clear by itself, so keep an eye on it.</p>
+          <p><span class="level-dot look"></span><strong>Look</strong> newly crowded. It may clear by itself, so keep an eye on it.</p>
           <p><span class="level-dot act"></span><strong>Act</strong> still crowded after <span id="security-act-after">30</span> s. Go there.</p>
           <p id="security-threshold-note" class="threshold-note"></p>
         </div>
@@ -60,11 +60,11 @@
         </div>
         <div class="map-wrap">
           <svg id="security-map" viewBox="0 0 900 700" role="img" aria-labelledby="map-title map-description">
-            <desc id="map-description">The venue's floor plan. Pulsing circles mark crowded spots with the number of people in each. Individual people are never shown.</desc>
+            <desc id="map-description">The venue's floor plan. Shaded zones are crowded; the number is how many people are in the crowded part. Individual people are never shown.</desc>
             <g id="security-floor"></g><g id="security-marks"></g>
           </svg>
         </div>
-        <p class="map-foot">Circles show how many people are in each crowded spot. This page never receives anyone's position.</p>
+        <p class="map-foot">The number is how many people are in the crowded part of that zone. This page never receives anyone's position.</p>
       </section>
 
       <section class="card log-card" aria-labelledby="log-title">

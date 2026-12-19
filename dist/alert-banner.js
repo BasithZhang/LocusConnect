@@ -87,7 +87,7 @@
     const b = ensure();
     if (!b) return;
     const d = s.density || {};
-    const alerts = (d.alerts || []).filter(a => a && fin(a.density));
+    const alerts = (d.zones || []).filter(a => a && fin(a.density) && !a.clearing);   // zones, not groups
     const env = s.env || {};
     const air = !!env.alert;
     const now = Date.now();
@@ -104,7 +104,7 @@
       const red = a.density >= RED_AT * thr;
       setClass(b, 'demo-alert-banner ' + (red ? 'is-red' : 'is-orange'));
       b.hidden = false;
-      setHtml(b.querySelector('#dab-text'), '<strong>Crowded</strong> near <strong>' + esc(a.where || 'a booth') + '</strong> · ' +
+      setHtml(b.querySelector('#dab-text'), '<strong>Crowded</strong>: <strong>' + esc(a.where || 'a booth') + '</strong> · ' +
         a.density.toFixed(1) + ' people/m² · ' + (a.people | 0) + ' people · for ' + esc(dur(a.for_s)) +
         (a.staff ? ' · <strong>' + esc(a.staff.who) + '</strong> ' + (a.staff.state === 'there' ? 'is there' : 'is going')
           : a.level === 'act' ? ' · <strong>send staff</strong>' : ''));
@@ -126,7 +126,7 @@
     if (now < clearedUntil) {
       setClass(b, 'demo-alert-banner is-cleared');
       b.hidden = false;
-      setHtml(b.querySelector('#dab-text'), '<strong>Cleared</strong>: no crowded spots now' + (lastWhere ? ' (was near ' + esc(lastWhere) + ')' : '') + '.');
+      setHtml(b.querySelector('#dab-text'), '<strong>Cleared</strong>: no crowded zones now' + (lastWhere ? ' (was ' + esc(lastWhere) + ')' : '') + '.');
       b.querySelector('#dab-more').hidden = true;
       b.querySelector('#dab-show').hidden = true;
       return;

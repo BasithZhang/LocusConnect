@@ -117,7 +117,7 @@ def test_alert_outline_and_feed_item(server, page):
     assert "6 people" in text and "/m²" in text
     if page.locator("#demo-tab-feed").is_visible():
         page.click("#demo-tab-feed")
-    page.wait_for_function("document.querySelector('#demo-feed').textContent.includes('Crowded near RoboForge')",
+    page.wait_for_function("document.querySelector('#demo-feed').textContent.includes('Crowded: RoboForge')",
                            timeout=6000)
     assert "RoboForge" in page.locator("#demo-alerts").text_content()
     th.join()
@@ -125,7 +125,7 @@ def test_alert_outline_and_feed_item(server, page):
 
 def test_alerts_empty_state(server, page):
     open_demo(server, page)
-    page.wait_for_function("document.querySelector('#demo-alerts').textContent.includes('No crowded spots')",
+    page.wait_for_function("document.querySelector('#demo-alerts').textContent.includes('No crowded zones')",
                            timeout=6000)
     assert "Alert at" in page.locator("#demo-alerts").text_content()
 

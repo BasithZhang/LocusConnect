@@ -1,6 +1,6 @@
-// The Security staff page. Its WebSocket (/ws/security) carries crowded spots as totals only: never a person's position
-// or tag id (backend/roles.py, security_frame). Levels come from the server: "look" for a new alert, "act" once the
-// spot has stayed crowded (backend/staff.py). Staff answer an alert here and the organizer sees who is going.
+// The Security staff page. Its WebSocket (/ws/security) carries crowded zones as totals only: never a person's position
+// or tag id (backend/roles.py, security_frame). Levels come from the server: "look" for a new one, "act" once the
+// zone has stayed crowded (backend/staff.py). Staff answer a zone here and the organizer sees who is going.
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -37,7 +37,7 @@
     return s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + String(s % 60).padStart(2, '0') + ' s';
   };
   const clock = t => fin(t) ? new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
-  const place = a => (a.where_kind === 'booth' ? 'Near ' : '') + (a.where || 'Open floor');
+  const mid = a => [(a.rect[0] + a.rect[2]) / 2, (a.rect[1] + a.rect[3]) / 2];
   function message(text) {
     const m = $('security-message');
     m.hidden = !text;
@@ -68,9 +68,9 @@
   }
   function setView() {
     if (!metrics) return;
-    const a = frame && frame.density.alerts.find(x => x.id === zoomId);
+    const a = frame && frame.zones.find(x => x.id === zoomId);
     const near = !!a && metrics.big;
-    box = near ? window.LocusMiniMap.windowBox(metrics, a.x, a.y, ZOOM_M) : window.LocusMiniMap.wholeBox(metrics);
+    box = near ? window.LocusMiniMap.windowBox(metrics, ...mid(a), Math.max(ZOOM_M, (a.rect[2] - a.rect[0]) * 1.4)) : window.LocusMiniMap.wholeBox(metrics);
     $('security-map').setAttribute('viewBox', box.join(' '));
     $('security-whole').hidden = !near;
   }
@@ -84,21 +84,24 @@
   function renderMarks() {
     if (!metrics || !frame) return;
     const layer = $('security-marks');
-    const alerts = frame.density.alerts.filter(a => fin(a.x) && fin(a.y));
+    const alerts = frame.zones;
     const k = box[2] / 900;      // marks keep one on-screen size on any venue
-    const key = alerts.map(a => a.id + a.level + (a.staff ? 1 : 0)).join('|') + '|' + zoomId;
+    const key = alerts.map(a => a.id + a.level + (a.staff ? 1 : 0) + a.clearing).join('|') + '|' + zoomId;
     if (key !== markKey) {       // rebuilt only when something changed, so the pulse runs on smoothly
       markKey = key;
       layer.replaceChildren(...alerts.map(a => {
         const g = svg('g', { class: 'spot' + (a.id === zoomId ? ' is-picked' : ''), 'data-level': a.level, 'data-alert-id': a.id });
-        if (!a.staff) g.append(svg('circle', { r: 30, class: 'spot-wave' }), svg('circle', { r: 30, class: 'spot-wave wave-two' }));
-        g.append(svg('circle', { r: 30, class: 'spot-centre' }), svg('text', { class: 'spot-count', y: 11 }));
+        const [x0, y0, x1, y1] = a.rect.map(metrics.u);
+        g.append(svg('rect', { x: x0, y: y0, width: x1 - x0, height: y1 - y0, rx: 8 * k, class: 'zone-shape' + (a.staff || a.clearing ? '' : ' is-open') }));
+        const badge = svg('g', { class: 'zone-badge' });
+        badge.append(svg('circle', { r: 30, class: 'spot-centre' }), svg('text', { class: 'spot-count', y: 11 }));
+        g.append(badge);
         return g;
       }));
     }
     alerts.forEach((a, i) => {
-      const g = layer.children[i];
-      g.setAttribute('transform', 'translate(' + metrics.u(a.x) + ' ' + metrics.u(a.y) + ') scale(' + k.toFixed(3) + ')');
+      const g = layer.children[i].querySelector('.zone-badge'), [x, y] = mid(a);
+      g.setAttribute('transform', 'translate(' + metrics.u(x) + ' ' + metrics.u(y) + ') scale(' + k.toFixed(3) + ')');
       setText(g.querySelector('.spot-count'), String(a.people | 0));
     });
   }
@@ -122,10 +125,12 @@
   function fill(c, a) {
     c.dataset.level = a.level;
     const q = s => c.querySelector(s);
-    setText(q('.alert-level'), LEVEL[a.level] || 'Look');
-    setText(q('.alert-place'), place(a));
+    c.classList.toggle('is-clearing', a.clearing);
+    setText(q('.alert-level'), a.clearing ? 'Clearing' : LEVEL[a.level] || 'Look');
+    setText(q('.alert-place'), a.where);
     setText(q('.alert-time'), dur(a.for_s));
-    setText(q('.alert-details'), (a.people | 0) + ' people · ' + (fin(a.density) ? a.density.toFixed(1) : '—') + ' per m²');
+    setText(q('.alert-details'), (a.people | 0) + ' people · ' + (fin(a.density) ? a.density.toFixed(1) : '—') + ' per m²' +
+      (a.near ? ' · near ' + a.near : '') + (a.groups > 1 ? ' · ' + a.groups + ' groups' : ''));
     setText(q('.alert-exit'), a.exit ? 'Nearest exit: ' + a.exit.wall + ' wall, about ' + Math.round(a.exit.distance_m) + ' m' : '');
     const s = a.staff;
     setText(q('.alert-staff'), s ? s.who + (s.state === 'there' ? ' is there' : ' is going') : '');
@@ -138,7 +143,7 @@
   function renderAlerts(alerts) {
     const root = $('security-alerts');
     if (!alerts.length) {
-      if (!root.querySelector('.is-clear')) root.replaceChildren(el('p', 'empty-state is-clear', 'No crowded spots right now.'));
+      if (!root.querySelector('.is-clear')) root.replaceChildren(el('p', 'empty-state is-clear', 'No crowded zones right now.'));
       return;
     }
     const old = new Map([...root.querySelectorAll('.alert-item')].map(n => [n.dataset.alertId, n]));
@@ -177,28 +182,28 @@
 
   function receive(f) {
     if (!f || f.role !== 'security') return;
-    const alerts = [...f.density.alerts].sort((a, b) =>
+    const alerts = [...f.zones].sort((a, b) =>
       (b.level === 'act') - (a.level === 'act') || !!a.staff - !!b.staff || b.for_s - a.for_s);
-    f.density.alerts = alerts;
+    f.zones = alerts;
     frame = f;
     if (f.layout.rev !== venueRev) loadVenue(f.layout.rev);
 
-    const act = alerts.filter(a => a.level === 'act');
+    const act = alerts.filter(a => a.level === 'act' && !a.clearing);
     const open = act.filter(a => !a.staff);
     $('security-status').dataset.level = act.length ? 'act' : alerts.length ? 'look' : 'clear';
-    const spots = n => n + (n === 1 ? ' spot' : ' spots');
-    setText($('security-headline'), act.length ? 'Act: ' + spots(act.length) + ' still crowded'
-      : alerts.length ? 'Look: ' + spots(alerts.length) + ' crowded' : 'All clear');
+    const count = n => n + (n === 1 ? ' zone' : ' zones');
+    setText($('security-headline'), act.length ? 'Act: ' + count(act.length) + ' still crowded'
+      : alerts.length ? 'Look: ' + count(alerts.length) + ' crowded' : 'All clear');
     setText($('security-subline'), open.length === 1 ? 'Nobody is going to ' + (open[0].where || 'it') + ' yet'
       : open.length ? 'Nobody is going to ' + open.length + ' of them yet'
-      : act.length ? 'Staff are on it' : alerts.length ? 'New, so it may clear by itself' : 'No crowded spots');
+      : act.length ? 'Staff are on it' : alerts.length ? 'New, so it may clear by itself' : 'No crowded zones');
 
     setText($('security-people'), fin(f.room.people) ? String(f.room.people) : '—');
     setText($('security-air'), fin(f.air.co2_ppm) ? Math.round(f.air.co2_ppm) + ' ppm' + (f.air.alert ? ' · open doors' : '') : '—');
     $('security-air').classList.toggle('is-bad', !!f.air.alert);
     setText($('security-mode'), (f.mode === 'realtime' ? 'Real tags' : 'Simulation') + (f.speed > 1 ? ' ×' + f.speed : ''));
     setText($('security-act-after'), String(f.act_after_s));
-    setText($('security-threshold-note'), fin(f.density.threshold) ? 'A spot alerts at ' + f.density.threshold + ' people per m² or more.' : '');
+    setText($('security-threshold-note'), fin(f.threshold) ? 'A zone alerts when part of it reaches ' + f.threshold + ' people per m².' : '');
 
     renderAlerts(alerts);
     if (zoomId !== null && !alerts.some(a => a.id === zoomId)) { zoomId = null; setView(); }
@@ -209,7 +214,7 @@
       let play = null;
       for (const a of alerts) {
         const before = levels.get(a.id);
-        if (a.staff || before === a.level) continue;
+        if (a.staff || a.clearing || before === a.level) continue;
         if (a.level === 'act') play = 'act'; else if (!before) play = play || 'look';
       }
       if (play) signal(play);
@@ -218,8 +223,8 @@
     syncAlarm(open.length > 0);
   }
 
-  // ------------------------------------------------------------ sound: one soft tone for a new spot; the alarm repeats
-  // only while a spot that needs somebody has nobody going
+  // ------------------------------------------------------------ sound: one soft tone for a new zone; the alarm repeats
+  // only while a zone that needs somebody has nobody going
   function signal(level) {
     if (!soundOn || !audio) return;
     for (const [freq, at, len] of TONES[level]) {
@@ -250,7 +255,7 @@
     b.textContent = soundOn ? 'Sound is on' : 'Turn on sound';
     $('security-test').hidden = !soundOn;
     if (soundOn) signal('look');
-    syncAlarm(!!levels && frame.density.alerts.some(a => a.level === 'act' && !a.staff));
+    syncAlarm(!!levels && frame.zones.some(a => a.level === 'act' && !a.staff && !a.clearing));
   }
 
   // ------------------------------------------------------------ connection

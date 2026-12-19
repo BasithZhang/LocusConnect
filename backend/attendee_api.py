@@ -198,7 +198,7 @@ class DemoStream:
         self.attendees: dict[asyncio.Queue, str | None] = {}   # /ws/attendee clients -> their tag (or None)
         self.exhibitors: dict[asyncio.Queue, str] = {}          # /ws/exhibitor clients -> their booth
         self.exhibitor_codes: dict[asyncio.Queue, str] = {}     # the code each exhibitor socket was opened with
-        self.security_viewers: set[asyncio.Queue] = set()       # /ws/security clients: crowded spots as totals only
+        self.security_viewers: set[asyncio.Queue] = set()       # /ws/security clients: crowded zones as totals only
         self._security_key = None       # what staff were last told: a change goes out at once, the rest at 2 Hz
         self.last: dict | None = None   # the latest snapshot (the exhibitor live API reads it)
         self.feeds: list = []           # feed(now) before every tick: a LEAPS replay (backend/uwb_api.py)
@@ -266,7 +266,7 @@ class DemoStream:
 
     def fan_out(self, snap: dict) -> None:
         """Role frames: each attendee gets its own filtered frame, each exhibitor its booth's frame, security staff the
-        crowded spots as totals. An exhibitor socket whose code is no longer valid (the codes changed) is told to
+        crowded zones as totals. An exhibitor socket whose code is no longer valid (the codes changed) is told to
         close with 4403."""
         hub = self.hub
         ev_now = hub._st.event
@@ -275,7 +275,8 @@ class DemoStream:
             mine = hub.store.visits_of(tag, since) if tag else None
             _put(q, attendee_frame(snap, tag, hub.summary_url(tag), mine))
         if self.security_viewers:
-            key = [(a["id"], a.get("level"), a.get("staff")) for a in (snap.get("density") or {}).get("alerts", [])]
+            key = [(z["id"], z["level"], z["clearing"], z["staff"])
+                   for z in (snap.get("density") or {}).get("zones", [])]
             if key != self._security_key or snap.get("type") != "fast":
                 self._security_key = key
                 frame = security_frame(snap, hub.staff.history())
@@ -513,7 +514,7 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
         if not is_staff(request, token, hub):
             raise HTTPException(status_code=403, detail="This staff link is not valid. Ask the organizer for a new one.")
         if not hub.staff.respond(answer.id, answer.state, answer.who):
-            raise HTTPException(status_code=409, detail="That spot has already cleared.")
+            raise HTTPException(status_code=409, detail="That zone has already cleared.")
         stream.dirty = True
         return {"ok": True}
 

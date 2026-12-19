@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from backend.attendee_store import ModeStore
 from backend.crowd_rules import LEVEL_SHARES, level_counts
 from backend import alignment as uwb_alignment
-from backend.demo_venue import ROOT, DemoVenue, nearest_booth, place_name  # noqa: F401  (re-exported)
+from backend.demo_venue import crowd_zones, ROOT, DemoVenue, nearest_booth, place_name  # noqa: F401  (re-exported)
 from backend.density import (FIELD_CELL, field_cell, DEFAULT_METHOD, DEFAULT_THRESHOLD, DEFAULTS, GRID_CELLS, LIVE_METHODS, LABELS,
                              THRESHOLD_RANGE, Result, build_method, grid_params, make_method)
 from backend.density_alerts import AlertEvent, AlertTracker
@@ -211,7 +211,8 @@ class DemoHub:
         self.codes: dict[str, str] = new_codes(b.id for b in venue.booths)   # exhibitor codes, per server start
         self.organizer_token: str = secrets.token_urlsafe(18)   # organizer routes from the network, per server start
         self.staff_token: str = secrets.token_urlsafe(18)       # the Security staff page only: opens nothing else
-        self.staff = StaffDesk()               # alert levels and who is dealing with each alert
+        self.staff = StaffDesk()               # the crowded zones and who is dealing with each
+        self._zones = None                     # (venue_rev, the layout's zones)
         self._summary_secret: bytes | None = None                # personal-summary link keys; see _secret()
         self._items: dict[str, list[dict]] = {}   # booth -> visible reviews and photos this event (per frame)
         self.ach: float = ACH_DEFAULT          # ventilation (air changes per hour): a room property, kept across Reset
@@ -1029,13 +1030,25 @@ class DemoHub:
                         "density": round(h.density, 2), "outline": [[r3(x), r3(y)] for x, y in h.outline],
                         "booth_id": nearest_booth(v, h.x, h.y), "since": since, "where": where, "where_kind": kind,
                         "for_s": round(max(0.0, now - since), 1) if since is not None else 0.0})
-        return self.staff.annotate((self.mode, self._st.event_id, getattr(self, "venue_rev", 0)), out, now)
+        return out
+
+    def _crowd(self, now: float) -> dict:
+        """The alerts per group (the map's outlines) and what people act on: the crowded zones, with the security
+        staff's answers, and the zones that have just become crowded (the feed)."""
+        alerts = self._alert_items(now)
+        rev = getattr(self, "venue_rev", 0)
+        if self._zones is None or self._zones[0] != rev:
+            self._zones = (rev, crowd_zones(self.venue))
+        names = {b.id: b.name for b in self.venue.booths}
+        spots = [{**a, "near": names.get(a["booth_id"])} for a in alerts]
+        zones = self.staff.update((self.mode, self._st.event_id, rev), self._zones[1], spots, now)
+        return {"alerts": alerts, "zones": zones, "zone_events": self.staff.take_started()}
 
     def _density(self, now: float) -> dict:
         st, v = self._st, self.venue
         r3 = lambda a: round(a, 3)  # noqa: E731
         res = st.density
-        alerts = self._alert_items(now)
+        crowd = self._crowd(now)
         events = [{"kind": e.kind, "id": e.id, "t": e.t, "x": r3(e.x), "y": r3(e.y), "people": e.people,
                    "density": round(e.density, 2), "booth_id": nearest_booth(v, e.x, e.y)}
                   for e in st.density_events]
@@ -1046,7 +1059,7 @@ class DemoHub:
                 "methods": [{"id": m, "label": LABELS[m]} for m in LIVE_METHODS],
                 "field": None if res is None else {"cell": res.cell,
                                                    "grid": [[round(x, 2) if x else 0 for x in row] for row in res.grid]},
-                "alerts": alerts, "events": events}
+                **crowd, "events": events}
 
     def _tags(self, now: float) -> list[dict]:
         st = self._st
@@ -1085,14 +1098,14 @@ class DemoHub:
         last full snapshot (keys absent here keep their last value; "density" is merged key by key)."""
         st = self._st
         r3 = lambda a: round(a, 3)  # noqa: E731
-        alerts = self._alert_items(now)
+        crowd = self._crowd(now)
         events = [{"kind": e.kind, "id": e.id, "t": e.t, "x": r3(e.x), "y": r3(e.y), "people": e.people,
                    "density": round(e.density, 2), "booth_id": nearest_booth(self.venue, e.x, e.y)}
                   for e in st.density_events]
         st.density_events = []
         return {"type": "fast", "mode": self.mode, "noise": self.noise, "follow": self.follow,
                 "tags": self._tags(now), "truth": self._truth(now), "events": self._take_events(),
-                "density": {"alerts": alerts, "events": events, "clusters": self._clusters()},
+                "density": {**crowd, "events": events, "clusters": self._clusters()},
                 "clock": self.day_clock(now), "speed": self.speed_status(), "sim": dict(self.sim)}
 
     def snapshot(self, now: float) -> dict:

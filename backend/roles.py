@@ -5,7 +5,7 @@ never by copying a snapshot sub-dict whole, so a new snapshot field can never le
   * attendee: their own position, room totals, hotspot outlines and the estimated air; no other person's position
     or tag id;
   * exhibitor: counts and averages for one booth plus its reviews and photos; no position and no tag id;
-  * security staff: crowded spots as totals, the room's head count and air; no position and no tag id.
+  * security staff: crowded zones as totals, the room's head count and air; no position and no tag id.
 Exhibitor access is a random 6-character code per booth, made when the server starts.
 """
 from __future__ import annotations
@@ -199,7 +199,7 @@ def exhibitor_frame(snap: dict, booth_id: str, items: list[dict], report_url: st
 
 
 def _nearest_exit(snap: dict, x, y) -> dict | None:
-    """The exit nearest to a crowded spot, in a straight line."""
+    """The exit nearest to a crowded zone, in a straight line."""
     exits = (snap.get("room") or {}).get("exits") or []
     if not exits or x is None or y is None:
         return None
@@ -208,20 +208,19 @@ def _nearest_exit(snap: dict, x, y) -> dict | None:
 
 
 def security_frame(snap: dict, log: list[dict] | None = None) -> dict:
-    """The Security staff page: crowded spots as totals (place, people, density, how long, level, who is going), the
-    room's head count and estimated air, and what has cleared. No person's position and no tag id: a spot's centre is
-    rounded to the raster, like the phones' outlines."""
+    """The Security staff page: the crowded zones as totals (zone, people, density, how long, level, who is going), the
+    room's head count and estimated air, and what has cleared. No person's position, no tag id and not even where in
+    the zone a group stands: only the zone's own outline."""
     density = snap.get("density") or {}
     room = snap.get("room") or {}
     env = snap.get("env") or {}
-    near = lambda v: None if v is None else round(v / OUTLINE_STEP_M) * OUTLINE_STEP_M  # noqa: E731
-    alerts = [{
-        "id": a.get("id"), "x": near(a.get("x")), "y": near(a.get("y")), "people": a.get("people"),
-        "density": a.get("density"), "where": a.get("where"), "where_kind": a.get("where_kind"),
-        "since": a.get("since"), "for_s": a.get("for_s"), "level": a.get("level"),
-        "staff": {"who": a["staff"]["who"], "state": a["staff"]["state"]} if a.get("staff") else None,
-        "exit": _nearest_exit(snap, a.get("x"), a.get("y")),
-    } for a in density.get("alerts", [])]
+    zones = [{
+        **{k: z.get(k) for k in ("id", "where", "where_kind", "near", "groups", "people", "density", "since", "for_s",
+                                 "level", "clearing")},
+        "rect": [float(v) for v in z["rect"]],
+        "staff": {"who": z["staff"]["who"], "state": z["staff"]["state"]} if z.get("staff") else None,
+        "exit": _nearest_exit(snap, (z["rect"][0] + z["rect"][2]) / 2, (z["rect"][1] + z["rect"][3]) / 2),
+    } for z in density.get("zones", [])]
     return {
         "role": "security",
         "mode": snap.get("mode"),
@@ -229,7 +228,8 @@ def security_frame(snap: dict, log: list[dict] | None = None) -> dict:
         "speed": _speed(snap),
         "layout": _layout(snap),
         "act_after_s": ACT_AFTER_S,
-        "density": {"threshold": density.get("threshold"), "alerts": alerts},
+        "threshold": density.get("threshold"),
+        "zones": zones,
         "room": {"people": room.get("people"), "busyness": room.get("busyness")},
         "air": {"co2_ppm": env.get("co2_ppm"), "alert": bool(env.get("alert")), "estimated": True},
         "log": [{k: e.get(k) for k in ("where", "started", "lasted_s", "level", "people", "density", "who", "answer_s")}

@@ -70,11 +70,14 @@ Immersa XR, ChipCraft Labs, NestSense IoT, GreenCompute and Startup Alley. The v
   its own visits, reviews, photos and trails in `data/attendee/simulation/` and `data/attendee/realtime/`
   (`LOCUSCONNECT_ATTENDEE_DIR` changes that root). Simulated people are drawn hollow, actual tags solid.
 - **Security staff** have their own phone page (`/security.html`; **Security staff** in the sidebar shows its QR code
-  and a preview). It lists the crowded spots with the place, people, density, how long each has lasted and the nearest
-  exit, and marks them on the map. A new spot says **Look**; one still crowded after 30 s says **Act**
-  (`backend/staff.py`). Staff press **I'm going** or **I'm there** and the Organizer page shows who; what has cleared
-  goes to a log with the time it took to answer. Sound is off until turned on: one tone for a new spot, and an alarm
-  that repeats only while a spot that needs somebody has nobody going. The page never gets a person's position or tag
+  and a preview). It works per **zone**, not per group of people: a named block of booths (the NYCU expo), else a booth's
+  visitor area, the stage or a door. Each crowded zone is one entry with its people, density, how long it has lasted and
+  the nearest exit, shaded on the map. A newly crowded zone says **Look**; one still crowded after 30 s says **Act**; it
+  stays listed as **Clearing** for 5 s after its last alert (`backend/staff.py`). The Organizer's banner, Safety card and
+  feed use the same zones; the map's red outlines still show each group. Staff press **I'm going** or **I'm there** and
+  the Organizer page shows who; what has cleared
+  goes to a log with the time it took to answer. Sound is off until turned on: one tone for a new zone, and an alarm
+  that repeats only while a zone that needs somebody has nobody going. The page never gets a person's position or tag
   id. It is decision support for a class demo, not a certified life-safety system.
 - **Real tag plus a crowd (Real-time).** With **Actual** and **Simulated crowd** both on, simulated people are a layer
   on top of your real tag(s); turn **Simulated crowd** off to show only real tags. The monitor and phone then

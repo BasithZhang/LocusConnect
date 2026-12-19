@@ -390,6 +390,42 @@ def place_name(venue: DemoVenue, x: float, y: float) -> tuple[str, str]:
     return best[1], best[2]
 
 
+DOOR_ZONE_M = 1.5        # how far a door's zone reaches from it (m)
+
+
+@dataclass(frozen=True)
+class CrowdZone:
+    """A part of the floor that staff can be sent to: one crowding entry each (backend/staff.py)."""
+    name: str
+    kind: str                                   # "block" / "booth" / "door" / "stage" / "area"
+    rect: tuple[float, float, float, float]     # what the staff map shades
+
+    def distance(self, x: float, y: float) -> float:
+        return Rect(*self.rect).distance_outside(x, y)
+
+
+def crowd_zones(venue: DemoVenue) -> tuple[CrowdZone, ...]:
+    """The layout's zones. Named blocks of booths (room.json "zone": true) where it has them, with any booth outside
+    every block; else each booth's visitor area. Then the stage, the doors and the other named areas."""
+    box = lambda r: (r.x0, r.y0, r.x1, r.y1)  # noqa: E731
+    blocks = [r for _, r in venue.zones]
+    out = [CrowdZone(n, "block", box(r)) for n, r in venue.zones]
+    for b in venue.booths:
+        cx, cy = (b.table.x0 + b.table.x1) / 2, (b.table.y0 + b.table.y1) / 2
+        if not any(r.contains(cx, cy) for r in blocks):
+            out.append(CrowdZone(b.name, "booth", box(b.area)))
+    if venue.stage is not None:
+        out.append(CrowdZone(venue.stage_name or "Stage", "stage", box(venue.stage)))
+    for i, d in enumerate(venue.doors):
+        x0, y0, x1, y1 = d.segment
+        out.append(CrowdZone(door_name(venue, i), "door", (
+            max(0.0, min(x0, x1) - DOOR_ZONE_M), max(0.0, min(y0, y1) - DOOR_ZONE_M),
+            min(venue.width, max(x0, x1) + DOOR_ZONE_M), min(venue.depth, max(y0, y1) + DOOR_ZONE_M))))
+    named = {n for n, _ in venue.zones}
+    out += [CrowdZone(n, "area", box(r)) for n, r in venue.areas if n not in named]
+    return tuple(out)
+
+
 def room_stage(room: dict):
     """The stage rectangle of a room.json / layout dict: the "stage" key, or the legacy "desk" key of layouts saved
     before the rename; None when the room has none."""

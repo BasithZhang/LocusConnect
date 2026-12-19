@@ -1,26 +1,29 @@
-"""Security staff and the crowding alerts: the level of each alert, who is dealing with it, and what has cleared.
+"""Crowding per zone, for the organizer and the security staff: which zones are crowded, for how long, who is going.
 
-Crowding is a process, not a snapshot, so the level comes from how long a spot has been crowded:
-  * look: a new alert. One short crowding can clear by itself, so staff only watch it;
-  * act: still crowded ACT_AFTER_S later. Somebody should go there.
-Staff answer an alert from their page ("I'm going", "I'm there") and the organizer sees who. Kept in memory only, per
-mode, event and layout. No positions of people and no tag ids come in here. Pure Python.
+The density method finds groups of people. Groups split, merge and drift, so staff are not sent to a group but to a
+zone (backend.demo_venue.crowd_zones): a block of booths where the layout names them, else a booth's visitor area, the
+stage, a door or a named area. However many groups a zone holds, it is one entry.
+
+Crowding is a process, not a snapshot, so the level comes from how long the zone has been crowded:
+  * look: a new one. A short crowding can clear by itself, so staff only watch it;
+  * act: the zone is still crowded ACT_AFTER_S later. Somebody should go there.
+Staff answer a zone from their page ("I'm going", "I'm there") and the organizer sees who. Kept in memory only, per
+mode, event and layout. No positions of people and no tag ids go out of here. Pure Python.
 """
 from __future__ import annotations
 
-import math
 from collections import deque
 
 ACT_AFTER_S = 30.0
-RESUME_S = 10.0          # a spot that alerts again this soon, this near, is the same crowd: its staff answer is kept
-RESUME_M = 2.0
+EASE_S = 5.0             # a zone stays listed ("clearing") this long after its last alert, so a brief dip does not end it
+STICK_M = 1.0            # a group that drifts this little out of its zone still counts there
 LOG_KEEP = 20
 WHO_MAX = 24
 STATES = ("going", "there")
 
 
-def level_of(for_s) -> str:
-    return "act" if isinstance(for_s, (int, float)) and for_s >= ACT_AFTER_S else "look"
+def level_of(for_s: float) -> str:
+    return "act" if for_s >= ACT_AFTER_S else "look"
 
 
 def clean_who(who: str | None) -> str:
@@ -30,46 +33,73 @@ def clean_who(who: str | None) -> str:
 
 class StaffDesk:
     def __init__(self):
-        self.log: deque[dict] = deque(maxlen=LOG_KEEP)      # cleared alerts, newest first
+        self.log: deque[dict] = deque(maxlen=LOG_KEEP)      # cleared zones, newest first
         self._key = None
-        self._open: dict[int, dict] = {}
+        self._open: dict[str, dict] = {}                    # zone name -> its case
+        self._spot_zone: dict[int, object] = {}             # alert id -> the zone it was last counted in
+        self._started: list[dict] = []
+        self._next_id = 1                                   # never reused, so a late answer cannot hit another case
         self._now = 0.0
 
-    def annotate(self, key, alerts: list[dict], now: float) -> list[dict]:
-        """Add "level" and "staff" ({who, state} or None) to each alert, and log the ones that are gone. `key` names
-        the mode, event and layout: when it changes everything starts afresh."""
+    def _zone(self, zones, a: dict):
+        """The zone an alert belongs to: the nearest one, but it keeps the zone it had while it is still about there."""
+        old = self._spot_zone.get(a["id"])
+        z = old if old is not None and old.distance(a["x"], a["y"]) <= STICK_M \
+            else min(zones, key=lambda z: z.distance(a["x"], a["y"]))
+        self._spot_zone[a["id"]] = z
+        return z
+
+    def update(self, key, zones, alerts: list[dict], now: float) -> list[dict]:
+        """The crowded zones now, from the steady alerts (one per group). `key` names the mode, event and layout: when
+        it changes everything starts afresh."""
         if key != self._key:
-            self._key, self._open = key, {}
+            self._key, self._open, self._spot_zone, self._started = key, {}, {}, []
             self.log.clear()
         self._now = now
         live = {a["id"] for a in alerts}
-        for aid in [i for i in self._open if i not in live]:
-            c = self._open.pop(aid)
-            self.log.appendleft({"where": c["where"], "started": c["since"], "ended": now,
-                                 "lasted_s": round(max(0.0, now - c["since"]), 1), "level": c["level"],
-                                 "people": c["people"], "density": c["density"],
-                                 "who": c["staff"]["who"] if c["staff"] else None, "answer_s": c["answer_s"],
-                                 "_x": c["x"], "_y": c["y"], "_staff": c["staff"]})
+        self._spot_zone = {i: z for i, z in self._spot_zone.items() if i in live}
+        found: dict[str, tuple] = {}
         for a in alerts:
-            c = self._open.get(a["id"])
+            z = self._zone(zones, a)
+            found.setdefault(z.name, (z, []))[1].append(a)
+        for name, (z, spots) in found.items():
+            worst = max(spots, key=lambda a: a["density"])
+            c = self._open.get(name)
             if c is None:
-                c = self._open[a["id"]] = {"since": a["since"] if a["since"] is not None else now, "people": 0,
-                                           "density": 0.0, "staff": self._resumed(a, now), "answer_s": None}
-            c.update(where=a["where"], x=a["x"], y=a["y"], level=level_of(a["for_s"]),
-                     people=max(c["people"], a["people"]), density=max(c["density"], a["density"]))
-            a["level"] = c["level"]
-            a["staff"] = dict(c["staff"]) if c["staff"] else None
-        return alerts
+                since = min(a["since"] if a["since"] is not None else now for a in spots)
+                c = self._open[name] = {"id": self._next_id, "zone": z, "since": since, "staff": None, "answer_s": None,
+                                        "peak_people": 0, "peak_density": 0.0}
+                self._next_id += 1
+                self._started.append({"id": c["id"], "t": since, "where": name, "people": sum(a["people"] for a in spots),
+                                      "density": worst["density"]})
+            c.update(last=now, groups=len(spots), people=sum(a["people"] for a in spots), density=worst["density"],
+                     near=worst.get("near"), x=worst["x"], y=worst["y"], outline=worst["outline"])
+            c["peak_people"] = max(c["peak_people"], c["people"])
+            c["peak_density"] = max(c["peak_density"], c["density"])
+        for name in [n for n, c in self._open.items() if now - c["last"] >= EASE_S]:
+            c = self._open.pop(name)
+            lasted = max(0.0, c["last"] - c["since"])
+            self.log.appendleft({"where": name, "started": c["since"], "lasted_s": round(lasted, 1),
+                                 "level": level_of(lasted), "people": c["peak_people"], "density": c["peak_density"],
+                                 "who": c["staff"]["who"] if c["staff"] else None, "answer_s": c["answer_s"]})
+        out = []
+        for name, c in self._open.items():
+            z, for_s = c["zone"], max(0.0, c["last"] - c["since"])       # the clock stops while the zone is clearing
+            out.append({"id": c["id"], "where": name, "where_kind": z.kind, "near": c["near"] if z.kind == "block" else None,
+                        "rect": list(z.rect), "groups": c["groups"], "people": c["people"], "density": c["density"],
+                        "since": c["since"], "for_s": round(for_s, 1), "level": level_of(for_s),
+                        "clearing": c["last"] < now, "staff": dict(c["staff"]) if c["staff"] else None,
+                        "x": c["x"], "y": c["y"], "outline": c["outline"]})       # the densest group: organizer only
+        return out
 
-    def _resumed(self, a: dict, now: float) -> dict | None:
-        for e in self.log:
-            if e["_staff"] and now - e["ended"] <= RESUME_S and math.hypot(a["x"] - e["_x"], a["y"] - e["_y"]) <= RESUME_M:
-                return dict(e["_staff"])
-        return None
+    def take_started(self) -> list[dict]:
+        """The zones that became crowded since the last call (the organizer's feed)."""
+        out, self._started = self._started, []
+        return out
 
-    def respond(self, alert_id: int, state: str | None, who: str | None) -> bool:
-        """Staff answer an alert; state None takes the answer back. False: that alert has already cleared."""
-        c = self._open.get(alert_id)
+    def respond(self, case_id: int, state: str | None, who: str | None) -> bool:
+        """Staff answer a crowded zone; state None takes the answer back. False: that zone has already cleared."""
+        c = next((c for c in self._open.values() if c["id"] == case_id), None)
         if c is None:
             return False
         if state is None:
@@ -83,4 +113,4 @@ class StaffDesk:
         return True
 
     def history(self) -> list[dict]:
-        return [{k: v for k, v in e.items() if not k.startswith("_")} for e in self.log]
+        return [dict(e) for e in self.log]

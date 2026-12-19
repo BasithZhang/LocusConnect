@@ -5,7 +5,7 @@ import re
 import pytest
 
 from backend.attendee import DemoHub, IngestMessage
-from backend.demo_venue import load_venue
+from backend.demo_venue import crowd_zones, load_venue
 from backend.density_geom import Room
 from backend.roles import coarse_outline, attendee_frame, check_code, exhibitor_frame, new_codes, room_view, security_frame
 from density_sets import RF6
@@ -112,12 +112,14 @@ def test_exhibitor_frame_has_no_positions_or_tags(snap, tmp_path):
 
 def test_security_frame_contains_only_aggregate_alert_data(snap):
     frame = security_frame(snap)
-    assert frame["role"] == "security" and frame["density"]["alerts"]
-    assert set(frame) == {"role", "mode", "clock", "speed", "layout", "act_after_s", "density", "room", "air", "log"}
-    assert set(frame["density"]) == {"threshold", "alerts"}
-    assert all(set(alert) == {"id", "x", "y", "people", "density", "where", "where_kind", "since", "for_s", "level", "staff", "exit"}
-               for alert in frame["density"]["alerts"])
-    assert all(a["x"] % 0.25 == 0 and a["y"] % 0.25 == 0 for a in frame["density"]["alerts"])
+    assert frame["role"] == "security" and frame["zones"]
+    assert set(frame) == {"role", "mode", "clock", "speed", "layout", "act_after_s", "threshold", "zones",
+                          "room", "air", "log"}
+    assert all(set(alert) == {"id", "where", "where_kind", "near", "groups", "people", "density", "since", "for_s", "level",
+                          "clearing", "rect", "staff", "exit"}
+               for alert in frame["zones"])
+    v = load_venue()                                        # the zone's own outline, not where the group stands
+    assert frame["zones"][0]["rect"] in [list(z.rect) for z in crowd_zones(v)]
     text = json.dumps(frame)
     assert all(tag["tag"] not in text for tag in snap["tags"])
 
@@ -142,7 +144,7 @@ def test_phone_outlines_do_not_give_positions_away(method):
     """R-1: whatever the method, an outline on a phone has only raster corners, never someone's exact x or y."""
     from backend.density import make_method
     from backend.density_geom import Room
-    from backend.demo_venue import load_venue
+    from backend.demo_venue import crowd_zones, load_venue
     pts = [(4.013 + 0.231 * i, 4.537 + 0.227 * j) for i in range(4) for j in range(4)]
     spots = make_method(method, Room.from_venue(load_venue())).analyze(pts, 3.0).hotspots
     assert spots, "a packed group is a hotspot"

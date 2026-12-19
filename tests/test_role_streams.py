@@ -101,11 +101,12 @@ def test_ws_security_stream_contains_only_aggregate_alerts(client, app, clock):
     points = {f"person-{i}": point for i, point in enumerate(RF6)}
     with client.websocket_connect("/ws/security") as ws:
         step(client, app, clock, points, 5)
-        frame = receive_until(ws, lambda item: bool(item["density"]["alerts"]))
-    alert = frame["density"]["alerts"][0]
-    assert set(alert) == {"id", "x", "y", "people", "density", "where", "where_kind", "since", "for_s", "level", "staff", "exit"}
+        frame = receive_until(ws, lambda item: bool(item["zones"]))
+    alert = frame["zones"][0]
+    assert set(alert) == {"id", "where", "where_kind", "near", "groups", "people", "density", "since", "for_s", "level",
+                          "clearing", "rect", "staff", "exit"}
     assert alert["people"] >= 2
-    assert not ({"tags", "truth", "positions", "feed", "stats"} & set(frame))
+    assert not ({"tags", "truth", "positions", "feed", "stats", "density"} & set(frame))
     assert not any(tag in str(frame) for tag in points)
 
 
