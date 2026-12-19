@@ -26,7 +26,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field, replace
 
-from backend.layout_planner import (DOOR_CLEAR_M, DOOR_WIDTH, MAX_BARRIERS, MAX_CLOSED, MAX_DOORS, Plan, PlanDoor,
+from backend.layout_planner import (MAX_BOOTHS, DOOR_CLEAR_M, DOOR_WIDTH, MAX_BARRIERS, MAX_CLOSED, MAX_DOORS, Plan, PlanDoor,
                                     _overlap, check, door_zone, wall_length)
 
 MAX_TRIED = 4           # candidates simulated
@@ -632,6 +632,9 @@ def candidates(plan: Plan, analysis: dict, base: str, most: int = MAX_TRIED) -> 
     ctx = Context(plan, analysis)
     singles: dict[str, list] = {}
     for kind, gen in GENERATORS.items():
+        if plan.fixed_doors and kind in DOOR_GROUP:
+            singles[kind] = []                  # a polygon venue keeps its own gates (saving puts them back)
+            continue
         singles[kind] = [(kind,) + t for t in gen(plan, ctx)]
     pool: list[tuple[tuple[str, ...], Plan, list[str], str]] = []
     for kind, items in singles.items():
@@ -649,7 +652,10 @@ def candidates(plan: Plan, analysis: dict, base: str, most: int = MAX_TRIED) -> 
                         pool.append(((dk, bk), p, dmoves + moves, f"{dlabel} + {label}"))
     seen, scored = set(), []
     for kinds, p, moves, label in pool:
-        canon = Plan.from_payload(payload_of(p, base), plan.width, plan.depth)
+        canon = Plan.from_payload(payload_of(p, base), plan.width, plan.depth,
+                                  max(MAX_BOOTHS, len(plan.booths) + 8), max(MAX_DOORS, len(plan.doors)))
+        if plan.fixed_doors:                    # a polygon venue: keep its outline and gates, as Edit layout does
+            canon = replace(canon, outside=plan.outside, fixed_doors=True)
         if canon == plan or canon in seen:
             continue
         seen.add(canon)

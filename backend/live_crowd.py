@@ -27,7 +27,7 @@ from shapely.ops import nearest_points
 from backend import crowd_rules as cr
 from backend.crowd_metrics import AgentInfo
 from backend.crowd_models import MODELS, agent_parameters
-from backend.demo_venue import BARRIER_M, Booth, DemoVenue, Door, booth_capacity
+from backend.demo_venue import BARRIER_M, Booth, DemoVenue, Door, RectIndex, booth_capacity
 from backend.talks import timetable_of
 
 SIM_DT = 0.05            # JuPedSim step
@@ -169,9 +169,10 @@ class LiveCrowd:
         self.gait_rng = random.Random(None if seed is None else seed * 7919 + 13)   # gait only (sway, stride)
         self.dt = dt
         self.time = 0.0
-        self.timetable = timetable_of(venue, cr.PITCH_BOOTH)   # booths.json "schedule": the talks of the day
+        self.timetable = timetable_of(venue, venue.pitch_booth)   # booths.json "schedule": the talks of the day
         self._acc = 0.0
         self._booths: dict[str, Booth] = {b.id: b for b in venue.booths}
+        self._browse = RectIndex([(b, b.area) for b in venue.booths], cr.BROWSE_ZONE_M)   # booths in browse reach
         room = box(0.0, 0.0, venue.width, venue.depth)
         solid = [box(o.x0, o.y0, o.x1, o.y1) for o in venue.obstacles]
         solid += [LineString(b).buffer(BARRIER_M / 2) for b in venue.barriers if len(b) >= 2]
@@ -565,7 +566,7 @@ class LiveCrowd:
         if self._size > room and self.time >= self._wave_end:
             return 0  # after the wave a group that fits the target waits outside until there is room for all of it
         size, self._size, self._next_door = min(self._size, room), None, None
-        intent = cr.intention(self.rng, pitch=cr.PITCH_BOOTH in self._booths)  # no Startup Alley: no pitch
+        intent = cr.intention(self.rng, pitch=self.venue.pitch_booth in self._booths)  # no Startup Alley: no pitch
         p = self._new_person(self._choose_booths(intent))
         p.intent, p.door = intent, door
         try:
@@ -607,8 +608,8 @@ class LiveCrowd:
         """The booths an arrival plans to visit, by its intention (popularity x a random interest picks which)."""
         weights = {b.id: max(b.popularity, 0.0) * self.rng.random() for b in self._booths.values()}
         plan = []
-        if intent == "pitch" and cr.PITCH_BOOTH in self._booths:
-            plan.append(cr.PITCH_BOOTH)  # the talk first, then maybe one more booth
+        if intent == "pitch" and self.venue.pitch_booth in self._booths:
+            plan.append(self.venue.pitch_booth)  # the talk first, then maybe one more booth
             k = 1 + (1 if self.rng.random() < cr.PITCH_EXTRA_PROB else 0)
         else:
             k = self.rng.randint(*cr.INTENTIONS[intent]["booths"])
@@ -726,7 +727,7 @@ class LiveCrowd:
         """Each booth passed within the browse zone rolls once for an unplanned stop; True when one starts."""
         if p.group not in (None, p.tag) or self._in_entry(pos) or self._in_aisle(pos):
             return False  # followers never stop on their own, and nobody pauses in the doorway; the roll waits until they are further in
-        for b in self._booths.values():
+        for b in self._browse.near(*pos):        # in venue order, like every booth; the others are out of reach
             if b.id in p.rolled or b.id == p.booth or b.area.distance_outside(*pos) > cr.BROWSE_ZONE_M:
                 continue
             p.rolled.add(b.id)
@@ -891,14 +892,14 @@ class LiveCrowd:
 
     def _dwell(self, p: _Person) -> float:
         """How long p's unit stands at its booth: the talk for a pitch listener at Startup Alley, else by intention."""
-        if p.intent == "pitch" and p.booth == cr.PITCH_BOOTH:
+        if p.intent == "pitch" and p.booth == self.venue.pitch_booth:
             end = self._talk_end()
             if end is not None:
                 return max(cr.DWELL_MIN, end - self.time)
         return cr.intent_dwell(self.rng, p.intent)
 
     def _stay_end(self, p: _Person) -> float:
-        if p.intent == "pitch" and p.booth == cr.PITCH_BOOTH:
+        if p.intent == "pitch" and p.booth == self.venue.pitch_booth:
             end = self._talk_end()   # stays until the end of the talk (the next one if this one is nearly over)
             if end is not None:
                 return end

@@ -46,8 +46,8 @@ def events(snaps, kind):
 def test_defaults_in_snapshot(hub):
     hub.tick(0.0)
     d = hub.snapshot(0.0)["density"]
-    assert d["method"] == DEFAULT_METHOD == "knn" and d["threshold"] == 2.0
-    assert [m["label"] for m in d["methods"]] == ["Grid", "Grid 1 m", "Lab grid", "DBSCAN", "KDE", "Voronoi", "k-NN"]
+    assert d["method"] == DEFAULT_METHOD == "knn" and d["threshold"] == 5.0
+    assert [m["label"] for m in d["methods"]] == ["Grid", "DBSCAN", "KDE", "Voronoi", "k-NN"]
     assert d["alerts"] == [] and d["events"] == []
     assert d["field"]["cell"] == 0.25          # k-NN draws its field on the 0.25 m raster
 
@@ -82,7 +82,7 @@ def test_set_density_validation(hub):
     for bad in (("foo", 2), ("kde", 0.5), ("kde", 7), ("kde", float("nan")), ("kde", True), ("kde", "3")):
         with pytest.raises(ValueError):
             hub.set_density(*bad)
-    assert (hub.density_method, hub.density_threshold) == (DEFAULT_METHOD, 2.0)
+    assert (hub.density_method, hub.density_threshold) == (DEFAULT_METHOD, 5.0)
     hub.set_density("kde", 3)
     assert (hub.density_method, hub.density_threshold) == ("kde", 3.0)
 
@@ -98,14 +98,14 @@ def test_method_change_clears_alerts_without_events(grid_hub):
     assert len(events(snaps, "alert")) == 1 and snaps[-1]["density"]["method"] == "dbscan"
 
 
-def test_reset_restores_the_default_and_two(hub):
+def test_reset_restores_the_default_and_five(hub):
     hub.set_density("voronoi", 4.0)
     hub.reset()
-    assert (hub.density_method, hub.density_threshold) == (DEFAULT_METHOD, 2.0)
+    assert (hub.density_method, hub.density_threshold) == (DEFAULT_METHOD, 5.0)
     hub.set_density("voronoi", 4.0)
     hub.set_mode("simulation")
     hub.reset()
-    assert (hub.density_method, hub.density_threshold) == (DEFAULT_METHOD, 2.0)
+    assert (hub.density_method, hub.density_threshold) == (DEFAULT_METHOD, 5.0)
 
 
 def test_modes_keep_separate_alerts(grid_hub):

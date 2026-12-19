@@ -6,6 +6,8 @@ samples; trails are polylines, broken at gaps; the raw UWB reading is drawn with
 with explicit clocks (no timing flakes); the map with a live server.
 
 (Replaces test_dot_glides_between_two_updates, a flaky timing test of the old glide-and-extrapolate drawing.)"""
+import pytest
+
 from report_seed import call, control, realtime
 
 DOT = "#demo-l-tags [data-tag='GL1']"
@@ -170,3 +172,51 @@ def test_long_jump_snaps_and_trail_is_a_polyline(server, page):
     page.wait_for_function(
         "(() => { const g = document.querySelector(\"#demo-l-tags [data-tag='GL1']\");"
         " return g && /translate\\(600/.test(g.getAttribute('transform')); })()", timeout=3000)
+
+
+def test_a_person_is_drawn_to_scale_outline_and_ring_included(server, page):
+    """The outermost edge of a dot is the 0.4 m body (12 units, 7 on a big venue), with and without intention ring."""
+    open_map(server, page, noise=False)
+    got = page.evaluate("""() => {
+      const svg = document.getElementById('demo-map'), was = svg.classList.contains('is-big'), out = {};
+      for (const big of [false, true]) for (const ring of [false, true]) {
+        svg.classList.toggle('is-big', big);
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('class', 'dm-tag is-sim');
+        g.innerHTML = (ring ? '<circle r="17" class="dm-intent is-goal"/>' : '') + '<circle r="12" class="dm-dot"/>';
+        document.getElementById('demo-l-tags').append(g);
+        out[(big ? 'big' : 'room') + (ring ? '+ring' : '')] = Math.max(...[...g.children].map(c => {
+          const s = getComputedStyle(c); return parseFloat(s.r) + parseFloat(s.strokeWidth) / 2; }));
+        g.remove();
+      }
+      svg.classList.toggle('is-big', was);
+      return out; }""")
+    assert got == pytest.approx({"room": 12, "room+ring": 12, "big": 7, "big+ring": 7}, abs=0.01)
+
+
+def test_crowd_heatmap_is_the_default_and_shows_everyones_trails(server, page):
+    """Crowd: all trails together, whoever is followed; the Density tab swaps in the density now, and back."""
+    open_map(server, page, noise=False)
+    for i in range(10):
+        ingest(server, 2.0 + 0.2 * i, 3.0)
+        ingest(server, 5.0, 5.0, tag="GL2")
+        page.wait_for_timeout(250)
+    page.wait_for_function("!!document.querySelector('#demo-l-heat image')", timeout=5000)
+    assert page.locator('#demo-heat [aria-pressed="true"]').text_content() == "Crowd"
+    page.wait_for_function("document.querySelectorAll('#demo-l-path path.dm-trail').length === 1", timeout=5000)
+    d = page.locator("#demo-l-path path.dm-trail").get_attribute("d")      # GL1 walked (GL2 stood still: no line)
+    assert d.startswith("M200 300L") and page.locator("#demo-l-path path.dm-path").count() == 0
+    at = """([x, y]) => new Promise(done => { const im = document.querySelector('#demo-l-heat image'), i = new Image();
+        i.onload = () => { const c = document.createElement('canvas'); c.width = i.width; c.height = i.height;
+          const g = c.getContext('2d'); g.drawImage(i, 0, 0);
+          done([...g.getImageData(x * 100 / im.width.baseVal.value * i.width | 0,
+                                  y * 100 / im.height.baseVal.value * i.height | 0, 1, 1).data]); };
+        i.src = im.getAttribute('href'); })"""
+    for spot in ([2.5, 3.1], [5.1, 5.1]):                                  # both people's spots are coloured
+        r, g, b, a = page.evaluate(at, spot)
+        assert a > 10 and r > b, (spot, r, g, b, a)
+    assert page.evaluate(at, [8.0, 1.0])[3] == 0                           # nobody has been there
+    page.locator("#demo-tab-density").click()
+    page.wait_for_function("!!document.querySelector('#demo-heat-key .is-crowd')", timeout=5000)
+    page.locator("#demo-tab-overview").click()
+    page.wait_for_function("!!document.querySelector('#demo-heat-key .is-follow')", timeout=5000)

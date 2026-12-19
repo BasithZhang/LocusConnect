@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from backend.attendee_api import (CLOSE_KEY, LOOPBACK, ORGANIZER_ONLY, QUEUE_LEN, SEND_TIMEOUT_S,  # noqa: F401
                                   DemoStream, _run_both, _until_disconnect, is_loopback, is_organizer, token_ok)
 from backend.attendee import MODES, DemoHub
-from backend.demo_venue import ROOT
+from backend.demo_venue import ROOT, load_venue, venue_from_snapshot
 from backend.report_archive import BOOTH_ID_RE, person_key
 from backend.report_html import render
 from backend.roles import check_code, exhibitor_frame
@@ -63,8 +63,27 @@ def _split(name: str) -> tuple[str, str]:
     return stem, fmt
 
 
+def event_venue(report: dict, current, store=None) -> tuple[object, str | None]:
+    """The venue an event report draws, and a note when it is not known. The geometry saved with the event; else the
+    layout name recorded in it (the layout as it is now on disk); else the layout in use now, with a note."""
+    snap = report.get("venue_map")
+    if isinstance(snap, dict):
+        try:
+            return venue_from_snapshot(snap), None
+        except ValueError:
+            pass
+    name = (report.get("meta") or {}).get("layout")
+    if isinstance(name, str) and store is not None:
+        try:
+            if store.exists(name):
+                return load_venue(name, folder=store.folder(name)), None
+        except (ValueError, OSError, KeyError):
+            pass
+    return current, "layout not recorded for this event"
+
+
 def _report_response(report: dict | None, kind: str, fmt: str, download: bool, filename: str, base: str,
-                     extra: str, venue) -> Response:
+                     extra: str, venue, note: str | None = None) -> Response:
     if report is None:
         raise HTTPException(status_code=404, detail="Report not found.")
     sep = "&" if extra else ""
@@ -73,10 +92,10 @@ def _report_response(report: dict | None, kind: str, fmt: str, download: bool, f
         headers = {"Content-Disposition": f'attachment; filename="{filename}.json"'} if download else {}
         return Response(body, media_type="application/json", headers=headers)
     if download:
-        return HTMLResponse(render(report, kind, tools=False, venue=venue),
+        return HTMLResponse(render(report, kind, tools=False, venue=venue, note=note),
                             headers={"Content-Disposition": f'attachment; filename="{filename}.html"'})
     links = {"html": f"{base}.html?{extra}{sep}download=1", "json": f"{base}.json?{extra}{sep}download=1"}
-    return HTMLResponse(render(report, kind, tools=True, links=links, venue=venue))
+    return HTMLResponse(render(report, kind, tools=True, links=links, venue=venue, note=note))
 
 
 async def _pump_role(websocket: WebSocket, queue: asyncio.Queue) -> None:
@@ -178,8 +197,11 @@ def register_roles(application: FastAPI, hub: DemoHub, stream: DemoStream) -> No
         organizer_gate(request, token)
         eid, fmt = _split(name)
         keep = f"token={quote(token, safe='')}" if token_ok(token, hub.organizer_token) else ""   # download links
-        return _report_response(hub.archive.read(mode, eid, "event"), "event", fmt, bool(download),
-                                f"locusconnect-event-{eid}", f"/reports/event/{mode}/{eid}", keep, hub.venue)
+        report = hub.archive.read(mode, eid, "event")
+        venue, note = (hub.venue, None) if report is None else event_venue(report, hub.venue,
+                                                                           getattr(application.state, "layouts", None))
+        return _report_response(report, "event", fmt, bool(download),
+                                f"locusconnect-event-{eid}", f"/reports/event/{mode}/{eid}", keep, venue, note)
 
     @application.get("/reports/booth/{mode}/{event_id}/{name}")
     async def report_booth(mode: str, event_id: str, name: str, code: str | None = None, download: int = 0):

@@ -19,7 +19,8 @@ from backend.density import Hotspot
 from backend.density_alerts import AlertTracker, Episode
 from backend.density_geom import Buckets, Point, convex_hull, distance_to_shape
 
-REF_RADIUS_M = 1.0
+REF_RADIUS_M = 1.0          # the offline comparison at 2 /m2
+LIVE_REF_RADIUS_M = 1 / math.sqrt(math.pi)   # the Live demo at 5 /m2: a 1 m2 disc, so 5 people in 1 m2 (the midterm rule)
 
 
 def reference_tracker() -> AlertTracker:
@@ -27,20 +28,21 @@ def reference_tracker() -> AlertTracker:
     return AlertTracker(on_s=2.0, off_s=0.0, gap_s=0.0, absorb=False)
 
 
-def reference_density(points: Sequence[Point]) -> list[float]:
+def reference_density(points: Sequence[Point], radius: float = REF_RADIUS_M) -> list[float]:
     pts = [(float(x), float(y)) for x, y in points]
-    b = Buckets(pts, REF_RADIUS_M)
-    return [len(b.near(x, y, REF_RADIUS_M)) / (math.pi * REF_RADIUS_M ** 2) for x, y in pts]
+    b = Buckets(pts, radius)
+    return [round(len(b.near(x, y, radius)) / (math.pi * radius ** 2), 9) for x, y in pts]
 
 
-def reference_hotspots(points: Sequence[Point], threshold: float) -> list[Hotspot]:
-    return [h for h, _ in reference_groups(points, threshold)]
+def reference_hotspots(points: Sequence[Point], threshold: float, radius: float = REF_RADIUS_M) -> list[Hotspot]:
+    return [h for h, _ in reference_groups(points, threshold, radius)]
 
 
-def reference_groups(points: Sequence[Point], threshold: float) -> list[tuple[Hotspot, list[int]]]:
+def reference_groups(points: Sequence[Point], threshold: float,
+                     radius: float = REF_RADIUS_M) -> list[tuple[Hotspot, list[int]]]:
     """reference_hotspots with each hotspot's members (indices into points)."""
     pts = [(float(x), float(y)) for x, y in points]
-    dens = reference_density(pts)
+    dens = reference_density(pts, radius)
     hot = [i for i, d in enumerate(dens) if d >= threshold]
     sub = [pts[i] for i in hot]
     b = Buckets(sub, REF_RADIUS_M)

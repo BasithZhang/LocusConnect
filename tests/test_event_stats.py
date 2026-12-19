@@ -261,7 +261,7 @@ def test_peak_names_the_nearest_booth(venue):
     s = EventStats(venue, 0.0)
     s.on_density(1.0, make_method("grid", room()).analyze(RF6, 2.0), [], "grid", 2.0)
     safety = s.live(1.0)["safety"]
-    assert safety["peak_booth_id"] == "roboforge" and safety["peak_density"] == 24.0
+    assert safety["peak_booth_id"] == "roboforge" and safety["peak_density"] == 6.0      # 6 people in one 1 m cell (was 24 on 0.5 m cells)
     assert safety["method"] == "grid" and safety["method_label"] == "Grid" and safety["threshold"] == 2.0
 
 

@@ -13,6 +13,7 @@ import logging
 import math
 import os
 import secrets
+import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -25,14 +26,15 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from backend.attendee_store import ModeStore
 from backend.crowd_rules import LEVEL_SHARES, level_counts
 from backend import alignment as uwb_alignment
-from backend.demo_venue import ROOT, DemoVenue, nearest_booth  # noqa: F401  (re-exported)
-from backend.density import DEFAULT_METHOD, DEFAULT_THRESHOLD, LIVE_METHODS, LABELS, THRESHOLD_RANGE, Result, make_method
+from backend.demo_venue import ROOT, DemoVenue, nearest_booth, place_name  # noqa: F401  (re-exported)
+from backend.density import (FIELD_CELL, field_cell, DEFAULT_METHOD, DEFAULT_THRESHOLD, DEFAULTS, GRID_CELLS, LIVE_METHODS, LABELS,
+                             THRESHOLD_RANGE, Result, build_method, grid_params, make_method)
 from backend.density_alerts import AlertEvent, AlertTracker
-from backend.density_score import Agreement, reference_density, reference_hotspots, reference_tracker
+from backend.density_score import Agreement, LIVE_REF_RADIUS_M, reference_density, reference_hotspots, reference_tracker
 from backend.density_geom import Room, buffered_hull
 from backend.environment import ACH_DEFAULT, RoomAir
 from backend.event_stats import DT_MAX as EVENT_DT_MAX, EventStats
-from backend.heatmap import TrailMap, crowd_grid
+from backend.heatmap import TrailMap, crowd_grid, map_cell, trail_lines
 from backend.uwb_tracker import DisplayTracker
 from backend.report_archive import ReportArchive, person_key
 from backend.sim_clock import SimClock
@@ -49,12 +51,16 @@ FRESH_S = 1.0          # a position counts while at most this old
 CLOCK_TOLERANCE_S = 5.0  # sender time further than this from arrival -> use arrival
 TAG_SHOW_S = 10.0      # a tag with no fix is still listed (x/y None) this long
 DENSITY_EVERY_S = 0.2   # density and its alerts run at 5 Hz (the alert timers use the hub's clock)
+DENSITY_EVERY_BIG_S = 0.5   # ... at 2 Hz on a big venue (a coarser raster: k-NN takes ~40 ms there with 300 people)
 TAG_FORGET_S = 60.0    # then forgotten (unless presence still holds it at a booth)
 SOURCE_SHOW_S = 30.0   # source_status lists sources heard from within this window
 MAX_SOURCES = 32       # distinct (source, kind) pairs remembered for that list; the oldest is dropped
 TRAIL_KEEP_S = 30 * 60.0
 DWELL_DT_MAX = 1.0     # longest time one tick may add to a dwell cell
 FOLLOW_GRID_EVERY_S = 1.0
+TRAILS_EVERY_S = 2.0          # the Crowd heatmap: everyone's trails
+TRAIL_LINES_S = 120.0         # how far back each person's line goes (half that above TRAIL_MANY people)
+TRAIL_MANY = 100
 FEED_LEN = 30
 PEOPLE_MIN, PEOPLE_MAX, PEOPLE_DEFAULT = 1, 300, 25   # PEOPLE_MAX: the hard ceiling of the Max people setting
 MAX_PEOPLE_RANGE = (10, 300)   # the Live demo's "Max people" setting (the crowd levels are shares of it) ...
@@ -94,8 +100,8 @@ def attendee_root() -> Path:
 class Pos(BaseModel):
     model_config = ConfigDict(extra="forbid")
     tag: str = Field(min_length=1, max_length=32)
-    x: float = Field(ge=-50, le=50, allow_inf_nan=False, strict=True)
-    y: float = Field(ge=-50, le=50, allow_inf_nan=False, strict=True)
+    x: float = Field(ge=-500, le=500, allow_inf_nan=False, strict=True)   # metres: up to a 500 m venue
+    y: float = Field(ge=-500, le=500, allow_inf_nan=False, strict=True)
     t: float | None = Field(default=None, allow_inf_nan=False, strict=True)
     quality: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False, strict=True)
     intent: str | None = Field(default=None, max_length=16)  # truth only: the simulated person's intention
@@ -170,16 +176,20 @@ class DemoHub:
     def __init__(self, venue: DemoVenue, root: Path, layout: str = "classroom_9x7"):
         self.venue = venue
         self.layout = layout                    # the named layout (venues/<layout>/) the venue was loaded from
-        self.timetable = timetable_of(venue)   # the Startup Alley talks (booths.json "schedule"), or None
+        self.timetable = timetable_of(venue, venue.pitch_booth)   # the Startup Alley talks (booths.json "schedule"), or None
         self.root = Path(root)
         self.mode: Mode = "simulation"
         self.sources: dict[str, bool] = {"actual": True, "simulated": False}
         self.auto_reset: bool = False
         self.follow: str | None = None
+        self._trails_sent: tuple | None = None   # (which trails, when) of the last Crowd heatmap in a snapshot
         self._grid_sent: float | None = None  # when the followed grid was last included in a snapshot
         self.sim: dict = {"status": "stopped", "reason": "", "people": 0}  # filled by the simulator runner
         self.people: int = PEOPLE_DEFAULT  # crowd size asked of the live simulator
-        self.max_people: int = self._load_settings().get("max_people", MAX_PEOPLE_DEFAULT)
+        saved = self._load_settings()
+        self._max_saved: int = saved.get("max_people", MAX_PEOPLE_DEFAULT)   # the classroom's (and any layout's)
+        self._max_by_layout: dict[str, int] = saved.get("by_layout", {})    # a layout's own, once set there
+        self.max_people: int = self._layout_max(venue, layout)
         self.people = min(self.people, self.max_people)
         self.level: str | None = None      # the crowd level picked (quiet / easy / busy / crowded), None: a custom count
         self.noise_touched = False         # noise was turned Off at some point: new ingest sockets are told the state
@@ -191,6 +201,7 @@ class DemoHub:
         self.commands: list[dict] = []
         self.density_method: str = DEFAULT_METHOD      # crowd density method and alert level: global, like noise
         self.density_threshold: float = DEFAULT_THRESHOLD
+        self.grid_cell: float = DEFAULTS["grid"]["cell_m"]   # the Grid method's cell size (organizer's choice)
         self._methods: dict = {}
         self._room = Room.from_venue(venue)
         self._states = {m: self._new_state(m) for m in MODES}
@@ -230,17 +241,41 @@ class DemoHub:
         """The longest one frame may add to a duration: `base` wall seconds, so N times that at xN."""
         return base * self.speed
 
-    def set_venue(self, venue: DemoVenue, layout: str, now: float | None = None) -> None:
+    def set_venue(self, venue: DemoVenue, layout: str, now: float | None = None, background: bool = False) -> None:
         """Switch to another layout (Edit layout): each mode's running event is ended (its reports are kept), both
         modes start afresh on the new room, and the live simulator is told to reset. Exhibitor codes are kept for
-        booths that stay, new booths get new codes (removed booths' codes stop working)."""
-        self.end_live_events(now, by="layout")
+        booths that stay, new booths get new codes (removed booths' codes stop working). With background the ended
+        events' reports are written on a worker thread (report_threads), so the switch does not stall the stream."""
+        _, writers = self.end_live_events(now, by="layout", defer=True)
+
+        def finish() -> None:   # the ended events' reports, then the old reports beyond the newest 5 are deleted
+            for mode, eid, write in writers:
+                try:
+                    write()
+                except Exception:
+                    log.exception("Writing the %s event %s reports after a layout switch failed", mode, eid)
+            for mode in MODES:
+                try:
+                    self.archive.prune(mode, keep=5)
+                except OSError:
+                    log.exception("Pruning old %s reports failed", mode)
         for mode in MODES:
             self._states[mode].store.clear()
-            self.archive.prune(mode, keep=5)
+        if background:          # deleting old report folders alone took ~3 s on the event loop
+            t = threading.Thread(target=finish, name="layout-switch-reports", daemon=False)
+            self.report_threads = [x for x in getattr(self, "report_threads", []) if x.is_alive()] + [t]
+            t.start()
+        else:
+            finish()
         self.venue = venue
         self.layout = layout
-        self.timetable = timetable_of(venue)
+        self.max_people = self._layout_max(venue, layout)
+        if self.level is not None:
+            self.set_level(self.level)
+        elif self.people > self.max_people:
+            self.set_people(self.max_people)
+        self.venue_rev = getattr(self, "venue_rev", 0) + 1   # in every full frame: open organizer views reload the venue
+        self.timetable = timetable_of(venue, venue.pitch_booth)
         self._room = Room.from_venue(venue)
         self._methods = {}
         fresh = new_codes(b.id for b in venue.booths)
@@ -253,7 +288,8 @@ class DemoHub:
 
     def _new_state(self, mode: str) -> _ModeState:
         return _ModeState(ModeStore(self.root / mode), PresenceTracker(self.venue),
-                          heat=TrailMap(self.venue.width, self.venue.depth, 0.25, TRAIL_KEEP_S),
+                          heat=TrailMap(self.venue.width, self.venue.depth,
+                                       map_cell(self.venue.width, self.venue.depth, 0.25), TRAIL_KEEP_S),
                           display=DisplayTracker(self.venue.width, self.venue.depth, self.venue.obstacles))
 
     @property
@@ -314,7 +350,7 @@ class DemoHub:
         st.dragging.clear()
         if not self.noise:
             self.set_noise(True)  # a reset also puts the noise back on
-        self.set_density(DEFAULT_METHOD, DEFAULT_THRESHOLD)   # and the density method and alert level back
+        self.set_density(DEFAULT_METHOD, DEFAULT_THRESHOLD, cell=DEFAULTS["grid"]["cell_m"])   # and density back
         if self.sim_clock.speed != 1:
             self.set_speed(1)                            # and fast-forward back to x1
         self.commands.append({"cmd": "reset"})
@@ -344,11 +380,16 @@ class DemoHub:
             return None
         return (len(q) - 1) / (q[-1] - q[0])
 
-    def set_density(self, method: str, threshold: float) -> None:
-        """Choose the crowd density method and the alert level (people per m2). Clears the alerts of both modes
-        without emitting any event."""
+    def set_density(self, method: str, threshold: float, cell: float | None = None) -> None:
+        """Choose the crowd density method, the alert level (people per m2) and, optionally, the Grid's cell size
+        (GRID_CELLS; kept when not given). Clears the alerts of both modes without emitting any event."""
         if method not in LIVE_METHODS:
             raise ValueError(f"unknown density method {method!r}")
+        if cell is not None:
+            if isinstance(cell, bool) or not isinstance(cell, (int, float)) or float(cell) not in GRID_CELLS:
+                raise ValueError("the Grid cell size must be one of " + ", ".join(f"{c:g}" for c in GRID_CELLS) + " m")
+            self.grid_cell = float(cell)
+            self._methods.pop("grid", None)
         lo, hi = THRESHOLD_RANGE
         if (isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not math.isfinite(threshold)
                 or not lo <= threshold <= hi):
@@ -362,10 +403,17 @@ class DemoHub:
             st.agreement = Agreement()
             st.accuracy = None
 
+    def _density_every(self) -> float:
+        return DENSITY_EVERY_S if field_cell(self._room) == FIELD_CELL else DENSITY_EVERY_BIG_S
+
     def _method(self):
         m = self._methods.get(self.density_method)
         if m is None:
-            m = self._methods[self.density_method] = make_method(self.density_method, self._room)
+            if self.density_method == "grid":
+                m = build_method("grid", self._room, grid_params(self.grid_cell))
+            else:
+                m = make_method(self.density_method, self._room)
+            self._methods[self.density_method] = m
         return m
 
     def set_people(self, n: int, level: str | None = None) -> None:
@@ -385,6 +433,18 @@ class DemoHub:
             raise ValueError(f"unknown crowd level {name!r}")
         self.set_people(self.levels()[name], level=name)
 
+    def _layout_max(self, venue: DemoVenue, layout: str) -> int:
+        """Max people on this layout: what was set there, else the venue's own default (room.json "crowd":
+        the festival ground starts at 300), else the saved setting."""
+        if layout in self._max_by_layout:
+            return self._max_by_layout[layout]
+        lo, hi = MAX_PEOPLE_RANGE
+        n = venue.crowd.get("default_max")
+        cap = venue.crowd.get("max_cap", hi)
+        if isinstance(n, (int, float)) and not isinstance(n, bool):
+            return int(min(hi, cap, max(lo, n)))
+        return self._max_saved
+
     def set_max_people(self, n) -> int:
         """The Max people setting, clamped to MAX_PEOPLE_RANGE; kept across a restart. A picked level follows it and
         a custom count above it comes down to it; either way the simulator ramps there (never sudden)."""
@@ -392,6 +452,10 @@ class DemoHub:
             raise ValueError("Max people must be a number")
         lo, hi = MAX_PEOPLE_RANGE
         self.max_people = int(min(hi, max(lo, round(n))))
+        if self.layout in self._max_by_layout or self.venue.crowd.get("default_max"):
+            self._max_by_layout[self.layout] = self.max_people     # a big venue keeps its own
+        else:
+            self._max_saved = self.max_people
         self._save_settings()
         if self.level is not None:
             self.set_level(self.level)
@@ -404,14 +468,20 @@ class DemoHub:
             data = json.loads((self.root / SETTINGS_FILE).read_text(encoding="utf-8"))
             n = data.get("max_people")
             lo, hi = MAX_PEOPLE_RANGE
-            return {"max_people": int(min(hi, max(lo, n)))} if isinstance(n, int) and not isinstance(n, bool) else {}
+            ok = lambda v: isinstance(v, int) and not isinstance(v, bool)  # noqa: E731
+            out = {"max_people": int(min(hi, max(lo, n)))} if ok(n) else {}
+            by = data.get("by_layout")
+            if isinstance(by, dict):
+                out["by_layout"] = {str(k): int(min(hi, max(lo, v))) for k, v in by.items() if ok(v)}
+            return out
         except (OSError, ValueError, AttributeError):
             return {}
 
     def _save_settings(self) -> None:
         try:
             self.root.mkdir(parents=True, exist_ok=True)
-            (self.root / SETTINGS_FILE).write_text(json.dumps({"max_people": self.max_people}), encoding="utf-8")
+            (self.root / SETTINGS_FILE).write_text(json.dumps({"max_people": self._max_saved,
+                                                                      "by_layout": self._max_by_layout}), encoding="utf-8")
         except OSError as error:   # a read-only folder: the setting lasts until the restart
             log.warning("could not save %s: %s", SETTINGS_FILE, error)
 
@@ -542,7 +612,7 @@ class DemoHub:
                 st.display.forget(tag)
         st.pending += events
         new_alerts = []
-        if st.density is None or st.density_t is None or now - st.density_t >= DENSITY_EVERY_S - 1e-6 \
+        if st.density is None or st.density_t is None or now - st.density_t >= self._density_every() - 1e-6 \
                 or now < st.density_t:
             res = self._method().analyze(self._density_points(fixes), self.density_threshold)
             st.density, st.density_t = res, now
@@ -573,7 +643,7 @@ class DemoHub:
         return out
 
     def _accuracy(self, now: float, res: Result) -> None:
-        """Simulation only (the true positions exist): the reference (people within 1 m of each true position)
+        """Simulation only (the true positions exist): the reference (people in the 1 m2 around each true position)
         beside the method, frame by frame, for the organizer's accuracy view."""
         st = self._st
         if self.mode != "simulation":
@@ -581,11 +651,11 @@ class DemoHub:
             return
         truth = [(r.x, r.y) for r in st.truth.values() if self._fresh(r, now)]
         thr = self.density_threshold
-        st.ref_alerts.update(now, reference_hotspots(truth, thr))
+        st.ref_alerts.update(now, reference_hotspots(truth, thr, LIVE_REF_RADIUS_M))
         refs = [tr for tr in st.ref_alerts.alerting() if tr.last_seen == now]
         alerts = st.alerts.alerting()
         st.agreement.add(now, [(tr.hotspot.x, tr.hotspot.y) for tr in alerts], [tr.hotspot.outline for tr in refs])
-        dens = reference_density(truth)
+        dens = reference_density(truth, LIVE_REF_RADIUS_M)
         r3 = lambda a: round(a, 3)  # noqa: E731
         st.accuracy = {
             "reference": {"max_density": round(max(dens), 2) if dens else 0.0, "alerting": bool(refs),
@@ -638,21 +708,32 @@ class DemoHub:
             return False
         return True
 
-    def _summarise(self, tag: str, now: float) -> None:
-        st = self._st
+    def _summarise(self, tag: str, now: float, st: _ModeState | None = None, mode: str | None = None,
+                   venue: DemoVenue | None = None) -> None:
+        st = self._st if st is None else st
+        mode = self.mode if mode is None else mode
         ev = st.event
         if ev is None or tag not in ev.people:
             return
-        mine = [p for p in st.store.photos() if p["tag"] == tag and p["t"] >= ev.started]
-        rep = person_report(ev, tag, now, venue=self.venue, event_id=st.event_id, mode=self.mode,
-                            reviews=st.store.reviews(), photos=st.store.photos(),
+        photos = st.store.photos()
+        mine = [p for p in photos if p["tag"] == tag and p["t"] >= ev.started]
+        rep = person_report(ev, tag, now, venue=venue or self.venue, event_id=st.event_id, mode=mode,
+                            reviews=st.store.reviews(), photos=photos,
                             photo_uris=photo_uris(st.store, mine))
-        self.archive.write(self.mode, st.event_id, person_key(tag), rep)
+        self.archive.write(mode, st.event_id, person_key(tag), rep)
         st.summarised.add(tag)
 
     def end_event(self, now: float | None = None, by: str = "end") -> str:
         """Freeze the current mode's event and write its event, booth and personal reports. Returns the event id."""
-        st = self._st
+        eid, write = self._freeze_event(now, by)
+        write()
+        return eid
+
+    def _freeze_event(self, now: float | None, by: str):
+        """End the current mode's event now (cheap) and return (event id, writer): the writer builds and writes the
+        event, booth and personal reports (the analysis takes seconds on a long run). It works only on what it
+        captured here, so a layout switch can run it on another thread once the mode states are replaced."""
+        st, mode, venue, layout = self._st, self.mode, self.venue, self.layout
         now = time.time() if now is None else now
         ev = st.event
         if ev is None or ev.ended is not None:
@@ -660,23 +741,27 @@ class DemoHub:
         if ev.so_far() == 0:
             raise EventEnded("Nobody has been seen in this event yet, so there is nothing to report.")
         ev.freeze(now, by)
+        talks = self.talk_windows(ev, now)
         reviews, photos = st.store.reviews(), st.store.photos()
-        tags = set(ev.people)
-        report = event_report(ev, now, venue=self.venue, event_id=st.event_id, mode=self.mode,
-                              reviews=reviews, photos=photos, talks=self.talk_windows(ev, now))
-        if self._check_private(report, tags, "event"):
-            self.archive.write(self.mode, st.event_id, "event", report)
-        for b in self.venue.booths:
-            mine = [p for p in photos if p["booth_id"] == b.id and p["t"] >= ev.started]
-            br = booth_report(report, b.id, reviews=reviews, photos=photos, photo_uris=photo_uris(st.store, mine))
-            if self._check_private(br, tags, "booth"):
-                self.archive.write(self.mode, st.event_id, f"booth-{b.id}", br)
-        for tag in ev.people:
-            if tag not in st.summarised:
-                self._summarise(tag, now)
-        return st.event_id
 
-    def stop_and_analyse(self, now: float | None = None) -> str:
+        def write() -> None:
+            tags = set(ev.people)
+            report = event_report(ev, now, venue=venue, event_id=st.event_id, mode=mode,
+                                  reviews=reviews, photos=photos, talks=talks, layout_name=layout)
+            if self._check_private(report, tags, "event"):
+                self.archive.write(mode, st.event_id, "event", report)
+            for b in venue.booths:
+                mine = [p for p in photos if p["booth_id"] == b.id and p["t"] >= ev.started]
+                br = booth_report(report, b.id, reviews=reviews, photos=photos, photo_uris=photo_uris(st.store, mine))
+                if self._check_private(br, tags, "booth"):
+                    self.archive.write(mode, st.event_id, f"booth-{b.id}", br)
+            for tag in list(ev.people):
+                if tag not in st.summarised:
+                    self._summarise(tag, now, st, mode, venue)
+
+        return st.event_id, write
+
+    def stop_and_analyse(self, now: float | None = None, defer: bool = False):
         """Stop & analyse (Simulation): end the run like End event (by "stop") and put fast-forward back to x1.
         Pressed again after the event has ended, it returns that event. Returns the event id; the analysis is in
         its event report ("analysis")."""
@@ -684,13 +769,17 @@ class DemoHub:
             raise EventEnded("Stop & analyse is for the Simulation. In Real-time use End event; its report holds "
                              "the same analysis.")
         st = self._st
+        write = None
         if st.event is not None and st.event.ended is not None and st.event_id is not None:
             eid = st.event_id
         else:
-            eid = self.end_event(now, by="stop")
+            eid, write = self._freeze_event(now, "stop")
+            if not defer:
+                write()
+                write = None
         if self.sim_clock.speed != 1:
             self.set_speed(1)
-        return eid
+        return (eid, write) if defer else eid   # defer: the caller runs write (the reports) off the event loop
 
     def talk_windows(self, ev: EventStats, now: float) -> list[tuple[float, float]]:
         """The Startup Alley talks as (start, end) on this mode's clock, from the event's start to `now`. Simulation:
@@ -715,10 +804,11 @@ class DemoHub:
                 out.append((a, b))
         return out
 
-    def end_live_events(self, now: float | None = None, by: str = "shutdown") -> list[str]:
+    def end_live_events(self, now: float | None = None, by: str = "shutdown", defer: bool = False):
         """End every mode's running event that has seen anyone (server shutdown), so its reports are not lost.
-        Returns the ids ended. The current mode is unchanged."""
-        done, keep = [], self.mode
+        Returns the ids ended; with defer, (ids, writers) and the reports are left to the caller's writers.
+        The current mode is unchanged."""
+        done, writers, keep = [], [], self.mode
         try:
             for mode in MODES:
                 ev = self._states[mode].event
@@ -726,12 +816,17 @@ class DemoHub:
                     continue
                 self.mode = mode          # end_event works on the current mode; set directly, so no auto-reset
                 try:                      # one mode's failure must not lose the other mode's event
-                    done.append(self.end_event(now, by))
+                    eid, write = self._freeze_event(now, by)
+                    done.append(eid)
+                    if defer:
+                        writers.append((mode, eid, write))
+                    else:
+                        write()
                 except Exception:
                     log.exception("Ending the %s event (%s) failed", mode, by)
         finally:
             self.mode = keep
-        return done
+        return (done, writers) if defer else done
 
     def _secret(self) -> bytes:
         """The key for personal-summary links, kept next to the reports (report-secret.key, created once with owner-only
@@ -816,10 +911,7 @@ class DemoHub:
     def _visit_kind(self, tag: str, booth_id: str) -> str:
         if not any(b.id == booth_id for b in self.venue.booths):
             raise ValueError(f"unknown booth {booth_id!r}")
-        kind = None
-        for v in self.store.visits():  # persisted, so it also counts visits in progress and survives a restart
-            if v.tag == tag and v.booth_id == booth_id:
-                kind = v.kind
+        kind = self.store.visit_kind(tag, booth_id)  # persisted: counts visits in progress, survives a restart
         if kind is None:
             raise NotVisited("Visit this booth first")
         return kind
@@ -866,9 +958,7 @@ class DemoHub:
             b = st.tracker.at_booth(tag)
             if b is not None and self._used(rec.kind):
                 people[b] = people.get(b, 0) + 1
-        visits: dict[str, int] = {}
-        for v in st.store.visits():
-            visits[v.booth_id] = visits.get(v.booth_id, 0) + 1
+        visits = st.store.visit_counts()
         stars: dict[str, list[int]] = {}
         for r in st.store.reviews():
             stars.setdefault(r["booth_id"], []).append(r["stars"])
@@ -877,6 +967,24 @@ class DemoHub:
             s = stars.get(b.id, [])
             out.append({"id": b.id, "people": people.get(b.id, 0), "visits": visits.get(b.id, 0),
                         "stars_avg": round(sum(s) / len(s), 2) if s else None, "stars_n": len(s)})
+        return out
+
+    def _trail_lines(self, now: float) -> dict[str, list[list[float]]]:
+        """Everyone's recent path, tag -> lines (heatmap.trail_lines): the tracker's estimate while UWB noise is On."""
+        st = self._st
+        paths = st.heat.trails()
+        since = now - (TRAIL_LINES_S if len(st.latest) <= TRAIL_MANY else TRAIL_LINES_S / 2)
+        step = 0.1 if max(self.venue.width, self.venue.depth) <= 30 else 0.8
+        out = {}
+        for tag, p in paths.items():
+            if p[-1][0] < since:
+                continue
+            rec = st.latest.get(tag)
+            pts = (st.display.path(tag) if rec is not None and self._filtered(rec.kind)
+                   else [(x, y, t) for t, x, y in p])
+            lines = trail_lines(pts, since, step)
+            if lines:
+                out[tag] = lines
         return out
 
     def _heat(self, now: float) -> dict:
@@ -893,27 +1001,48 @@ class DemoHub:
                     smooth = [[round(x, 3), round(y, 3), round(t, 3)] for x, y, t in st.display.path(self.follow)]
                 self._grid_sent = now
             followed = {"tag": self.follow, "cell": st.heat.cell, "grid": grid, "path": path, "path_smooth": smooth}
-        crowd = crowd_grid(self.fixes(now), self.venue.width, self.venue.depth, 0.5)
-        return {"followed": followed,
-                "crowd": {"cell": 0.5, "grid": [[round(v, 2) for v in row] for row in crowd]}}
+        trails, lines, key = None, None, (id(st.heat), st.heat.cleared)       # another mode or layout, or a clear: sent at once
+        if (self._trails_sent is None or self._trails_sent[0] != key
+                or now - self._trails_sent[1] >= TRAILS_EVERY_S):
+            trails = [[round(v, 1) for v in row] for row in st.heat.grid_all()]
+            lines = self._trail_lines(now)
+            self._trails_sent = (key, now)
+        cell = map_cell(self.venue.width, self.venue.depth)      # 0.5 m in a classroom, 2 m on a festival ground
+        crowd = crowd_grid(self.fixes(now), self.venue.width, self.venue.depth, cell)
+        return {"followed": followed, "trails": {"cell": st.heat.cell, "grid": trails, "lines": lines},
+                "crowd": {"cell": cell, "grid": [[round(v, 2) for v in row] for row in crowd]}}
 
-    def _density(self) -> dict:
+    def _alert_items(self, now: float) -> list[dict]:
+        """The crowding alerts now (organizer only): where (the nearest booth, door, stage or area), how dense, how
+        many people and for how long (hub clock), for the map outlines and the organizer's alert banner."""
+        v = self.venue
+        r3 = lambda a: round(a, 3)  # noqa: E731
+        out = []
+        for tr in self._st.alerts.alerting():
+            h = tr.hotspot
+            where, kind = place_name(v, h.x, h.y)
+            since = tr.episode.start
+            out.append({"id": tr.id, "x": r3(h.x), "y": r3(h.y), "people": h.people,
+                        "density": round(h.density, 2), "outline": [[r3(x), r3(y)] for x, y in h.outline],
+                        "booth_id": nearest_booth(v, h.x, h.y), "since": since, "where": where, "where_kind": kind,
+                        "for_s": round(max(0.0, now - since), 1) if since is not None else 0.0})
+        return out
+
+    def _density(self, now: float) -> dict:
         st, v = self._st, self.venue
         r3 = lambda a: round(a, 3)  # noqa: E731
         res = st.density
-        alerts = [{"id": tr.id, "x": r3(tr.hotspot.x), "y": r3(tr.hotspot.y), "people": tr.hotspot.people,
-                   "density": round(tr.hotspot.density, 2), "outline": [[r3(x), r3(y)] for x, y in tr.hotspot.outline],
-                   "booth_id": nearest_booth(v, tr.hotspot.x, tr.hotspot.y), "since": tr.episode.start}
-                  for tr in st.alerts.alerting()]
+        alerts = self._alert_items(now)
         events = [{"kind": e.kind, "id": e.id, "t": e.t, "x": r3(e.x), "y": r3(e.y), "people": e.people,
                    "density": round(e.density, 2), "booth_id": nearest_booth(v, e.x, e.y)}
                   for e in st.density_events]
         st.density_events = []
         return {"method": self.density_method, "threshold": self.density_threshold,
+                "cell_m": self.grid_cell, "cells": list(GRID_CELLS),
                 "accuracy": st.accuracy, "clusters": self._clusters(),
                 "methods": [{"id": m, "label": LABELS[m]} for m in LIVE_METHODS],
                 "field": None if res is None else {"cell": res.cell,
-                                                   "grid": [[round(x, 2) for x in row] for row in res.grid]},
+                                                   "grid": [[round(x, 2) if x else 0 for x in row] for row in res.grid]},
                 "alerts": alerts, "events": events}
 
     def _tags(self, now: float) -> list[dict]:
@@ -953,11 +1082,7 @@ class DemoHub:
         last full snapshot (keys absent here keep their last value; "density" is merged key by key)."""
         st = self._st
         r3 = lambda a: round(a, 3)  # noqa: E731
-        alerts = [{"id": tr.id, "x": r3(tr.hotspot.x), "y": r3(tr.hotspot.y), "people": tr.hotspot.people,
-                   "density": round(tr.hotspot.density, 2),
-                   "outline": [[r3(x), r3(y)] for x, y in tr.hotspot.outline],
-                   "booth_id": nearest_booth(self.venue, tr.hotspot.x, tr.hotspot.y), "since": tr.episode.start}
-                  for tr in st.alerts.alerting()]
+        alerts = self._alert_items(now)
         events = [{"kind": e.kind, "id": e.id, "t": e.t, "x": r3(e.x), "y": r3(e.y), "people": e.people,
                    "density": round(e.density, 2), "booth_id": nearest_booth(self.venue, e.x, e.y)}
                   for e in st.density_events]
@@ -976,7 +1101,7 @@ class DemoHub:
         stats = ev.live(now)
         env = stats.pop("env")
         env["assumptions"] = ev.air.assumptions()
-        density = self._density()
+        density = self._density(now)
         n_fixes = sum(1 for t in tags if t["x"] is not None)
         items: dict[str, list[dict]] = {}
         for r in st.store.reviews() + st.store.photos():
@@ -986,6 +1111,8 @@ class DemoHub:
         return {
             "type": "full",
             "mode": self.mode,
+            "venue_rev": getattr(self, "venue_rev", 0),
+            "layout": self.layout,
             "sources": dict(self.sources),
             "auto_reset": self.auto_reset,
             "noise": self.noise,

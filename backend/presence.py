@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from backend.demo_venue import Booth, DemoVenue, Rect
+from backend.demo_venue import Booth, DemoVenue, Rect, RectIndex
 
 
 @dataclass(frozen=True)
@@ -60,6 +60,7 @@ def _outside_dist(b: Booth, x: float | None, y: float | None) -> float:
 class PresenceTracker:
     def __init__(self, venue: DemoVenue):
         self._booths = {b.id: b for b in venue.booths}
+        self._index = RectIndex([(b, b.area) for b in venue.booths])   # the booths whose area may hold a point
         self._rules = venue.presence
         self._state: dict[str, _TagState] = {}
         self._visits: list[Visit] = []
@@ -82,7 +83,7 @@ class PresenceTracker:
 
     def _best(self, x: float, y: float) -> str | None:
         best, best_d = None, -1.0
-        for b in self._booths.values():
+        for b in self._index.near(x, y):
             if _inside(b, x, y):
                 d = _depth(b, x, y)
                 if d > best_d:

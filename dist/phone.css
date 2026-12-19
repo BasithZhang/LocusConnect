@@ -363,3 +363,6 @@ html.ph-page,html.ph-page body{height:100%;margin:0;background:var(--navy)}
   .ph-tabs button{font-size:11.5px}
 }
 @media (prefers-reduced-motion:reduce){.pm-pulse,.ph-here{animation:none}}
+.pm-outside{fill:#DDE3EB}
+.ph-zoom{display:block;margin:6px auto 2px;border:1px solid var(--ph-line);background:#fff;color:#2563EB;border-radius:20px;padding:4px 12px;font-size:12px;font-weight:600}
+.ph-zoom[hidden]{display:none}

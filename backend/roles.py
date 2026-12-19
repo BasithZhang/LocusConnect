@@ -101,7 +101,13 @@ def _queue(snap: dict, booth_id: str) -> dict:
     return {"queue": queue, "wait_min": wait}
 
 
-def attendee_frame(snap: dict, tag: str | None, summary_url: str | None) -> dict:
+def _layout(snap: dict) -> dict:
+    """Which layout the venue is now: its name and a counter that changes with every switch, so a phone or an
+    exhibitor page redraws its map. A name and a number only: no positions, no tag ids."""
+    return {"name": snap.get("layout"), "rev": snap.get("venue_rev", 0)}
+
+
+def attendee_frame(snap: dict, tag: str | None, summary_url: str | None, visits: list[dict] | None = None) -> dict:
     me = None
     if tag is not None:
         for t in snap.get("tags", []):
@@ -117,6 +123,7 @@ def attendee_frame(snap: dict, tag: str | None, summary_url: str | None) -> dict
     air = room.get("air") or {}
     return {
         "role": "attendee",
+        "layout": _layout(snap),
         "mode": snap.get("mode"),
         "noise": snap.get("noise"),
         "sources": {"actual": snap.get("sources", {}).get("actual"),
@@ -140,6 +147,9 @@ def attendee_frame(snap: dict, tag: str | None, summary_url: str | None) -> dict
         "clock": snap.get("clock"),
         "speed": _speed(snap),
         "summary": {"ready": summary_url is not None, "url": summary_url},
+        # this visitor's own visits in the current event (R-1: nobody else's), so My visits survives a reload
+        "visits": [{"booth_id": v["booth_id"], "start": v["start"], "end": v["end"]} for v in (visits or [])]
+                  if tag is not None else [],
     }
 
 
@@ -153,6 +163,7 @@ def exhibitor_frame(snap: dict, booth_id: str, items: list[dict], report_url: st
     ev = _event(snap)
     return {
         "role": "exhibitor",
+        "layout": _layout(snap),
         "mode": snap.get("mode"),
         "noise": snap.get("noise"),
         "booth": {"id": booth_id, "name": names.get(booth_id, booth_id)},

@@ -42,6 +42,24 @@ class Rect:
         return math.hypot(dx, dy)
 
 
+class RectIndex:
+    """Which of many rectangles can lie within `reach` of a point: a bucket grid of `cell` m, each rectangle listed in
+    every bucket its rectangle grown by `reach` touches. near(x, y) gives keys in the order they were given, a superset
+    of those within reach: a key not listed is more than `reach` from the point. With 80 booths, presence and booth
+    stats check the few booths near a person instead of all of them, every frame."""
+
+    def __init__(self, items, reach: float = 0.0, cell: float = 4.0):
+        self.cell = float(cell)
+        self._cells: dict[tuple[int, int], list] = {}
+        for key, r in items:
+            for cx in range(math.floor((r.x0 - reach) / cell), math.floor((r.x1 + reach) / cell) + 1):
+                for cy in range(math.floor((r.y0 - reach) / cell), math.floor((r.y1 + reach) / cell) + 1):
+                    self._cells.setdefault((cx, cy), []).append(key)
+
+    def near(self, x: float, y: float):
+        return self._cells.get((math.floor(x / self.cell), math.floor(y / self.cell)), ())
+
+
 ALIGN_LIMIT_M = 100.0
 SCALE_RANGE = (0.5, 2.0)
 
@@ -136,6 +154,15 @@ class Door:
     role: str = "both"
     room_w: float = 9.0
     room_d: float = 7.0
+    at: float | None = None    # the wall line (y on top / bottom, x on left / right); None: the room's own edge.
+                               # A polygon venue's door on an inner edge of its outline (room.json door "at").
+
+    @property
+    def line(self) -> float:
+        """Where the door's wall runs: y of a top / bottom wall, x of a left / right wall."""
+        if self.at is not None:
+            return self.at
+        return {"top": 0.0, "bottom": self.room_d, "left": 0.0, "right": self.room_w}[self.wall]
 
     @property
     def width(self) -> float:
@@ -156,24 +183,25 @@ class Door:
 
     def point(self, s: float, depth: float = 0.0) -> tuple[float, float]:
         """The point at wall coordinate s (a..b along the door), `depth` metres into the room."""
-        w, d = self.room_w, self.room_d
+        c = self.line
         if self.wall == "top":
-            return (s, depth)
+            return (s, c + depth)
         if self.wall == "bottom":
-            return (s, d - depth)
+            return (s, c - depth)
         if self.wall == "left":
-            return (depth, s)
-        return (w - depth, s)
+            return (c + depth, s)
+        return (c - depth, s)
 
     def local(self, x: float, y: float) -> tuple[float, float]:
         """(wall coordinate, depth into the room) of a room point: the inverse of point()."""
+        c = self.line
         if self.wall == "top":
-            return (x, y)
+            return (x, y - c)
         if self.wall == "bottom":
-            return (x, self.room_d - y)
+            return (x, c - y)
         if self.wall == "left":
-            return (y, x)
-        return (y, self.room_w - x)
+            return (y, x - c)
+        return (y, c - x)
 
     @property
     def segment(self) -> tuple[float, float, float, float]:
@@ -191,7 +219,10 @@ class Door:
         return math.hypot(ds, dep)
 
     def to_json(self) -> dict:
-        return {"wall": self.wall, "span": [self.a, self.b], "role": self.role}
+        out = {"wall": self.wall, "span": [self.a, self.b], "role": self.role}
+        if self.at is not None:
+            out["at"] = self.at
+        return out
 
 
 def door_label(venue, i: int) -> str:
@@ -216,6 +247,20 @@ class DemoVenue:
     closed: tuple[Rect, ...] = ()                                 # cordoned-off areas
     blocks: tuple[Rect, ...] = ()                                 # obstacle elements (pillars, equipment)
     stage: Rect | None = None
+    stage_name: str = ""                                          # room.json "stage_name" (optional)
+    areas: tuple[tuple[str, Rect], ...] = ()                      # named walkable areas (room.json "areas", optional)
+    zones: tuple[tuple[str, Rect], ...] = ()                      # the areas marked "zone": true (blocks of booths),
+                                                                  # labelled on the organizer's map
+    # A polygon venue (room.json "walkable"): the outline and holes, and the parts of the width x depth box that are
+    # not walkable as rectangles (`outside`, also in `obstacles`, so every rectangle-based part excludes them).
+    walkable: tuple | None = None                                 # (outer ring, (hole rings...)) or None: the box
+    outside: tuple[Rect, ...] = ()
+    buildings: tuple = ()                                         # outlines drawn for context (room.json "buildings")
+    attribution: str = ""                                         # e.g. "Building outlines (c) OpenStreetMap ..."
+    outdoor: bool = False
+    crowd: dict = field(default_factory=dict)                     # {"default_max", "max_cap"} for Max people
+    edit: str = "full"                                            # Edit layout: "full" or "booths" (outline fixed)
+    pitch_booth: str = "startup"                                  # the booth with the talks / stage shows
 
     def __post_init__(self):
         if not self.doors:
@@ -293,7 +338,8 @@ def room_doors(room: dict) -> list[dict]:
     role "both". Raw dicts {wall, span, role}; not checked."""
     doors = room.get("doors")
     if doors:
-        return [{"wall": d.get("wall", "top"), "span": list(d["span"]), "role": d.get("role", "both")} for d in doors]
+        return [{"wall": d.get("wall", "top"), "span": list(d["span"]), "role": d.get("role", "both"),
+                 **({"at": d["at"]} if d.get("at") is not None else {})} for d in doors]
     if room.get("door") is not None:
         return [{"wall": "top", "span": list(room["door"]), "role": "both"}]
     return []
@@ -306,12 +352,42 @@ def _door_of(raw: dict, w: float, d: float) -> Door:
     if role not in DOOR_ROLES:
         raise ValueError(f"door role must be one of {', '.join(DOOR_ROLES)}")
     a, b = (float(v) for v in raw["span"])
-    return Door(wall, min(a, b), max(a, b), role, w, d)
+    at = raw.get("at")
+    return Door(wall, min(a, b), max(a, b), role, w, d, None if at is None else float(at))
 
 
 def nearest_booth(venue: DemoVenue, x: float, y: float) -> str:
     """The booth whose presence strip is nearest to (x, y); ties go to the first booth."""
     return min(venue.booths, key=lambda b: b.area.distance_outside(x, y)).id
+
+
+def door_name(venue: DemoVenue, i: int) -> str:
+    """A door as the organizer reads it: 'Entrance 2', 'Exit 1', or 'Door' / 'Door 2' for an in-and-out door."""
+    d = venue.doors[i]
+    if d.role == "both":
+        return door_label(venue, i)
+    same = [j for j, o in enumerate(venue.doors) if o.role == d.role]
+    word = "Entrance" if d.role == "entrance" else "Exit"
+    return word if len(same) == 1 else f"{word} {same.index(i) + 1}"
+
+
+def place_name(venue: DemoVenue, x: float, y: float) -> tuple[str, str]:
+    """(name, kind) of the place nearest to (x, y) for an alert: the booth whose presence strip holds the point, else
+    the nearest booth strip, door, stage or named area (kind "booth" / "door" / "stage" / "area")."""
+    best = (math.inf, "", "")
+    for b in venue.booths:
+        d = b.area.distance_outside(x, y)
+        if d == 0.0:
+            return b.name, "booth"
+        best = min(best, (d, b.name, "booth"), key=lambda c: c[0])
+    for i, door in enumerate(venue.doors):
+        best = min(best, (door.distance(x, y), door_name(venue, i), "door"), key=lambda c: c[0])
+    if venue.stage is not None:
+        best = min(best, (venue.stage.distance_outside(x, y), venue.stage_name or "Stage", "stage"),
+                   key=lambda c: c[0])
+    for name, r in venue.areas:
+        best = min(best, (r.distance_outside(x, y), name, "area"), key=lambda c: c[0])
+    return best[1], best[2]
 
 
 def room_stage(room: dict):
@@ -355,6 +431,14 @@ def load_venue(name: str = "classroom_9x7", folder: Path | None = None) -> DemoV
     obstacles = [Rect(*stage)] if stage else []
     obstacles += [b.table for b in booths]
     obstacles += list(closed) + list(blocks)
+    walk = room.get("walkable")
+    walkable, outside = None, ()
+    if walk:
+        outer = tuple((float(p[0]), float(p[1])) for p in walk["outer"])
+        holes = tuple(tuple((float(p[0]), float(p[1])) for p in h) for h in walk.get("holes") or [])
+        walkable = (outer, holes)
+        outside = tuple(complement_rects(outer, holes, w, d))
+        obstacles += list(outside)
     return DemoVenue(
         name=room["name"],
         width=w,
@@ -368,4 +452,101 @@ def load_venue(name: str = "classroom_9x7", folder: Path | None = None) -> DemoV
         alignment={k: Alignment.from_dict(v) for k, v in (room.get("alignment") or {}).items()},
         presence=PresenceRules(**room.get("presence", {})),
         height=_height(room.get("height", 3.0)),
+        stage_name=str(room.get("stage_name", "")),
+        areas=tuple((str(a["name"]), Rect(*(float(v) for v in a["rect"]))) for a in room.get("areas") or []),
+        zones=tuple((str(a["name"]), Rect(*(float(v) for v in a["rect"]))) for a in room.get("areas") or []
+                    if a.get("zone") is True),
+        walkable=walkable, outside=outside,
+        buildings=tuple(tuple((float(p[0]), float(p[1])) for p in b) for b in room.get("buildings") or []),
+        attribution=str(room.get("attribution", "")),
+        outdoor=bool(room.get("outdoor", False)),
+        crowd=dict(room.get("crowd") or {}),
+        edit=str(room.get("edit", "full")),
+        pitch_booth=str(room.get("pitch_booth", "startup")),
     )
+
+
+def _ring_crossings(ring, x: float) -> list[float]:
+    """y of every crossing of the vertical line at x with the ring's edges."""
+    out = []
+    n = len(ring)
+    for i in range(n):
+        (x1, y1), (x2, y2) = ring[i], ring[(i + 1) % n]
+        if (x1 > x) != (x2 > x):
+            out.append(y1 + (y2 - y1) * (x - x1) / (x2 - x1))
+    return out
+
+
+def complement_rects(outer, holes, width: float, depth: float) -> list[Rect]:
+    """The parts of the [0, width] x [0, depth] box outside the walkable polygon (outer minus holes), as rectangles:
+    vertical slabs between the corners' x, each split where the outline crosses its middle; neighbouring slabs with
+    the same gaps are merged. Exact for an outline with horizontal and vertical edges only (what the venue tools
+    write); a slanted edge is approximated per slab. Pure Python."""
+    xs = sorted({0.0, float(width)} | {min(max(p[0], 0.0), width) for r in (outer, *holes) for p in r})
+    slabs = []
+    for x0, x1 in zip(xs, xs[1:]):
+        if x1 - x0 < 1e-9:
+            continue
+        xm = (x0 + x1) / 2
+        ys = sorted(_ring_crossings(outer, xm) + [y for h in holes for y in _ring_crossings(h, xm)])
+        inside = [(ys[i], ys[i + 1]) for i in range(0, len(ys) - 1, 2)]   # even-odd: walkable spans
+        gaps, y = [], 0.0
+        for a, b in inside:
+            a, b = max(0.0, a), min(depth, b)
+            if a > y + 1e-9:
+                gaps.append((y, a))
+            y = max(y, b)
+        if y < depth - 1e-9:
+            gaps.append((y, depth))
+        slabs.append([x0, x1, tuple((round(a, 6), round(b, 6)) for a, b in gaps)])
+    merged = []
+    for sl in slabs:
+        if merged and merged[-1][2] == sl[2] and abs(merged[-1][1] - sl[0]) < 1e-9:
+            merged[-1][1] = sl[1]
+        else:
+            merged.append(sl)
+    return [Rect(x0, a, x1, b) for x0, x1, gaps in merged for a, b in gaps]
+
+
+def in_walkable(venue: DemoVenue, x: float, y: float) -> bool:
+    """Inside the room box and, for a polygon venue, inside its walkable outline (not in a hole)."""
+    if not (0.0 <= x <= venue.width and 0.0 <= y <= venue.depth):
+        return False
+    return not any(r.x0 < x < r.x1 and r.y0 < y < r.y1 for r in venue.outside)
+
+
+def venue_snapshot(v: DemoVenue) -> dict:
+    """The geometry a report map draws, as plain JSON (stored in an event's report so it keeps its own map)."""
+    rect = lambda r: [r.x0, r.y0, r.x1, r.y1]  # noqa: E731
+    return {
+        "name": v.name, "width": v.width, "depth": v.depth,
+        "doors": [dict(d.to_json(), room_w=d.room_w, room_d=d.room_d) for d in v.doors],
+        "obstacles": [rect(r) for r in v.obstacles],
+        "booths": [{"id": b.id, "name": b.name, "table": rect(b.table), "area": rect(b.area)} for b in v.booths],
+        "barriers": [[list(p) for p in b] for b in v.barriers],
+        "closed": [rect(r) for r in v.closed],
+        "buildings": [[list(p) for p in b] for b in v.buildings],
+        "attribution": v.attribution,
+    }
+
+
+def venue_from_snapshot(d: dict) -> DemoVenue:
+    """A venue good for drawing (floor map, doors, barriers) from venue_snapshot(); ValueError if it is damaged."""
+    try:
+        w, dp = float(d["width"]), float(d["depth"])
+        doors = tuple(Door(x["wall"], float(x["span"][0]), float(x["span"][1]), x.get("role", "both"),
+                           float(x.get("room_w", w)), float(x.get("room_d", dp)),
+                           None if x.get("at") is None else float(x["at"])) for x in d["doors"])
+        booths = [Booth(id=b["id"], name=b["name"], category="", category_label="", description="", demos=[], offer="",
+                        table=Rect(*b["table"]), area=Rect(*b["area"])) for b in d["booths"]]
+        if not doors:
+            raise ValueError("no doors")
+        return DemoVenue(
+            name=str(d.get("name", "")), width=w, depth=dp, door=(doors[0].a, doors[0].b),
+            obstacles=[Rect(*r) for r in d["obstacles"]], booths=booths, anchors=[], doors=doors,
+            barriers=tuple(tuple((float(p[0]), float(p[1])) for p in b) for b in d.get("barriers", [])),
+            closed=tuple(Rect(*r) for r in d.get("closed", [])),
+            buildings=tuple(tuple((float(p[0]), float(p[1])) for p in b) for b in d.get("buildings", [])),
+            attribution=str(d.get("attribution", "")))
+    except (KeyError, TypeError, IndexError) as error:
+        raise ValueError(f"bad venue snapshot: {error}") from error

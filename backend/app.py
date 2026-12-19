@@ -54,6 +54,41 @@ def fine_timer(on: bool) -> None:
         pass
 
 
+def server_log() -> None:
+    """LOCUSCONNECT_LOG=<file> (start_windows.bat sets logs/server.log): the server's log, uvicorn's included, also
+    goes to that file (rotated at 5 MB, 3 kept), and a hard crash writes its Python stack there, so a dashboard that
+    stopped answering or vanished can be explained afterwards."""
+    import faulthandler
+    import os
+    from logging.handlers import RotatingFileHandler
+    path = os.environ.get("LOCUSCONNECT_LOG")
+    if not path:
+        return
+    try:
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        handler = RotatingFileHandler(path, maxBytes=5_000_000, backupCount=3, encoding="utf-8")
+    except OSError:
+        return
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    for name in ("", "uvicorn", "uvicorn.error", "uvicorn.access"):
+        lg = logging.getLogger(name)
+        if name and lg.propagate:
+            continue                    # it reaches the root logger's handler already: once per line
+        if not any(getattr(h, "baseFilename", None) == handler.baseFilename for h in lg.handlers):
+            lg.addHandler(handler)
+    logging.getLogger().setLevel(logging.INFO)
+    global _crash_file
+    try:
+        _crash_file = open(Path(path).with_suffix(".crash.log"), "a", encoding="utf-8")
+        faulthandler.enable(_crash_file)
+    except OSError:
+        pass
+    logger.info("LocusConnect server starting (pid %s)", os.getpid())
+
+
+_crash_file = None
+
+
 def venue_sim_dir():
     """venue-sim checkout: LOCUSCONNECT_VENUE_SIM, else ../Simulation/venue-sim next to this project."""
     import os
@@ -281,6 +316,7 @@ def create_app(evaluation_dir=None, attendee_dir=None):
     @asynccontextmanager
     async def lifespan(application):
         fine_timer(True)
+        server_log()
         task = asyncio.create_task(producer(), name="locusconnect-source")
         venue_task = asyncio.create_task(venue_producer(), name="locusconnect-venue")
         demo_task = asyncio.create_task(demo_producer(), name="locusconnect-live-demo")
@@ -712,8 +748,8 @@ def create_app(evaluation_dir=None, attendee_dir=None):
     @application.get("/api/validation")
     async def jps_validation():
         """Controlled validation of the JuPedSim runs: fog fed true positions vs fog fed the UWB model."""
-        from .results import validation
-        return await asyncio.to_thread(validation)
+        from .results import validation_shared
+        return await asyncio.to_thread(validation_shared)
 
     @application.get("/api/catalog")
     async def catalog():

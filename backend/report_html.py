@@ -159,23 +159,30 @@ def _analysis(an: dict | None, T, venue) -> str:
     """Stop & analyse (backend/analysis.py): suggestions first, then the evidence."""
     if not an:
         return ""
-    description = (
-        "What to change in the layout, from where people slowed down, stood still or "
-        "crowded."
-    )
-    out = ["<h2>Analysis</h2>", f"<p>{T(description)}</p>"]
+    out = ["<h2>Analysis</h2>"]
+    if an.get("summary"):
+        out.append(f'<p class="an-summary"><b>{escape(an["summary"])}</b></p>')
+    out.append(f"<p>{T('What to change in the layout, from where people slowed down, stood still or crowded.')}</p>")
     out.append('<h3>Suggestions</h3><ul class="suggest">' + "".join(f"<li>{escape(x)}</li>" for x in an["suggestions"])
                + "</ul>")
     out.append("<h3>Bottlenecks</h3>")
     if an["bottlenecks"]:
-        out.append(f"<p>{T('Each bottleneck: an aisle spot that was busy and slow (people per m² while in use, and how fast they moved).')}</p>")
-        out.append('<table><thead><tr><th>Where</th><th class="n">Width</th><th class="n">Busy</th>'
-                   '<th class="n">Per m²</th><th class="n">Speed</th></tr></thead><tbody>' + "".join(
-                       f"<tr><td>{escape(b['near'][0].upper() + b['near'][1:])}</td><td class=\"n\">{b['width_m']:.1f} m</td>"
-                       f"<td class=\"n\">{_pct(b['busy_share'])}</td><td class=\"n\">{b['density']}</td>"
-                       f"<td class=\"n\">{b['speed_mps']} m/s</td></tr>" for b in an["bottlenecks"]) + "</tbody></table>")
+        out.append("<p>Ranked by the person-minutes lost there: standing still in an aisle spot (8 s or more at a "
+                   "time), or queuing at a door. An aisle spot counts when its people moved much slower than in the "
+                   "other aisles, or when people stood still there for 20 s or more three times or more. Per m²: "
+                   "people per square metre while the spot was in use.</p>")
+        out.append('<table><thead><tr><th class="n">#</th><th>Where</th><th>Why</th><th class="n">Lost</th>'
+                   '<th class="n">Stuck</th><th class="n">Width</th><th class="n">Per m²</th><th class="n">Speed</th>'
+                   '</tr></thead><tbody>' + "".join(
+                       f"<tr><td class=\"n\">{b.get('rank', i + 1)}</td>"
+                       f"<td>{escape(b['near'][0].upper() + b['near'][1:])}</td><td>{escape(b.get('cause', ''))}</td>"
+                       f"<td class=\"n\">{b.get('lost_min', b['person_min']):g} person-min</td>"
+                       f"<td class=\"n\">{b.get('stuck', '–') if b['kind'] == 'aisle' else '–'}</td>"
+                       f"<td class=\"n\">{b['width_m']:.1f} m</td><td class=\"n\">{b['density']}</td>"
+                       f"<td class=\"n\">{b['speed_mps']} m/s</td></tr>" for i, b in enumerate(an["bottlenecks"]))
+                   + "</tbody></table>")
     else:
-        out.append('<p class="empty">No bottleneck: the busy aisles kept moving.</p>')
+        out.append('<p class="empty">No bottleneck: no door jammed and nobody stood still again and again in an aisle.</p>')
     if an.get("doors"):
         out.append("<h3>Doors</h3>")
         out.append(f"<p>{T('People in and out by each door, and the queue at it (slow, within 1.5 m, not at a booth); jammed: 4 or more queuing.')}</p>")
@@ -186,9 +193,10 @@ def _analysis(an: dict | None, T, venue) -> str:
                        f"<td class=\"n\">{x['queue_max']}</td><td class=\"n\">{_dur(x['jam_s'])} ({_pct(x['jam_share'])})</td></tr>"
                        for x in an["doors"]) + "</tbody></table>")
     d = an["dwell"]
-    out.append("<h3>Dwell heatmap: where people stood</h3>")
-    if venue is not None and any(v for row in d["grid"] for v in row):
-        out.append(ch.floor_map(venue, d["grid"], d["cell"], label="person-minutes standing"))
+    out.append("<h3>Dwell heatmap: where people stood, and the bottlenecks</h3>")
+    if venue is not None and (any(v for row in d["grid"] for v in row) or an["bottlenecks"]):
+        out.append(ch.floor_map(venue, d["grid"], d["cell"], label="person-minutes standing",
+                                marks=an["bottlenecks"]))
     else:
         out.append('<p class="empty">Nobody stood still long enough to show.</p>')
     out.append("<h3>Booths that blocked each other</h3>")
@@ -292,11 +300,13 @@ def _event(r: dict, T, venue) -> str:
             for x in lay["busiest_aisles"]) + "</ul>")
     else:
         out.append('<p class="empty">No aisle traffic was recorded.</p>')
-    if lay["bottlenecks"]:
+    an_b = (r.get("analysis") or {}).get("bottlenecks")
+    if an_b is not None:                     # the analysis has the full, ranked list (stuck spots and doors too)
+        if an_b:
+            out.append("<p>Bottlenecks (see Analysis): " + escape("; ".join(x["near"] for x in an_b)) + ".</p>")
+    elif lay["bottlenecks"]:
         near = sorted({x["near"] for x in lay["bottlenecks"]})
-        out.append(f"<p>{T('Each bottleneck')}: {escape(', '.join(near))}.</p>")
-    else:
-        out.append(f"<p>{T('No bottleneck: busy aisles kept moving.')}</p>")
+        out.append("<p>Bottlenecks: " + escape(", ".join(near)) + ".</p>")
     if lay["unused_share"] is not None:
         out.append(f"<p>Unused floor: {_pct(lay['unused_share'])} of the walkable area was almost never used.</p>")
     if lay["blocking"]:
@@ -379,14 +389,14 @@ def _person(r: dict, T) -> str:
 
 
 def render(report: dict, kind: Literal["event", "booth", "person"], *, tools: bool,
-           links: dict[str, str] | None = None, venue=None) -> str:
+           links: dict[str, str] | None = None, venue=None, note: str | None = None) -> str:
     T = _Text()
     if kind == "event" and venue is None:
         try:
             venue = load_venue()
         except (OSError, ValueError, KeyError):
             venue = None
-    body = {"event": lambda: _event(report, T, venue), "booth": lambda: _booth(report, T),
+    body = (f'<p class="sub layout-note">{escape(note)}</p>' if note and kind == "event" else "") + {"event": lambda: _event(report, T, venue), "booth": lambda: _booth(report, T),
             "person": lambda: _person(report, T)}[kind]()
     title = TITLE[kind] + (f" · {report['booth']['name']}" if kind == "booth" else "")
     head = [f"<h1>{escape(title)}</h1>"]

@@ -8,6 +8,8 @@ the same numbers.
 """
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import FastAPI, HTTPException, Request
 
 from backend.attendee import MODES, DemoHub, EventEnded
@@ -41,11 +43,13 @@ def register_analysis(application: FastAPI, hub: DemoHub, stream: DemoStream) ->
     async def stop_analyse(request: Request, token: str | None = None):
         gate(request, token)
         try:
-            eid = hub.stop_and_analyse(stream.clock())
+            eid, write = hub.stop_and_analyse(stream.clock(), defer=True)
         except EventEnded as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
         finally:
             stream.flush()          # the speed command reaches the simulator now
+        if write is not None:
+            await asyncio.to_thread(write)   # the analysis takes seconds on a long run: the map keeps streaming
         return body(hub.mode, eid) | {"event": hub.event_info(), "speed": hub.speed_status()}
 
     @application.get("/api/demo/analysis")

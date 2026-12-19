@@ -22,9 +22,9 @@ def test_one_person_is_never_a_hotspot(name):
 
 
 def test_grid_tight_cluster():
-    (h,) = make_method("grid", room()).analyze(CLUSTER6, 2.0).hotspots
-    assert (h.people, h.density) == (6, 24.0)
-    assert set(h.outline) == {(6.5, 1.5), (7.0, 1.5), (7.0, 2.0), (6.5, 2.0)}
+    (h,) = make_method("grid", room()).analyze(CLUSTER6, 2.0).hotspots     # 1 m cells by default, all free floor
+    assert (h.people, h.density) == (6, 6.0)
+    assert set(h.outline) == {(6.0, 1.0), (7.0, 1.0), (7.0, 2.0), (6.0, 2.0)}
     assert (h.x, h.y) == pytest.approx((6.75, 1.75))
 
 
@@ -38,6 +38,18 @@ def test_lab_grid_ignores_demo_threshold():
     pts = CLUSTER6[:4]                       # 4 people in one 1 m cell: 4 /m2 >= 2 but < 5
     assert make_method("grid_1m", room()).analyze(pts, 2.0).hotspots
     assert make_method("lab_grid", room()).analyze(pts, 2.0).hotspots == []
+
+
+@pytest.mark.parametrize("cell, need", [(0.5, 2), (1.0, 5), (1.5, 12), (2.0, 20)])
+def test_the_one_grid_is_the_midterm_rule_at_5(cell, need):
+    """docs/CELL_GRID_RULE.md: at 5 /m2 a cell alerts at ceil(5 x its area) people, beside a table too."""
+    from backend.density import DEFAULT_THRESHOLD, DEFAULTS, build_method, grid_params
+    assert DEFAULT_THRESHOLD == 5.0 and DEFAULTS["grid"]["cell_m"] == 1.0
+    m = build_method("grid", room(), grid_params(cell))
+    x0, y0 = 3 * cell, 2 * cell
+    pts = [(x0 + cell * (i + 0.5) / need, y0 + cell / 2) for i in range(need)]
+    assert [h.people for h in m.analyze(pts, 5.0).hotspots] == [need]
+    assert m.analyze(pts[1:], 5.0).hotspots == []
 
 
 def test_dbscan_tight_cluster():

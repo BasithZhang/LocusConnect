@@ -48,7 +48,7 @@ ROOT = Path(__file__).resolve().parent.parent
 VIEWPORTS = [(1920, 1080), (1280, 800), (1024, 768), (390, 844)]
 EDGEMIND_XY = (1.3, 2.8)          # the middle of EdgeMind AI's presence strip
 RF6 = [(1.2, 5.3), (1.3, 5.3), (1.4, 5.3), (1.2, 5.45), (1.3, 5.45), (1.4, 5.45)]   # six people in RoboForge's strip
-DENSITY_METHODS = ('grid', 'grid_1m', 'lab_grid', 'dbscan', 'kde', 'voronoi', 'knn')
+DENSITY_METHODS = ('grid', 'dbscan', 'kde', 'voronoi', 'knn')
 FEED = '#demo-feed .demo-item'
 
 

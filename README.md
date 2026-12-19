@@ -72,8 +72,9 @@ Immersa XR, ChipCraft Labs, NestSense IoT, GreenCompute and Startup Alley. The v
   kept) and restarts the live crowd at the door of the chosen layout. Without a `startup` booth nobody comes for the
   talks. `LOCUSCONNECT_LAYOUT=<name>` starts the server on a saved layout; `LOCUSCONNECT_LAYOUTS_DIR` saves layouts
   elsewhere. Big outdoor venues are planned in the Studio (`Simulation/venue-sim`).
-- **Heatmap:** **Followed person** (where the person selected under **Follow** has been), **Crowd** (density of
-  everyone) or **Off**. Trails are kept 30 minutes.
+- **Heatmap:** **Crowd** (default: everybody's trail of the last 2 minutes over a faint tint of the last 30; while the **Density** tab is
+  open, the density right now as its Method measures it), **Followed person** (where the person selected under
+  **Follow** has been, with their path) or **Off**. Trails are kept 30 minutes.
 - **Phone.** The phone panel on the page follows the selected tag. `/phone.html` is the same phone view as a stand-alone
   page for a real phone (`/phone.html?tag=<id>` picks the tag). The **Phone link** button on the monitor shows a QR
   code and address for it.
@@ -418,7 +419,7 @@ Notes:
 - DBSCAN groups people with at least 5 within 0.65 m; a group's density is its people over its outline grown by 0.25 m (half a body). A group larger than 4 m² is split at its thinner links (a smaller distance), so a busy room no longer chains into one sprawling, low-density group.
 - Lab grid alerts at a fixed 5 people/m² in 1 m squares, whatever the Alert at level says, so its score at 2 people/m² is not comparable. It is also scored against its own 5 people/m² reference, which finds crowding 0 % of the time at 20 people, 0 % of the time at 40 people, 1 % of the time at 60 people, 12 % of the time at 75 people. Against it, its time-F1 is 0.27 with UWB noise On and 0.27 Off at 75 people.
 
-In the Live demo, pick the density **Method** and the **Alert at** level (people/m²) beside the Crowd heatmap (Density tab); a crowded spot alerts after 2 s and clears after 3 s below. **Reset** puts them back to k-NN / 2. In the Simulation the Density tab also shows how well the method agrees with the reference, live.
+In the Live demo, pick the density **Method** and the **Alert at** level (people/m²) beside the Crowd heatmap (Density tab); a crowded spot alerts after 2 s and clears after 3 s below. **Reset** puts them back to k-NN / 5 (the comparison above was run at 2 people/m²). In the Simulation the Density tab also shows how well the method agrees with the reference, live.
 
 Other crowd sizes, a chart and every score: Research lab → Density methods.
 

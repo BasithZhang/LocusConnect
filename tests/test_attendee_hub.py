@@ -308,7 +308,7 @@ def test_invalid_message_rejected():
         {"source": "s", "kind": "actual", "positions": [{**ok, "x": math.nan}]},
         {"source": "s", "kind": "actual", "positions": [{**ok, "y": math.inf}]},
         {"source": "s", "kind": "actual", "positions": [{**ok, "x": "1.0"}]},
-        {"source": "s", "kind": "actual", "positions": [{**ok, "x": 51.0}]},
+        {"source": "s", "kind": "actual", "positions": [{**ok, "x": 501.0}]},
         {"source": "s", "kind": "actual", "positions": [ok] * 501},
         {"source": "s", "kind": "ghost", "positions": [ok]},
         {"source": "", "kind": "actual", "positions": [ok]},
@@ -415,3 +415,50 @@ def test_ingest_left_is_queued_for_used_kind_only(hub):
     assert hub._states["realtime"].left_reports == []
     with pytest.raises(ValidationError):
         IngestMessage(source="s", kind="simulated", positions=[], left=["x" * 33])
+
+
+def test_store_keeps_visit_counts_and_kinds_without_copying_every_visit(tmp_path):
+    # the full frame counts visits per booth twice a second; a long-used demo holds tens of thousands of visits,
+    # so the store keeps the counts (and each tag's visit kind per booth) as visits are added and on load
+    s = ModeStore(tmp_path / "simulation")
+    s.add_visit(Visit("T1", "simulated", "b1", 10.0, None))
+    s.add_visit(Visit("T1", "simulated", "b1", 10.0, 20.0))      # the same visit ending: still one visit
+    s.add_visit(Visit("T2", "actual", "b1", 12.0, None))
+    s.add_visit(Visit("T1", "actual", "b2", 30.0, None))
+    assert s.visit_counts() == {"b1": 2, "b2": 1}
+    assert s.visit_kind("T1", "b1") == "simulated" and s.visit_kind("T1", "b2") == "actual"
+    assert s.visit_kind("T9", "b1") is None
+    s.visit_counts()["b1"] = 99                                   # a copy: callers cannot change the store
+    again = ModeStore(tmp_path / "simulation")                    # rebuilt from the file
+    assert again.visit_counts() == {"b1": 2, "b2": 1} and again.visit_kind("T2", "b1") == "actual"
+
+
+def test_full_snapshot_stays_fast_with_many_stored_visits(tmp_path):
+    import time
+    hub = DemoHub(load_venue(), tmp_path)
+    booth = hub.venue.booths[0].id
+    import json
+    hub.store.dir.mkdir(parents=True, exist_ok=True)
+    (hub.store.dir / "visits.jsonl").write_text("".join(
+        json.dumps({"tag": f"T{i % 300}", "kind": "simulated", "booth_id": booth, "start": float(i),
+                    "end": float(i) + 1}) + "\n" for i in range(50_000)), encoding="utf-8")
+    hub.store._load()                                             # as at startup
+    hub.snapshot(1.0)
+    t = time.perf_counter()
+    for k in range(5):
+        snap = hub.snapshot(2.0 + k)
+    assert (time.perf_counter() - t) / 5 < 0.02
+    assert next(b for b in snap["booths"] if b["id"] == booth)["visits"] == 50_000
+
+
+def test_store_lists_one_tags_visits_oldest_first(tmp_path):
+    s = ModeStore(tmp_path / "simulation")
+    s.add_visit(Visit("T1", "simulated", "b2", 50.0, None))
+    s.add_visit(Visit("T2", "simulated", "b1", 20.0, 25.0))
+    s.add_visit(Visit("T1", "simulated", "b1", 10.0, 30.0))
+    s.add_visit(Visit("T1", "simulated", "b2", 50.0, 70.0))        # the same visit ending
+    assert s.visits_of("T1") == [{"booth_id": "b1", "start": 10.0, "end": 30.0},
+                                 {"booth_id": "b2", "start": 50.0, "end": 70.0}]
+    assert s.visits_of("T1", since=40.0) == [{"booth_id": "b2", "start": 50.0, "end": 70.0}]
+    assert s.visits_of("nobody") == []
+    assert ModeStore(tmp_path / "simulation").visits_of("T1")[1]["end"] == 70.0      # rebuilt from the file

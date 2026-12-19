@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Mapping, Protocol, Sequence
 
 from backend.crowd_rules import BROWSE_ZONE_M, FOLLOW_M
-from backend.demo_venue import booth_capacity, door_distance, door_width, nearest_booth, nearest_door
+from backend.demo_venue import RectIndex, booth_capacity, door_distance, door_width, nearest_booth, nearest_door
 from backend.density import LABELS, Result
 from backend.density_alerts import AlertEvent
 from backend.density_geom import Buckets, Room
@@ -38,6 +38,13 @@ GROUP_SEED_S = 3.0     # moving together this long first, then standing together
 DWELL_BINS = (0, 30, 60, 120, 240)
 SPEED_BIN = 0.2
 LAYOUT_CELL = 0.5   # metres: the layout occupancy grid
+LAYOUT_CELLS_MAX = 40000
+
+
+def layout_cell(width: float, depth: float) -> float:
+    """The occupancy grid's cell: LAYOUT_CELL in a room; 1 m on a big venue (a 180 m festival ground: 22 000 cells
+    instead of 89 000, so the report's dwell map stays light)."""
+    return LAYOUT_CELL if width * depth / LAYOUT_CELL ** 2 <= LAYOUT_CELLS_MAX else 1.0
 BLOCK_M = 2.0       # booth strips this close can block each other's crowds
 CLEAR_FLOW = 1.3    # people per metre of door per second
 FRESH_S = 1.0       # the hub's FRESH_S: a tag counts as present while its last fix is at most this old
@@ -152,6 +159,8 @@ class EventStats:
         self.peak_t: float | None = None
         self._tracks: dict[str, _Track] = {}
         self._passes: dict[tuple[str, str], bool] = {}   # (tag, booth) -> stopped (an arrive happened in the pass)
+        self._tag_passes: dict[str, set[str]] = {}         # tag -> booths of its open passes (keys of _passes)
+        self._near = RectIndex([(b.id, b.area) for b in venue.booths], max(BROWSE_ZONE_M, PASS_EXIT_M))
         self._now: dict[str, int] = {b.id: 0 for b in venue.booths}
         self._queue: dict[str, int] = {b.id: 0 for b in venue.booths}
         self._present: set[str] = set()
@@ -178,9 +187,9 @@ class EventStats:
         self._density_last: float | None = None
         self.noise_on_s = 0.0
         self.room = Room.from_venue(venue)
-        self.layout_cell = LAYOUT_CELL
-        self.rows = max(1, math.ceil(venue.depth / LAYOUT_CELL - 1e-9))
-        self.cols = max(1, math.ceil(venue.width / LAYOUT_CELL - 1e-9))
+        self.layout_cell = layout_cell(venue.width, venue.depth)
+        self.rows = max(1, math.ceil(venue.depth / self.layout_cell - 1e-9))
+        self.cols = max(1, math.ceil(venue.width / self.layout_cell - 1e-9))
         self.occ: list[list[float]] = [[0.0] * self.cols for _ in range(self.rows)]
         self.spd: list[list[float]] = [[0.0] * self.cols for _ in range(self.rows)]
         self.block_s: dict[tuple[str, str], float] = {}
@@ -389,23 +398,35 @@ class EventStats:
         return any(v[2] is None for v in self.people[tag].visits) if tag in self.people else False
 
     def _pass_update(self, tag: str, x: float, y: float) -> None:
-        for bid, b in self._booth.items():
+        near = self._near.near(x, y)              # every other booth is further than BROWSE_ZONE_M and PASS_EXIT_M
+        mine = self._tag_passes.get(tag)
+        if mine:
+            for bid in [b for b in mine if b not in near]:
+                self._end_pass((tag, bid))
+        for bid in near:
             key = (tag, bid)
-            d = b.area.distance_outside(x, y)
+            d = self._booth[bid].area.distance_outside(x, y)
             if key in self._passes:
                 if d > PASS_EXIT_M:
                     self._end_pass(key)
             elif d <= BROWSE_ZONE_M:
-                self._passes[key] = False
+                self._open_pass(key, False)
+
+    def _open_pass(self, key: tuple[str, str], stopped: bool) -> None:
+        self._passes[key] = stopped
+        self._tag_passes.setdefault(key[0], set()).add(key[1])
 
     def _end_pass(self, key: tuple[str, str]) -> None:
         stopped = self._passes.pop(key)
+        mine = self._tag_passes.get(key[0])
+        if mine is not None:
+            mine.discard(key[1])
         if not stopped:
             self.booths[key[1]].passers += 1
 
     def _end_passes(self, tag: str) -> None:
-        for key in [k for k in self._passes if k[0] == tag]:
-            self._end_pass(key)
+        for bid in list(self._tag_passes.get(tag, ())):
+            self._end_pass((tag, bid))
 
     def _presence(self, e: PresenceEvent) -> None:
         bs = self.booths.get(e.booth_id)
@@ -417,7 +438,7 @@ class EventStats:
             key = (e.tag, e.booth_id)
             if not self._passes.get(key, False):
                 bs.stoppers += 1
-            self._passes[key] = True
+            self._open_pass(key, True)
             if p is not None:
                 p.visits.append([e.booth_id, e.t, None])
             else:

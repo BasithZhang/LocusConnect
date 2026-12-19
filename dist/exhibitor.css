@@ -36,3 +36,4 @@
 .ex-foot{font-size:12px;color:var(--muted);margin-top:14px}
 .ex-noscript{padding:16px}
 #ex-noise{display:inline-block}   /* inline-flex would drop the space after the glossary <abbr> */
+.ex-venue .ex-map{max-width:640px;margin:0 auto}

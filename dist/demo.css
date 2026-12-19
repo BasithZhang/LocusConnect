@@ -105,15 +105,20 @@ body:has(#page-demo:not([hidden])) .workspace-footer{display:none}
 .dm-stage-label{font-size:17px;fill:#41586F;font-weight:700;letter-spacing:3px}
 .dm-booth{font-size:23px;font-weight:700;fill:var(--navy);letter-spacing:-.2px}
 .dm-cat{font-size:16px;fill:#66788F;font-weight:550}
+.dm-zone{font-size:19px;font-weight:750;fill:#3D5A80;opacity:.8;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round;pointer-events:none}
 .dm-anchor{fill:var(--navy);stroke:#fff;stroke-width:2}
 .dm-heat-follow rect{fill:var(--coral)}
 .dm-heat-crowd rect{fill:var(--blue)}
+.dm-trail{fill:none;stroke:var(--coral);stroke-opacity:.4;stroke-width:4;stroke-linejoin:round;stroke-linecap:round;pointer-events:none}
 .dm-path{fill:none;stroke:#132A46;stroke-opacity:.55;stroke-width:3;stroke-linejoin:round;stroke-linecap:round}
 .dm-raw{fill:#132A46;fill-opacity:.28;stroke:none;pointer-events:none}
 .dm-truth{stroke:#66788F;stroke-opacity:.6;stroke-width:2.5;fill:none}
 .dm-tag{cursor:pointer}
 .dm-tag .dm-hit{fill:transparent}
-.dm-tag .dm-dot{stroke-width:4}
+/* To scale: the outermost edge of a person (outline and intention ring included) is the body, 12 units (7 on a big
+   venue, demo.js dotUnits). Only the followed person's marker is drawn around it. */
+.dm-tag .dm-dot{r:10px;stroke-width:4}
+.dm-tag .dm-intent + .dm-dot{r:6px;stroke-width:3}
 .dm-tag.is-actual .dm-dot{fill:var(--blue);stroke:#fff}
 .dm-tag.is-sim .dm-dot{fill:#fff;stroke:var(--blue)}
 .dm-tag.is-followed{cursor:grab;touch-action:none}
@@ -271,7 +276,7 @@ html.demo-presenting .noise-switch button,html.demo-presenting .noise-switch-lab
 .demo-levels .lv-n{font-size:10px;font-weight:600;opacity:.75}
 .demo-people label{display:inline-flex;align-items:center;gap:5px}
 .demo-ramp-chip{background:#FFF6E5;color:#8A5A00;border-color:#F2D9A6}
-.dm-tag .dm-intent{fill:none;stroke-width:5;pointer-events:none}
+.dm-tag .dm-intent{r:9.75px;fill:none;stroke-width:4.5;pointer-events:none}
 .demo-intents{margin-top:6px}
 .demo-intents .lg-intent{background:transparent;border:3px solid currentColor;box-sizing:border-box}
 .is-pitch{--ic:#7C3AED}.is-talker{--ic:#D97706}.is-browser{--ic:#0891B2}.is-goal{--ic:#DC2626}.is-social{--ic:#16A34A}
@@ -1064,3 +1069,50 @@ html.demo-presenting .mh-label{font-size:10.5px}
 html.demo-presenting .demo-map-head .mh-seg button,html.demo-presenting .demo-map-head .mh-btn{font-size:12.5px}
 html.demo-presenting .mh-ic{width:16px;height:16px}
 html.demo-presenting .demo-speedbox .demo-chip{font-size:12px}
+/* Organizer crowding alert banner (dist/alert-banner.js): across the top of the map while a density alert is on.
+   Never colour alone: the text says "Crowded" / "Cleared" / "Air" and an "!" icon leads it. */
+.demo-alert-banner{position:absolute;left:10px;right:10px;top:8px;z-index:5;display:flex;flex-direction:column;gap:3px;
+  padding:7px 12px;border-radius:8px;border:2px solid #b45309;background:#fff4e5;color:#5c2d00;font-size:14px;
+  box-shadow:0 2px 10px rgba(0,0,0,.18);pointer-events:none}
+.demo-alert-banner .dab-show{pointer-events:auto}
+.demo-alert-banner[hidden]{display:none}
+.demo-alert-banner.is-red{border-color:#b91c1c;background:#fde8e8;color:#6b0f0f}
+.demo-alert-banner.is-cleared{border-color:#15803d;background:#ecfdf3;color:#14532d}
+.demo-alert-banner .dab-main{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.demo-alert-banner .dab-text{flex:1 1 auto;min-width:0}
+.demo-alert-banner .dab-icon{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;
+  background:currentColor;color:#fff;font-weight:800;font-size:14px;flex:none}
+.demo-alert-banner .dab-icon{background:#b45309}
+.demo-alert-banner.is-red .dab-icon{background:#b91c1c}
+.demo-alert-banner.is-cleared .dab-icon{background:#15803d}
+.demo-alert-banner .dab-more{font-weight:700;padding:1px 8px;border-radius:10px;border:1px solid currentColor;white-space:nowrap}
+.demo-alert-banner .dab-air{font-size:13px;border-top:1px dashed currentColor;padding-top:3px}
+.demo-alert-banner.is-air-only .dab-air{border-top:0;padding-top:0}
+.demo-alert-banner [hidden]{display:none}
+#demo-l-focus .dab-ring{fill:none;stroke:#b91c1c;stroke-dasharray:18 10;animation:dab-pulse 1s ease-in-out infinite alternate}
+#demo-l-focus .dab-ring2{stroke:#f59e0b;stroke-dasharray:none;opacity:.7}
+@keyframes dab-pulse{from{opacity:1}to{opacity:.35}}
+html.demo-presenting .demo-alert-banner{font-size:18px;padding:10px 16px}
+html.demo-presenting .demo-alert-banner .dab-air{font-size:16px}
+.demo-alert-level{display:flex;align-items:center;gap:8px;margin:4px 0;font-size:13px}
+.demo-legend .lg-cell{border:1.5px dashed #64748b;background:transparent}
+/* a big venue (the festival ground): the box around the walkable outline, buildings, scale bar and map credit */
+.dm-outside{fill:#EEF1F5}
+.dm-building{fill:#D5DCE5;stroke:#B4C0CF;stroke-width:1.5}
+.dm-scale-bar{fill:none;stroke:#7C90A9;stroke-width:3}
+.dm-credit{font-size:16px;font-weight:500}
+.demo-map.is-big .dm-wall{stroke-width:3}
+.demo-map.is-big .dm-grid{stroke-width:1}
+.demo-map.is-big .dm-dot{r:5.8px;stroke-width:2.4}
+.demo-map.is-big .dm-intent + .dm-dot{r:3.5px;stroke-width:1.8}
+.demo-map.is-big .dm-intent{r:5.7px;stroke-width:2.6}
+.demo-map.is-big .dm-ring{r:15px}
+.demo-map.is-big .dm-raw{r:2.5px}
+/* a zoomed big venue (--zk = zoom factor): lines and labels keep their on-screen size; people are drawn at body size */
+.demo-map.is-big .dm-wall{stroke-width:calc(3px / var(--zk, 1))}
+.demo-map.is-big .dm-grid{stroke-width:calc(1px / var(--zk, 1))}
+.demo-map.is-big .dm-trail{stroke-width:calc(2px / var(--zk, 1))}
+.demo-map.is-big .dm-path{stroke-width:calc(3px / var(--zk, 1))}
+.demo-map.is-big .dm-alert polygon{stroke-width:calc(3px / var(--zk, 1))}
+.demo-map.is-big .dm-alert-label{font-size:calc(15px / var(--zk, 1));stroke-width:calc(4px / var(--zk, 1))}
+.demo-map.is-big .dm-tag-label{font-size:calc(22px / var(--zk, 1));stroke-width:calc(5px / var(--zk, 1))}

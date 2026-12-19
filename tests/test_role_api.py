@@ -364,13 +364,13 @@ def test_end_live_events_one_mode_failing_does_not_skip_the_other(tmp_path):
             hub.ingest(IngestMessage(source="t", kind=kind, positions=[{"tag": "X", "x": 1.3, "y": 2.8}]), t)
             hub.tick(t)
             t += 0.25
-    real = hub.end_event
+    real = hub._freeze_event               # end_live_events ends each mode through it (reports via its writer)
 
     def flaky(now=None, by="end"):
         if hub.mode == "simulation":
             raise OSError("disk full")
         return real(now, by)
-    hub.end_event = flaky
+    hub._freeze_event = flaky
     ids = hub.end_live_events(t, by="shutdown")
     assert len(ids) == 1 and hub.archive.events("realtime")[0]["ended_by"] == "shutdown"
     assert hub.mode == "realtime"

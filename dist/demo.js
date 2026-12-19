@@ -20,8 +20,50 @@
   })();
   const withToken = url => orgToken && url ? url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(orgToken) : url;
   const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  const S = 100;                          // SVG user units per metre
+  // SVG user units per metre: 100 in the classroom; a big venue (the 180 m festival ground) gets fewer, so the map
+  // keeps about the classroom's size in units and every dot, label and line drawn in units stays readable
+  let S = 100;
+  const scaleFor = (W, D) => 100 * Math.min(1, 12 / Math.max(W, D, 1));
   const u = m => Math.round(m * S * 10) / 10;
+  // People are drawn to scale: a dot is a body of radius BODY_R m (never under MIN_DOT_PX on screen, so nobody vanishes),
+  // and the map zooms (wheel, drag to pan, double-click to fit) so a queue at a stall shows as separate people. The
+  // classroom (S = 100) has no zoom. M scales every marker drawn at a person (booth counts only shrink, never grow).
+  const BODY_R = 0.2, MIN_DOT_PX = 1;
+  const dotUnits = () => (S < 100 ? 7 : 12);   // the dot's r in units before scaling (demo.css: 7 on a big venue)
+  let M = 1;
+  const zoom = { base: null, k: 1, cx: 0, cy: 0 };
+  function pxPerUnit() {
+    const m = document.getElementById('demo-map');
+    const ctm = m && m.getScreenCTM && m.getScreenCTM();
+    return ctm && ctm.a > 0 ? ctm.a : 1;
+  }
+  function markerScale() {
+    const r = Math.max(BODY_R * S, MIN_DOT_PX / pxPerUnit());
+    return Math.round((r / dotUnits()) * 1000) / 1000;
+  }
+  const sc = () => (M === 1 ? '' : ' scale(' + M + ')');
+  function applyViewBox() {
+    const m = document.getElementById('demo-map');
+    if (!m || !zoom.base) return;
+    const [x, y, w, h] = zoom.base;
+    let vb = zoom.base;
+    if (zoom.k > 1) {
+      const vw = w / zoom.k, vh = h / zoom.k;
+      const cx = Math.max(x + vw / 2, Math.min(x + w - vw / 2, zoom.cx));
+      const cy = Math.max(y + vh / 2, Math.min(y + h - vh / 2, zoom.cy));
+      zoom.cx = cx; zoom.cy = cy;
+      vb = [cx - vw / 2, cy - vh / 2, vw, vh].map(v => Math.round(v * 10) / 10);
+    }
+    const txt = vb.join(' ');
+    if (m.getAttribute('viewBox') !== txt) m.setAttribute('viewBox', txt);
+    m.style.setProperty('--zk', String(zoom.k));   // demo.css: lines and labels keep their on-screen size when zoomed
+  }
+  function setBaseViewBox(vb) {
+    const same = zoom.base && zoom.base.join(' ') === vb.join(' ');
+    zoom.base = vb;
+    if (!same) zoom.k = 1;               // another layout: back to the whole ground
+    applyViewBox();
+  }
   // Set markup only when it changed: the map re-renders several times a second, most layers rarely change.
   const setHtml = (el, html) => { if (el && el.__html !== html) { el.__html = html; el.innerHTML = html; } };
   const fin = v => typeof v === 'number' && Number.isFinite(v);
@@ -53,7 +95,7 @@
   // Crowd levels are shares of Max people (backend/crowd_rules.LEVEL_SHARES); the hub sends the counts (snapshot.crowd).
   const LEVELS = [{ id: 'quiet', name: 'Quiet', share: 0.10 }, { id: 'easy', name: 'Easy', share: 0.25 },
     { id: 'busy', name: 'Busy', share: 0.50 }, { id: 'crowded', name: 'Crowded', share: 0.75 }];
-  const MAX_TIP = 'Max people (10-300): the crowd levels are shares of it (Quiet 10 %, Easy 25 %, Busy 50 %, Crowded 75 %). This 9 m x 7 m classroom holds about 60-75 simulated people before the doorway jams; above that the room stays full.';
+  const MAX_TIP = 'Max people (10-300, kept per layout): the crowd levels are shares of it (Quiet 10 %, Easy 25 %, Busy 50 %, Crowded 75 %). The 9 m x 7 m classroom holds about 60-75 simulated people before the doorway jams; above that the room stays full. The NYCU festival ground starts at 200: up to about 150 people the simulator keeps 20 updates a second on this computer, at 225 about 5 and at 300 about 2.5 (the map still moves at 20 frames a second).';
   const levelCounts = cap => Object.fromEntries(LEVELS.map(l => [l.id, Math.max(1, Math.ceil(l.share * cap - 1e-9))]));
   let crowdCap = 100, crowdLevels = levelCounts(100);
   const INTENTS = {
@@ -63,7 +105,7 @@
     goal: { name: 'Goal-directed', tip: '1-2 booths, walks briskly, then leaves.' },
     social: { name: 'Social', tip: 'Meets people and chats in the aisle; walks slowly.' },
   };
-  const GRID_DESC = 'counts people in each 0.5 m square of the floor. With UWB noise On it can show extra, noise-made outlines in dense crowds.';
+  const GRID_DESC = 'counts people in each square of the floor (Grid cell: 1 m by default) per m² of free floor. At 5 per m² with 1 m squares this is the midterm rule: 5 people in one square alert. With UWB noise On it can show extra, noise-made outlines in dense crowds.';
 
   const UWB_RATE_TIP = 'UWB update rate with noise On. 10 Hz: the LEAPS kit, with the dropouts, delays and outliers fitted to its recordings (about 8 readings a second arrive). 20 Hz: twice as many readings with the same per-reading error, dropout and outlier chances. Noise Off sends the exact positions 20 times a second either way. The display smooths either through the fog node\'s tracker.';
   const listeners = new Set();
@@ -71,7 +113,7 @@
     venue: null,
     snapshot: null,
     connected: false,
-    heatMode: 'followed',                 // 'followed' | 'crowd' | 'off' (client-side only)
+    heatMode: 'crowd',                    // 'crowd' | 'followed' | 'off' (client-side only)
     showTruth: false,
     showIntent: true,
     ramp: null,          // {from, to}: the crowd level the presenter picked, until the room gets there
@@ -169,7 +211,7 @@
   let venueTries = 0;
   async function loadVenue() {
     try {
-      const r = await fetch('/api/demo/venue');
+      const r = await fetch('/api/demo/venue', { cache: 'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       state.venue = await r.json();
       api.venue = state.venue;
@@ -217,7 +259,7 @@
       if (!trailTimer) trailTimer = setTimeout(() => { trailTimer = 0; scheduleRender(false); }, Math.max(RENDER_MS, 3 * renderCost) - (now - lastFull) + 5);
     }
   }
-  let lastMode = null, followPendingUntil = 0;
+  let lastMode = null, followPendingUntil = 0, venueLoading = false;
   function onFrame(snap) {
     if (lastMode !== null && snap.mode !== lastMode) {   // the other mode keeps separate data: start the view afresh
       state.events = [];
@@ -227,6 +269,14 @@
       if (motion) { motion.clear(); truthMotion.clear(); }
     }
     lastMode = snap.mode;
+    // another organizer view (or this one) switched the layout: the full frames carry the venue's revision
+    if (snap.type === 'full' && snap.venue_rev !== undefined) {
+      if (state.venueRev !== undefined && snap.venue_rev !== state.venueRev && !venueLoading) {
+        venueLoading = true;
+        loadVenue().finally(() => { venueLoading = false; });
+      }
+      state.venueRev = snap.venue_rev;
+    }
     if (motion) {
       const now = nowS();
       motion.update(snap.tags, { noise: snap.noise !== false, smooth: state.smooth }, now);
@@ -256,6 +306,9 @@
       if (hf.grid) state.followed.grid = hf.grid;
       if (hf.path) { state.followed.path = hf.path; state.followed.pathSmooth = hf.path_smooth || null; }
     }
+
+    const ha = snap.heat && snap.heat.trails;        // everyone's trails come every 2 s; keep them in between
+    if (ha && ha.grid) state.trails = { grid: ha.grid, cell: ha.cell, lines: ha.lines || {} };
 
     autoFollow(snap);
     for (const fn of listeners) {
@@ -387,8 +440,8 @@
               '<div class="mh-view">' +
                 '<span class="mh-label" aria-hidden="true">Heatmap</span>' +
                 '<div class="demo-seg mh-seg" role="group" aria-label="Heatmap" id="demo-heat">' +
-                  '<button type="button" data-heat="followed" aria-pressed="true" title="Heatmap of the followed person: the longer they stayed in a spot, the warmer it gets. Their trail is drawn too.">Followed person</button>' +
-                  '<button type="button" data-heat="crowd" aria-pressed="false" title="Heatmap of the whole crowd: the more people in a spot, the deeper the blue.">Crowd</button>' +
+                  '<button type="button" data-heat="crowd" aria-pressed="true" title="Everybody\'s trail: where each person walked in the last 2 minutes, over a faint tint of the last 30. While the Density tab is open: the density right now, as its Method measures it.">Crowd</button>' +
+                  '<button type="button" data-heat="followed" aria-pressed="false" title="Heatmap of the followed person: the longer they stayed in a spot, the warmer it gets. Their trail is drawn too.">Followed person</button>' +
                   '<button type="button" data-heat="off" aria-pressed="false" title="No heatmap and no trail: only the room and the people.">Off</button></div>' +
                 '<button type="button" class="button demo-small mh-btn" id="demo-clear" title="Erase the walking trails drawn on the map. Visits and reviews are kept.">' + ovIcon('erase', 'mh-ic') + '<span>Clear trails</span></button>' +
               '</div>' +
@@ -441,6 +494,7 @@
                   '</div></div>' +
                 // Safety: crowded spots right now, then the event's numbers so far
                 '<div class="demo-side-block ov-card" id="demo-safety-block">' + ovHead('safety', 'Safety', '<span class="ov-badge" id="demo-safety-badge" hidden></span>') +
+                  '<div class="demo-alert-level"><span id="demo-alert-level">Alerts at 5 /m²</span> <button type="button" class="button demo-small" id="demo-alert-change" title="Change the alert level, the density method or the Grid cell size (Density tab).">Change</button></div>' +
                   '<ul class="demo-alerts" id="demo-alerts"></ul>' +
                   '<div class="ov-stats demo-safety-lines">' +
                     '<div class="ov-stat" id="demo-peak">' + ovStat('Peak density', '—', 'No peak yet') + '</div>' +
@@ -472,7 +526,8 @@
                     '<label class="demo-truth ov-switch" title="On: with UWB noise On (or a real kit) each dot follows the fog node&#39;s tracker, like a real UWB system: readings that would need an impossible speed or stand out from the recent ones are dropped, a Kalman filter smooths the rest, and a dropout is bridged by prediction for up to 0.6 s (the dot slows to a stop, then catches up smoothly). With noise Off a dot glides between the exact samples. Trails get a light 3-point smoothing. Off: every dot and trail point exactly as received."><input type="checkbox" id="demo-smooth"><span>Smooth display<small>Dots follow the fog node&#39;s tracker</small></span></label>' +
                   '</div></div>' +
                 '<div class="demo-side-block ov-card ov-legend-card">' + ovHead('legend', 'Legend') +
-                  '<ul class="demo-legend">' + LEGEND.map(([cls, text, tip]) => '<li' + (tip ? ' title="' + tip + '"' : '') + '><i class="' + cls + '"></i><span>' + text + '</span></li>').join('') + '</ul>' +
+                  '<ul class="demo-legend">' + LEGEND.map(([cls, text, tip]) => '<li' + (tip ? ' title="' + tip + '"' : '') + '><i class="' + cls + '"></i><span>' + text + '</span></li>').join('') +
+                    '<li id="demo-legend-density" title="How the crowd density is measured now (Density tab)."><i class="lg-cell"></i><span>Density: k-NN</span></li></ul>' +
                   '<div class="ov-intents" id="demo-intents-wrap" hidden><span class="ov-sublabel">Visitor intentions</span><ul class="demo-intents" id="demo-intents" aria-label="Intentions"></ul></div>' +
                   '<div class="demo-heat-key" id="demo-heat-key"></div></div>' +
                 '<div class="demo-side-block ov-card ov-warn-card" id="demo-nofix-block" hidden>' + ovHead('nofix', 'No fix') + '<div id="demo-nofix"></div></div>' +
@@ -515,8 +570,11 @@
                     '<span class="demo-label">Density</span><button type="button" data-method="grid" aria-pressed="true">Grid</button></div>' +
                   '<p class="dn-desc" id="demo-method-note"></p>' +
                   '<span class="ov-sublabel">Alert level</span>' +
-                  '<label class="demo-follow demo-thr" for="demo-threshold"><span class="demo-label">Alert at</span><input type="number" id="demo-threshold" min="1" max="6" step="0.5" value="2" title="Density in people per m² at which a crowded spot alerts after 2 s; it clears after 3 s below. 1 to 6, default 2."><span class="dn-unit">people per m²</span></label>' +
-                  '<p class="ov-note dn-thr-note" id="demo-thr-note">A spot turns red after 2 s at or above this and clears after 3 s below. From 1 to 6; 2 is the default.</p>' +
+                  '<label class="demo-follow demo-thr" for="demo-threshold"><span class="demo-label">Alert at</span><input type="number" id="demo-threshold" min="1" max="6" step="0.5" value="5" title="Density in people per m² at which a crowded spot alerts after 2 s, for every method; it clears after 3 s below. 1 to 6, default 5."><span class="dn-unit">people per m²</span></label>' +
+                  '<p class="ov-note dn-thr-note" id="demo-thr-note">A spot turns red after 2 s at or above this and clears after 3 s below. From 1 to 6; 5 is the default.</p>' +
+                  '<span class="ov-sublabel">Grid squares</span>' +
+                  '<label class="demo-follow demo-cell" for="demo-grid-cell"><span class="demo-label">Grid cell</span><select id="demo-grid-cell" title="Grid only: the size of the squares the floor is cut into. Density = people in a square / its free floor (tables and the stage left out). A square alerts when it holds Alert at × its area people: at 5 per m², 2 / 5 / 12 / 20 people for 0.5 / 1 / 1.5 / 2 m. Default 1 m.">' +
+                '<option value="0.5">0.5 m</option><option value="1" selected>1 m</option><option value="1.5">1.5 m</option><option value="2">2 m</option></select></label>' +
                 '</div>' +
                 '<div class="demo-side-block ov-card" id="demo-accuracy-block">' + ovHead('accuracy', 'Accuracy <span class="ov-title-note">vs the true positions</span>') +
                   '<div id="demo-accuracy"></div>' +
@@ -692,6 +750,8 @@
       if (b && b.getAttribute('aria-pressed') !== 'true') sendDensity(b.dataset.method);
     });
     $('demo-threshold').addEventListener('change', () => sendDensity());
+    $('demo-grid-cell').addEventListener('change', () => sendDensity());
+    $('demo-alert-change').addEventListener('click', () => { setTab('density'); $('demo-threshold').focus(); });
     $('demo-ref-toggle').addEventListener('change', e => {
       showRef = !!e.target.checked;
       store('lc-density-ref', showRef ? '1' : '0');
@@ -747,6 +807,7 @@
     });
     $('demo-uwb-open').addEventListener('click', () => { const b = $('demo-uwb'); if (b && b.getAttribute('aria-pressed') !== 'true') b.click(); });
     wireDrag();
+    wireZoom();
     wireTestTags();
     wirePhoneLink();
     fitHeight();
@@ -788,31 +849,64 @@
     const v = state.venue;
     if (!v || !built) return;
     const W = v.room.width, D = v.room.depth;
-    $('demo-map').setAttribute('viewBox', [-30, -42, u(W) + 60, u(D) + 84].join(' '));
+    S = scaleFor(W, D);
+    const big = S < 100, poly = v.walkable && v.walkable.outer && v.walkable.outer.length > 2;
+    setBaseViewBox([-30, -42, u(W) + 60, u(D) + (big ? 110 : 84)]);
+    $('demo-map').classList.toggle('is-big', big);
     // the header names the room (or the plan) on screen; its size is drawn on the map, and both are in the tooltip
     const sub = $('demo-map-sub');
-    sub.textContent = v.name || 'Classroom';
-    sub.title = 'On the map: ' + sub.textContent + ', ' + W + ' m × ' + D + ' m';
+    sub.textContent = (v.name || 'Classroom') + (big ? ' · scroll to zoom, drag to pan, double-click to fit' : '');
+    sub.title = 'On the map: ' + (v.name || 'Classroom') + ', ' + W + ' m × ' + D + ' m' + (big ? '. Scroll to zoom, drag to pan, double-click to fit.' : '');
     const tables = new Set(v.booths.map(b => b.table.join(',')));
-    let base = '<rect x="0" y="0" width="' + u(W) + '" height="' + u(D) + '" class="dm-floor"/>';
-    for (let x = 1; x < W; x++) base += '<line x1="' + u(x) + '" y1="0" x2="' + u(x) + '" y2="' + u(D) + '" class="dm-grid"/>';
-    for (let y = 1; y < D; y++) base += '<line x1="0" y1="' + u(y) + '" x2="' + u(W) + '" y2="' + u(y) + '" class="dm-grid"/>';
+    const ring = pts => 'M' + pts.map(p => u(p[0]) + ' ' + u(p[1])).join('L') + 'Z';
+    const outline = poly ? ring(v.walkable.outer) + (v.walkable.holes || []).map(ring).join('') : '';
+    let base = '';
+    if (poly) {        // a festival ground: the box around it is not walkable (grey), buildings from OpenStreetMap
+      base += '<rect x="0" y="0" width="' + u(W) + '" height="' + u(D) + '" class="dm-outside"/>' +
+        '<clipPath id="demo-box-clip"><rect x="0" y="0" width="' + u(W) + '" height="' + u(D) + '"/></clipPath><g clip-path="url(#demo-box-clip)">';
+      for (const b of v.buildings || []) {     // only the parts inside the map's box
+        base += '<path d="' + ring(b) + '" class="dm-building"><title>Building (outline © OpenStreetMap contributors)</title></path>';
+      }
+      base += '</g>';
+      base += '<path d="' + outline + '" fill-rule="evenodd" class="dm-floor"/>';
+    } else {
+      base += '<rect x="0" y="0" width="' + u(W) + '" height="' + u(D) + '" class="dm-floor"/>';
+    }
+    const step = big ? 10 : 1;          // grid lines every metre, every 10 m on a big venue
+    let grid = '';
+    for (let x = step; x < W; x += step) grid += '<line x1="' + u(x) + '" y1="0" x2="' + u(x) + '" y2="' + u(D) + '" class="dm-grid"/>';
+    for (let y = step; y < D; y += step) grid += '<line x1="0" y1="' + u(y) + '" x2="' + u(W) + '" y2="' + u(y) + '" class="dm-grid"/>';
+    if (poly) {
+      base += '<clipPath id="demo-walk-clip"><path d="' + outline + '" clip-rule="evenodd"/></clipPath><g clip-path="url(#demo-walk-clip)">' + grid + '</g>';
+    } else base += grid;
     for (const b of v.booths) {
       const [x0, y0, x1, y1] = b.area;
-      base += '<rect x="' + u(x0) + '" y="' + u(y0) + '" width="' + u(x1 - x0) + '" height="' + u(y1 - y0) + '" rx="6" class="dm-area"/>';
+      base += '<rect x="' + u(x0) + '" y="' + u(y0) + '" width="' + u(x1 - x0) + '" height="' + u(y1 - y0) + '" rx="' + (big ? 2 : 6) + '" class="dm-area"/>';
     }
-    base += '<rect x="0" y="0" width="' + u(W) + '" height="' + u(D) + '" class="dm-wall"/>';
-    if (window.LocusLayoutDraw) base += LocusLayoutDraw.marks(v, W, D, u, { prefix: 'dm' });   // doors, barriers, closed areas, obstacles
+    base += poly ? '<path d="' + outline + '" fill-rule="evenodd" class="dm-wall"/>'
+      : '<rect x="0" y="0" width="' + u(W) + '" height="' + u(D) + '" class="dm-wall"/>';
+    if (big) {          // a scale bar (bottom left) and the map credit (bottom right)
+      const bar = W >= 100 ? 20 : 10, by = u(D) + 62;
+      base += '<g class="dm-scale"><path d="M0 ' + (by - 8) + 'V' + by + 'H' + u(bar) + 'V' + (by - 8) + '" class="dm-scale-bar"/>' +
+        '<text x="' + (u(bar) + 10) + '" y="' + (by + 2) + '" class="dm-axis">' + bar + ' m</text></g>';
+      if (v.attribution) base += '<text x="' + u(W) + '" y="' + (by + 2) + '" text-anchor="end" class="dm-axis dm-credit">© OpenStreetMap contributors</text>';
+    }
+    if (window.LocusLayoutDraw) base += LocusLayoutDraw.marks(v, W, D, u, { prefix: 'dm', k: 100 / S });   // doors, barriers, closed areas, obstacles
+    for (const z of v.zones || []) {    // blocks of booths (the expo): the name in the walkway above the block
+      const [x0, y0, x1] = z.rect;
+      base += '<text x="' + u((x0 + x1) / 2) + '" y="' + u(y0 + 1.3) + '" text-anchor="middle" dominant-baseline="middle" class="dm-zone">' +
+        esc(z.name) + '</text>';
+    }
     // the room's size: in a corner whose wall half holds no door label (top right, top left, bottom right, bottom left)
     const ds = window.LocusLayoutDraw ? LocusLayoutDraw.doorsOf(v, W, D) : [];
     const taken = (wall, right) => ds.some(d => d.wall === wall && (right ? d.b > W / 2 : d.a < W / 2));
     const corner = [['top', true], ['top', false], ['bottom', true], ['bottom', false]].find(([w, r]) => !taken(w, r)) || ['top', true];
     base += '<text x="' + (corner[1] ? u(W) : 0) + '" y="' + (corner[0] === 'top' ? -14 : u(D) + 30) + '" text-anchor="' +
-      (corner[1] ? 'end' : 'start') + '" class="dm-axis">' + esc(W) + ' m × ' + esc(D) + ' m · 1 m grid</text>';
+      (corner[1] ? 'end' : 'start') + '" class="dm-axis">' + esc(W) + ' m × ' + esc(D) + ' m · ' + step + ' m grid</text>';
     $('demo-l-base').innerHTML = base;
 
     let fur = '';
-    const elements = new Set((v.closed || []).concat(v.blocks || []).map(r => r.join(',')));   // drawn with the doors
+    const elements = new Set((v.closed || []).concat(v.blocks || [], v.outside || []).map(r => r.join(',')));   // drawn with the doors (outside: grey above)
     for (const o of v.obstacles) {
       if (tables.has(o.join(',')) || elements.has(o.join(','))) continue;
       const [x0, y0, x1, y1] = o;
@@ -824,7 +918,7 @@
     }
     for (const b of v.booths) {
       const [x0, y0, x1, y1] = b.table;
-      const cx = u((x0 + x1) / 2), cy = u((y0 + y1) / 2), tall = (y1 - y0) > (x1 - x0);
+      const cx = u((x0 + x1) / 2), cy = u((y0 + y1) / 2), tall = (y1 - y0) > (x1 - x0) + 1e-6;   // a square table stays level
       const room = u(Math.max(x1 - x0, y1 - y0)) - 12;
       fur += '<g data-booth="' + esc(b.id) + '"><title>' + esc(b.name) + ' · ' + esc(b.category_label) + ' · click for its card</title>' +
         '<rect x="' + u(x0) + '" y="' + u(y0) + '" width="' + u(x1 - x0) + '" height="' + u(y1 - y0) + '" rx="5" class="dm-table"/>' +
@@ -833,15 +927,19 @@
     }
     for (const a of v.anchors || []) {
       const ax = u(a[0]), ay = u(a[1]);
-      fur += '<path d="M' + ax + ' ' + (ay - 11) + 'L' + (ax + 10) + ' ' + (ay + 7) + 'L' + (ax - 10) + ' ' + (ay + 7) + 'Z" class="dm-anchor"><title>UWB anchor</title></path>';
+      const k = S < 100 ? 0.55 : 1;      // 56 anchors round a festival ground: smaller marks
+      fur += '<path d="M' + ax + ' ' + (ay - 11 * k) + 'L' + (ax + 10 * k) + ' ' + (ay + 7 * k) + 'L' + (ax - 10 * k) + ' ' + (ay + 7 * k) + 'Z" class="dm-anchor"><title>UWB anchor</title></path>';
     }
     $('demo-l-furniture').innerHTML = fur;
     labelsFitted = false;
   }
 
   // a label that is squeezed (never overflows its table) when the estimated width is too long
+  // a name like "C41 · Robotics Lab" (the expo's numbered booths) keeps only "C41" when the whole name would be tiny
   function fitText(text, y, cls, size, room) {
-    return '<text y="' + y + '" text-anchor="middle" class="' + cls + '" data-room="' + Math.round(room) + '">' + esc(text) + '</text>';
+    const i = String(text).indexOf(' · ');
+    const short = i > 0 ? ' data-short="' + esc(String(text).slice(0, i)) + '"' : '';
+    return '<text y="' + y + '" text-anchor="middle" class="' + cls + '" data-room="' + Math.round(room) + '"' + short + '>' + esc(text) + '</text>';
   }
   // squeeze a label only when its measured width is wider than its table (needs the page to be visible)
   let labelsFitted = false;
@@ -850,9 +948,13 @@
     const texts = $('demo-l-furniture').querySelectorAll('text[data-room]');   // font-size is in SVG user units
     if (!texts.length) return;
     for (const t of texts) {
-      const w = t.getComputedTextLength();
+      let w = t.getComputedTextLength();
       if (!w) return;                       // not laid out yet: try again on the next frame
       const room = Number(t.getAttribute('data-room'));
+      if (w > 2 * room && t.dataset.short) {   // under half size: the booth number alone, readable
+        t.textContent = t.dataset.short;
+        w = t.getComputedTextLength();
+      }
       if (w > room) {                       // shrink the font (squeezing glyphs looks broken in rotated text)
         const size = parseFloat(getComputedStyle(t).fontSize) || 20;
         t.style.fontSize = (size * room / w).toFixed(1) + 'px';
@@ -876,11 +978,7 @@
     return m ? m.label : String(id);
   };
   const glossary = label => (window.LocusHelp && window.LocusHelp.GLOSSARY[label]) || '';
-  const BASELINE_SENTENCE = {
-    'Grid 1 m': 'Counts people in each 1 m square of the floor (3 or more). A coarser baseline to compare with.',
-    'Lab grid': 'The research lab\'s rule: 1 m squares with 5 or more people. It alerts at its own fixed 5 people per m².',
-  };
-  const methodSentence = label => label === 'Grid' ? 'Counts people in each 0.5 m square of the floor.' : BASELINE_SENTENCE[label] || glossary(label);
+  const methodSentence = label => label === 'Grid' ? 'Counts people in each square of the floor (Grid cell, 1 m by default) per m² of free floor.' : glossary(label);
   const setPressed = (b, on) => { const v = String(on); if (b.getAttribute('aria-pressed') !== v) b.setAttribute('aria-pressed', v); };
   const pressMethod = id => $('demo-method').querySelectorAll('[data-method]').forEach(b => setPressed(b, b.dataset.method === id));
   const currentMethod = () => { const b = $('demo-method').querySelector('[aria-pressed=true]'); return b ? b.dataset.method : 'grid'; };
@@ -889,6 +987,7 @@
     if (!d) return;
     pressMethod(d.method);
     $('demo-threshold').value = fmtNum(d.threshold);
+    if (fin(d.cell_m)) $('demo-grid-cell').value = fmtNum(d.cell_m);
   }
   async function sendDensity(picked) {
     const method = picked || currentMethod();
@@ -900,9 +999,10 @@
       restoreDensity();
       return;
     }
+    const cell = Number($('demo-grid-cell').value) || 1;
     densityPendingUntil = Date.now() + 1500;
-    const res = await act('density', { method, threshold },
-      'Density method: ' + methodLabel(method) + '. Alerts at ' + fmtNum(threshold) + ' /m².');
+    const res = await act('density', { method, threshold, cell },
+      'Density method: ' + methodLabel(method) + (method === 'grid' ? ' (' + fmtNum(cell) + ' m cells)' : '') + '. Alerts at ' + fmtNum(threshold) + ' /m².');
     if (!res) { densityPendingUntil = 0; restoreDensity(); }
   }
   let methodOptsKey = '', methodDescKey = '';
@@ -919,25 +1019,26 @@
         esc(m.label + ': ' + methodSentence(m.label)) + '">' + esc(m.label) + '</button>').join('');
       pressMethod(d.method);
     }
+    const cellSel = $('demo-grid-cell');
     if (Date.now() >= densityPendingUntil) {
       pressMethod(d.method);
       if (document.activeElement !== thr) thr.value = fmtNum(d.threshold);
+      if (fin(d.cell_m) && document.activeElement !== cellSel) cellSel.value = fmtNum(d.cell_m);
     }
-    const fixed = d.method === 'lab_grid';      // Lab grid alerts at its own 5 /m2: Alert at does not apply
-    thr.disabled = fixed;
-    thr.closest('label').title = fixed ? 'Lab grid alerts at its own fixed 5 people per m² (1 m cells, 5 or more people); Alert at does not apply to it.' : '';
+    const cellTxt = d.method === 'grid' && fin(d.cell_m) ? ', ' + fmtNum(d.cell_m) + ' m cells' : '';
+    const lvl = 'Alerts at ' + fmtNum(d.threshold) + ' /m² · ' + methodLabel(d.method) + cellTxt;
+    if ($('demo-alert-level').textContent !== lvl) $('demo-alert-level').textContent = lvl;
+    const leg = $('demo-legend-density').querySelector('span'), legTxt = 'Density: ' + methodLabel(d.method) + cellTxt;
+    if (leg.textContent !== legTxt) leg.textContent = legTxt;
     const label = methodLabel(d.method);
     if (label + help !== methodDescKey) {
       methodDescKey = label + help;
-      const g = glossary(label) || BASELINE_SENTENCE[label] || '';
+      const g = glossary(label);
       $('demo-method-desc').innerHTML = label === 'Grid'
         ? '<strong>Grid</strong>: ' + esc(GRID_DESC)
         : '<strong><abbr class="term" title="' + esc(g) + '">' + esc(label) + '</abbr></strong>: ' + esc(g);
       // the Density tab: what the chosen method does, in one or two lines
       $('demo-method-note').innerHTML = '<strong>' + esc(label) + '</strong> · ' + esc(label === 'Grid' ? GRID_DESC.charAt(0).toUpperCase() + GRID_DESC.slice(1) : methodSentence(label));
-      $('demo-thr-note').textContent = fixed ? 'Lab grid alerts at its own fixed 5 people per m², so Alert at is off while it is chosen.'
-        : 'A spot turns red after 2 s at or above this and clears after 3 s below. From 1 to 6; 2 is the default.';
-      $('demo-density-tab').querySelector('.demo-thr').classList.toggle('is-off', fixed);
     }
     const ul = $('demo-alerts');
     const alerts = d.alerts || [];
@@ -953,7 +1054,7 @@
     }
     renderAccuracy(s);
   }
-  // The reference (Simulation only): people within 1 m of each true position, crowded for 2 s. The organizer can
+  // The reference (Simulation only): people in the 1 m² around each true position, crowded for 2 s. The organizer can
   // draw it on the map and compare it with the method's alerts in the Density tab.
   let showRef = stored('lc-density-ref', '0') === '1';
   const pct = v => fin(v) ? Math.round(v * 100) + ' %' : '—';
@@ -981,7 +1082,7 @@
         '<span class="ov-sublabel">Right now</span>' +
         '<table class="demo-acc-table"><thead><tr><th scope="col"><span class="dn-vh">Source</span></th><th scope="col">Max density</th><th scope="col">Alerting</th></tr></thead><tbody>' +
         row('Reference', a.reference) + row(esc(methodLabel(d.method)), a.method) + '</tbody></table>' +
-        '<p class="ov-note demo-acc-note">Reference: people within 1 m of each person, from the true positions; a crowded spot counts after 2 s at or above Alert at.</p>';
+        '<p class="ov-note demo-acc-note">Reference: people in the 1 m² around each person, from the true positions; a crowded spot counts after 2 s at or above Alert at.</p>';
     }
     if (html !== accKey) { accKey = html; $('demo-accuracy').innerHTML = html; }
     const box = $('demo-ref-toggle');
@@ -1230,7 +1331,7 @@
   // Every animation frame: move each dot (and the true-position marks) to where it is drawn now, and end the trail at it.
   let animating = false;
   const setT = (g, p) => {
-    const t = 'translate(' + u(p[0]) + ' ' + u(p[1]) + ')';
+    const t = 'translate(' + u(p[0]) + ' ' + u(p[1]) + ')' + sc();
     if (g.__t !== t) { g.__t = t; g.setAttribute('transform', t); }
   };
   // Load governor: a dot update costs layout and paint of the whole map. Measure how long the page took to come back
@@ -1284,14 +1385,11 @@
 
   function renderMap(s) {
     const v = state.venue;
+    M = markerScale();
     const tags = s.tags;
     const followTag = s.follow;
     const single = tags.length <= 1;
 
-    // heatmap toggle: a single tag only offers the followed-person map
-    const crowdBtn = root.querySelector('[data-heat="crowd"]');
-    crowdBtn.hidden = single;
-    if (single && state.heatMode === 'crowd') state.heatMode = 'followed';
     root.querySelectorAll('[data-heat]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.heat === state.heatMode)));
     $('demo-truth').checked = state.showTruth;
 
@@ -1306,7 +1404,7 @@
       if (!n) continue;
       const [x0, y0, x1, y1] = b.area;
       hl += '<rect x="' + u(x0) + '" y="' + u(y0) + '" width="' + u(x1 - x0) + '" height="' + u(y1 - y0) + '" rx="6" class="dm-area-on"/>';
-      counts += '<g transform="translate(' + (u(x0) + 19) + ' ' + (u(y0) + 19) + ')"><circle r="15" class="dm-count"/><text y="5" text-anchor="middle" class="dm-count-text">' + n + '</text><title>' + esc(b.name) + ': ' + n + ' at the booth now</title></g>';
+      counts += '<g transform="translate(' + (M >= 1 ? (u(x0) + 19) + ' ' + (u(y0) + 19) : u(x0) + ' ' + u(y0)) + ')' + (M < 1 ? sc() : '') + '"><circle r="15" class="dm-count"/><text y="5" text-anchor="middle" class="dm-count-text">' + n + '</text><title>' + esc(b.name) + ': ' + n + ' at the booth now</title></g>';
     }
     setHtml($('demo-l-booths'), hl);
     setHtml($('demo-l-counts'), counts);
@@ -1321,11 +1419,15 @@
     const ps = state.followed.pathSmooth;
     const path = state.smooth && ps && ps.length > 1 ? ps : state.followed.path;
     let pathSvg = '';
-    if (followTag && path && path.length > 1 && state.heatMode !== 'off' && Motion) {
+    if (followTag && path && path.length > 1 && (state.heatMode === 'followed' || (state.heatMode === 'crowd' && single)) && Motion) {
       const tp = Motion.trailPath(path, { smooth: state.smooth, toUnits: u });
       pathSvg = '<path d="' + tp.d + '" class="dm-path"/>';
       const end = tp.end, ft = tags.find(t => t.tag === followTag);
       if (end && ft && fin(ft.x)) pathSvg += '<path id="demo-path-tail" class="dm-path" d="" data-tag="' + esc(followTag) + '" data-x="' + u(end[0]) + '" data-y="' + u(end[1]) + '"/>';
+    }
+    if (heatKind() === 'trails' && state.trails && !single) {      // Crowd: everybody's recent path, one line each
+      const line = l => { let d = 'M' + u(l[0]) + ' ' + u(l[1]); for (let i = 2; i < l.length; i += 2) d += 'L' + u(l[i]) + ' ' + u(l[i + 1]); return d; };
+      pathSvg = Object.values(state.trails.lines).map(ls => '<path class="dm-trail" d="' + ls.map(line).join('') + '"/>').join('');
     }
     setHtml($('demo-l-path'), pathSvg);
 
@@ -1338,7 +1440,7 @@
       const t = truthByTag.get(tag);
       const p = (truthMotion && truthMotion.pos(tag, nowS())) || [t.x, t.y];
       g.setAttribute('data-truth', tag);
-      g.setAttribute('transform', 'translate(' + u(p[0]) + ' ' + u(p[1]) + ')');
+      g.setAttribute('transform', 'translate(' + u(p[0]) + ' ' + u(p[1]) + ')' + sc());
       g.innerHTML = '<path d="M-7 -7L7 7M7 -7L-7 7" class="dm-truth"/>';
     });
 
@@ -1375,7 +1477,7 @@
       const x = seenByTag.get(tag);
       if (isNew) {
         g.setAttribute('data-tag', tag);
-        g.setAttribute('transform', 'translate(' + u(x[3][0]) + ' ' + u(x[3][1]) + ')');
+        g.setAttribute('transform', 'translate(' + u(x[3][0]) + ' ' + u(x[3][1]) + ')' + sc());
       }
       if (g.__cls !== x[1]) { g.__cls = x[1]; g.setAttribute('class', x[1]); }
       if (g.__inner !== x[2]) {
@@ -1387,7 +1489,9 @@
     const rawLayer = $('demo-l-raw');
     const rawByTag = new Map(rawNow.map(t => [t.tag, t]));
     syncKeyed(rawLayer, rawEls, rawNow.map(t => t.tag), (tag, c, isNew) => {
-      if (isNew) { c.setAttribute('r', '4'); c.setAttribute('class', 'dm-raw'); }
+      if (isNew) c.setAttribute('class', 'dm-raw');
+      const rr = String(Math.round(4 * M * 100) / 100);
+      if (c.__r !== rr) { c.__r = rr; c.setAttribute('r', rr); }
       const t = rawByTag.get(tag);
       const cx = String(u(t.x)), cy = String(u(t.y));
       if (c.__cx !== cx) { c.__cx = cx; c.setAttribute('cx', cx); }
@@ -1411,8 +1515,9 @@
     setHtml($('demo-nofix'), noFix.map(t => '<span class="demo-nofix-item">' + esc(t.tag) + ' <small>no fix · ' + (fin(t.age) ? t.age.toFixed(1) + ' s' : '—') + '</small></span>').join(''));
 
     const key = $('demo-heat-key');
-    if (state.heatMode === 'followed') setHtml(key, '<span class="ov-sublabel">Heatmap · followed person</span><span class="demo-ramp is-follow"></span><span class="demo-ramp-label"><span>brief</span><span>long stay</span></span>');
-    else if (state.heatMode === 'crowd') setHtml(key, '<span class="ov-sublabel">Heatmap · crowd</span><span class="demo-ramp is-crowd"></span><span class="demo-ramp-label"><span>few</span><span>crowded</span></span>');
+    const hk = heatKind();
+    if (hk === 'followed' || hk === 'trails') setHtml(key, '<span class="ov-sublabel">Heatmap · ' + (hk === 'trails' ? 'everybody\'s trails' : 'followed person') + '</span><span class="demo-ramp is-follow"></span><span class="demo-ramp-label"><span>' + (hk === 'trails' ? 'few passed' : 'brief') + '</span><span>' + (hk === 'trails' ? 'busy' : 'long stay') + '</span></span>');
+    else if (hk === 'density') setHtml(key, '<span class="ov-sublabel">Heatmap · crowd density now</span><span class="demo-ramp is-crowd"></span><span class="demo-ramp-label"><span>few</span><span>crowded</span></span>');
     else setHtml(key, '');
   }
 
@@ -1435,13 +1540,21 @@
   // The heat grid is painted into a tiny canvas (one pixel per cell), smoothed up once and shown as ONE <image>: no
   // hundreds of <rect>s under a map-wide SVG blur. Repainted at most 4 times a second.
   let heatKey = '', heatAt = 0, heatCanvas = null, heatBig = null;
-  const HEAT_RGB = { crowd: [37, 99, 235], followed: [220, 90, 64] };
+  const HEAT_RGB = { density: [37, 99, 235], trails: [220, 90, 64], followed: [220, 90, 64] };
+  // Crowd = everyone's trails; with the Density tab open it shows the density now, so a Method can be judged on the map.
+  const heatKind = () => (state.heatMode === 'crowd' ? (state.tab === 'density' ? 'density' : 'trails') : state.heatMode);
+  // Trails get full colour from the 98th percentile up: one jammed door must not wash out everybody else's trails.
+  function topValue(grid) {
+    const on = grid.flat().filter(v => v > 0).sort((a, b) => a - b);
+    return on[Math.floor(0.98 * (on.length - 1))];
+  }
   function renderHeat(s) {
     const layer = $('demo-l-heat');
-    let grid = null, cell = 0.25, kind = state.heatMode;
+    let grid = null, cell = 0.25, kind = heatKind();
     if (kind === 'followed') { grid = state.followed.grid; cell = state.followed.cell || 0.25; }
-    else if (kind === 'crowd' && s.density && s.density.field) { grid = s.density.field.grid; cell = s.density.field.cell || 0.5; }
-    else if (kind === 'crowd' && s.heat && s.heat.crowd) { grid = s.heat.crowd.grid; cell = s.heat.crowd.cell || 0.5; }
+    else if (kind === 'trails' && state.trails) { grid = state.trails.grid; cell = state.trails.cell || 0.25; }
+    else if (kind === 'density' && s.density && s.density.field) { grid = s.density.field.grid; cell = s.density.field.cell || 0.5; }
+    else if (kind === 'density' && s.heat && s.heat.crowd) { grid = s.heat.crowd.grid; cell = s.heat.crowd.cell || 0.5; }
     // repaint only when the grid object changed (the followed grid arrives at most once per second)
     const k = kind + '|' + (grid ? '' : 'none');
     if (grid && grid === renderHeat.lastGrid && k === heatKey) return;
@@ -1457,19 +1570,19 @@
     // Grid keeps today's colour scale; the smooth methods scale to twice the alert level
     const d = s.density;
     const smooth = d && d.field && d.method !== 'grid';
-    const scale = kind === 'crowd' ? Math.max(max, smooth ? 2 * (d.threshold || 2) : 8) : max;
+    const scale = kind === 'density' ? Math.max(max, smooth ? 2 * (d.threshold || 2) : 8) : kind === 'trails' ? topValue(grid) : max;
     const rows = grid.length, cols = Math.max(...grid.map(r => r.length));
     if (!heatCanvas) { heatCanvas = document.createElement('canvas'); heatBig = document.createElement('canvas'); }
     heatCanvas.width = cols; heatCanvas.height = rows;
     const ctx = heatCanvas.getContext('2d');
     const img = ctx.createImageData(cols, rows);
-    const rgb = HEAT_RGB[kind === 'crowd' ? 'crowd' : 'followed'];
+    const rgb = HEAT_RGB[kind];
     for (let r = 0; r < rows; r++) {
       const row = grid[r];
       for (let c = 0; c < row.length; c++) {
         const val = row[c];
         if (!fin(val) || val <= 0) continue;
-        const o = kind === 'crowd' ? Math.min(0.7, 0.12 + 0.6 * (val / scale)) : 0.1 + 0.72 * Math.sqrt(val / scale);
+        const o = kind === 'trails' ? 0.3 * Math.sqrt(Math.min(1, val / scale)) : kind === 'density' ? Math.min(0.7, 0.12 + 0.6 * (val / scale)) : 0.1 + 0.72 * Math.sqrt(Math.min(1, val / scale));
         const i = (r * cols + c) * 4;
         img.data[i] = rgb[0]; img.data[i + 1] = rgb[1]; img.data[i + 2] = rgb[2]; img.data[i + 3] = Math.round(o * 255);
       }
@@ -1755,6 +1868,55 @@
       dropped = { tag: d.tag, x: d.x, y: d.y, until: Date.now() + 700 };   // no jump back before the next frame
     }
   }
+  function wireZoom() {
+    // Big venues only: wheel zooms about the pointer, a drag on empty ground pans, double-click fits the whole ground
+    const svg = $('demo-map');
+    let pan = null;
+    const toUnits = e => {
+      const ctm = svg.getScreenCTM();
+      if (!ctm) return null;
+      const pt = svg.createSVGPoint();
+      pt.x = e.clientX; pt.y = e.clientY;
+      return pt.matrixTransform(ctm.inverse());
+    };
+    const rerender = () => { applyViewBox(); if (state.snapshot) renderMap(state.snapshot); };
+    svg.addEventListener('wheel', e => {
+      if (S >= 100 || !zoom.base) return;
+      const p = toUnits(e);
+      if (!p) return;
+      e.preventDefault();
+      const k = Math.max(1, Math.min(24, zoom.k * (e.deltaY < 0 ? 1.25 : 0.8)));
+      if (k === zoom.k) return;
+      const [x, y, w, h] = svg.getAttribute('viewBox').split(' ').map(Number);
+      const fx = (p.x - x) / w, fy = (p.y - y) / h;          // keep the point under the pointer where it is
+      const vw = zoom.base[2] / k, vh = zoom.base[3] / k;
+      zoom.k = k;
+      zoom.cx = p.x - fx * vw + vw / 2;
+      zoom.cy = p.y - fy * vh + vh / 2;
+      rerender();
+    }, { passive: false });
+    svg.addEventListener('dblclick', e => {
+      if (S >= 100 || zoom.k === 1 || e.target.closest('[data-tag],[data-part]')) return;
+      zoom.k = 1;
+      rerender();
+    });
+    svg.addEventListener('pointerdown', e => {
+      if (S >= 100 || zoom.k === 1 || e.button > 0 || e.target.closest('[data-tag],[data-part],a,button')) return;
+      pan = { id: e.pointerId, x: e.clientX, y: e.clientY, cx: zoom.cx, cy: zoom.cy };
+      try { svg.setPointerCapture(e.pointerId); } catch (_) { /* pointer already gone */ }
+    });
+    svg.addEventListener('pointermove', e => {
+      if (!pan || e.pointerId !== pan.id) return;
+      const k = pxPerUnit();
+      zoom.cx = pan.cx - (e.clientX - pan.x) / k;
+      zoom.cy = pan.cy - (e.clientY - pan.y) / k;
+      applyViewBox();
+    });
+    const end = e => { if (pan && e.pointerId === pan.id) { pan = null; if (state.snapshot) renderMap(state.snapshot); } };
+    svg.addEventListener('pointerup', end);
+    svg.addEventListener('pointercancel', end);
+  }
+
   function wireDrag() {
     const svg = $('demo-map');
     svg.addEventListener('pointerdown', e => {
@@ -2044,6 +2206,11 @@
     // the side panel's card parts, for the tabs other files fill (organizer.js, uwb-tools.js): an icon, a card head
     // (icon, title, optional badge on the right) and a stat tile's inside (label, value, detail)
     ui: { icon: ovIcon, head: ovHead, stat: ovStat },
+    scale: () => S,                       // SVG units per metre on the map now (alert-banner.js, layout-planner.js)
+    frame(W, D) {                         // layout-planner.js: show a W x D layout (the festival over the classroom)
+      S = scaleFor(W, D);
+      setBaseViewBox([-30, -42, u(W) + 60, u(D) + (S < 100 ? 110 : 84)]);
+    },
   };
   window.LocusDemo = api;
 

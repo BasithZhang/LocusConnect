@@ -528,8 +528,10 @@ def notes(report: dict) -> list[str]:
     return out
 
 
-def _params(m: str) -> str:
-    return ", ".join(f"{k} {v:g}" if isinstance(v, (int, float)) else f"{k} {v}" for k, v in DEFAULTS[m].items())
+def _params(m: str, report: dict | None = None) -> str:
+    """The parameters a report was measured with (its "methods" entry), else today's DEFAULTS."""
+    params = ((report or {}).get("methods") or {}).get(m, {}).get("params") or DEFAULTS[m]
+    return ", ".join(f"{k} {v:g}" if isinstance(v, (int, float)) else f"{k} {v}" for k, v in params.items())
 
 
 def readme_block(report: dict) -> str:
@@ -584,7 +586,7 @@ def readme_block(report: dict) -> str:
                  f"{_ms(off['delay_median_s'], 1)}, {_ms(off['delay_p95_s'], 1)}")
         cost = (f"{_ms(on['cost_median_ms'], 1)}, {_ms(on['cost_p95_ms'], 1)} / "
                 f"{_ms(off['cost_median_ms'], 1)}, {_ms(off['cost_p95_ms'], 1)}")
-        lines.append(f"| {LABELS[m]} | {_params(m)} | {pair('time_f1')} | {pair('time_precision')} "
+        lines.append(f"| {LABELS[m]} | {_params(m, report)} | {pair('time_f1')} | {pair('time_precision')} "
                      f"| {pair('time_recall')} | {pair('f1')} | {pair('false_alarms_per_min')} | {delay} "
                      f"| {pair('density_mae')} | {pair('flicker_per_min')} | {_ms(r['robustness'])} | {cost} "
                      f"| {_qualifier(m, report)} |")
@@ -593,7 +595,8 @@ def readme_block(report: dict) -> str:
     lines += ["", "Notes:", ""] + [f"- {n}" for n in (report.get("notes") or notes(report))]
     lines += ["", "In the Live demo, pick the density **Method** and the **Alert at** level (people/m²) beside the "
                   "Crowd heatmap (Density tab); a crowded spot alerts after 2 s and clears after 3 s below. **Reset** puts "
-                  f"them back to {LABELS[DEFAULT_METHOD]} / {DEFAULT_THRESHOLD:g}. In the Simulation the Density tab "
+                  f"them back to {LABELS[DEFAULT_METHOD]} / {DEFAULT_THRESHOLD:g} (the comparison above was run at {report['config']['threshold']:g} people/m²). In "
+                  "the Simulation the Density tab "
                   "also shows how well the method agrees with the reference, live."]
     lines += ["", "Other crowd sizes, a chart and every score: Research lab → Density methods."]
     regen = ".venv/Scripts/python.exe scripts/density_compare.py"

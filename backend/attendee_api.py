@@ -29,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, m
 
 from backend.talks import schedule_json
 from backend.roles import attendee_frame, check_code, exhibitor_frame
-from backend.attendee import (MAX_PHOTO_BYTES, MAX_TEXT, PEOPLE_MAX, UWB_RATE_DEFAULT, DemoHub, EventEnded, IngestMessage, NotVisited,
+from backend.attendee import (MAX_PHOTO_BYTES, MAX_TEXT, PEOPLE_DEFAULT, PEOPLE_MAX, UWB_RATE_DEFAULT, DemoHub, EventEnded, IngestMessage, NotVisited,
                               PhotoTooLarge)
 
 FULL_EVERY = 10         # every 10th frame (2 Hz) is a full snapshot; the others carry only what moves
@@ -68,6 +68,7 @@ _NEEDS: dict[str, set[str]] = {
     "end_event": set(), "ventilation": {"ach"}, "speed": {"speed"}, "uwb_rate": {"hz"},
     "level": {"level"}, "max_people": {"max_people"},
 }
+_OPTIONAL: dict[str, set[str]] = {"density": {"cell"}}   # density: the Grid cell size may be given too
 
 
 class DemoControl(BaseModel):
@@ -82,12 +83,13 @@ class DemoControl(BaseModel):
     tag: str | None = Field(default=None, min_length=1, max_length=32)   # follow: null stops following
     on: bool | None = None
     n: int | None = Field(default=None, ge=1, le=PEOPLE_MAX)        # the hub checks it against Max people
-    x: float | None = Field(default=None, ge=-50, le=50, allow_inf_nan=False)
-    y: float | None = Field(default=None, ge=-50, le=50, allow_inf_nan=False)
+    x: float | None = Field(default=None, ge=-500, le=500, allow_inf_nan=False)
+    y: float | None = Field(default=None, ge=-500, le=500, allow_inf_nan=False)
     dragging: bool | None = None
     id: str | None = Field(default=None, min_length=1, max_length=64)
-    method: Literal["grid", "grid_1m", "lab_grid", "dbscan", "kde", "voronoi", "knn"] | None = None
+    method: Literal["grid", "dbscan", "kde", "voronoi", "knn"] | None = None
     threshold: float | None = Field(default=None, ge=1, le=6, allow_inf_nan=False)
+    cell: float | None = Field(default=None, ge=0.5, le=2, allow_inf_nan=False)   # Grid cell size (m)
     ach: float | int | None = Field(default=None, ge=0.5, le=12, allow_inf_nan=False)
     speed: StrictInt | None = None                  # fast-forward x1/x2/x5/x10 (Simulation only; the hub checks it)
     hz: Literal[10, 20] | None = None               # uwb_rate: the simulated UWB update rate with noise On
@@ -98,7 +100,7 @@ class DemoControl(BaseModel):
     def valid_payload(self):
         given = self.model_fields_set - {"action"}
         need = _NEEDS[self.action]
-        if given != need:
+        if not need <= given <= need | _OPTIONAL.get(self.action, set()):
             raise ValueError(f"Action '{self.action}' takes {sorted(need) or 'no values'}.")
         if self.action != "follow" and any(getattr(self, k) is None for k in need):
             raise ValueError(f"Action '{self.action}' needs a value for each of {sorted(need)}.")
@@ -247,8 +249,11 @@ class DemoStream:
         """Role frames: each attendee gets its own filtered frame, each exhibitor its booth's frame. An exhibitor socket
         whose code is no longer valid (the codes changed) is told to close with 4403."""
         hub = self.hub
+        ev_now = hub._st.event
+        since = ev_now.started if ev_now is not None else None
         for q, tag in list(self.attendees.items()):
-            _put(q, attendee_frame(snap, tag, hub.summary_url(tag)))
+            mine = hub.store.visits_of(tag, since) if tag else None
+            _put(q, attendee_frame(snap, tag, hub.summary_url(tag), mine))
         ev = snap.get("event") or {}
         for q, booth in list(self.exhibitors.items()):
             code = self.exhibitor_codes.get(q)
@@ -324,6 +329,8 @@ async def serve_ingest(websocket: WebSocket, hub: DemoHub, stream: DemoStream) -
         out.put({"cmd": "uwb_rate", "hz": hub.uwb_rate})
     if hub.speed != 1:      # a restarted simulator starts at x1: tell it the fast-forward
         out.put({"cmd": "speed", "n": hub.speed})
+    if hub.people != PEOPLE_DEFAULT:   # a people change sent while the simulator was (re)starting was lost: the count
+        out.put({"cmd": "people", "n": hub.people})
 
     async def receive():
         while True:
@@ -353,6 +360,8 @@ def venue_json(hub: DemoHub) -> dict:
     rect = lambda r: [r.x0, r.y0, r.x1, r.y1]  # noqa: E731
     return {
         "name": v.name,
+        "layout": hub.layout,
+        "rev": getattr(hub, "venue_rev", 0),      # the layout counter the frames carry: a page redraws when it changes
         "room": {"width": v.width, "depth": v.depth},
         "door": list(v.door),
         "doors": [dict(d.to_json(), segment=list(d.segment)) for d in v.doors],
@@ -368,6 +377,16 @@ def venue_json(hub: DemoHub) -> dict:
         "anchors": [list(a) for a in v.anchors],
         "presence": {"enter_s": float(v.presence.enter_s), "leave_s": float(v.presence.leave_s),
                      "leave_margin_m": float(v.presence.leave_margin_m)},
+        # a polygon venue (the festival ground): the outline, the box outside it (also in "obstacles"), buildings
+        # around it and their credit; the organizer's map draws them
+        "walkable": None if v.walkable is None else {"outer": [list(p) for p in v.walkable[0]],
+                                                     "holes": [[list(p) for p in h] for h in v.walkable[1]]},
+        "outside": [rect(r) for r in v.outside],
+        "buildings": [[list(p) for p in b] for b in v.buildings],
+        "attribution": v.attribution,
+        "outdoor": v.outdoor,
+        "edit": v.edit,
+        "zones": [{"name": n, "rect": rect(r)} for n, r in v.zones],   # blocks of booths (the expo): map labels
     }
 
 
@@ -410,7 +429,8 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
         return {"mode": hub.mode, "sources": dict(hub.sources), "auto_reset": hub.auto_reset,
                 "follow": hub.follow, "people": hub.people, "noise": hub.noise, "speed": hub.speed_status(),
                 "max_people": hub.max_people, "levels": hub.levels(), "level": hub.level, "uwb_rate": hub.uwb_rate,
-                "density": {"method": hub.density_method, "threshold": hub.density_threshold}, "ach": hub.ach}
+                "density": {"method": hub.density_method, "threshold": hub.density_threshold,
+                            "cell_m": hub.grid_cell}, "ach": hub.ach}
 
     @application.get("/api/demo/venue")
     async def demo_venue():
@@ -447,6 +467,7 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
         if not is_organizer(request, token, hub.organizer_token):
             raise HTTPException(status_code=403, detail=ORGANIZER_ONLY)
         c = command
+        write = None                    # End event: its reports are built off the event loop (seconds on a long run)
         try:
             if c.action == "mode":
                 hub.set_mode(c.mode)
@@ -467,9 +488,9 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
             elif c.action == "noise":
                 hub.set_noise(c.on)
             elif c.action == "density":
-                hub.set_density(c.method, float(c.threshold))
+                hub.set_density(c.method, float(c.threshold), cell=c.cell)
             elif c.action == "end_event":
-                hub.end_event(stream.clock())
+                _, write = hub._freeze_event(stream.clock(), "end")
             elif c.action == "ventilation":
                 hub.set_ventilation(c.ach)
             elif c.action == "speed":
@@ -495,6 +516,8 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
                 stream.dirty = True     # the settings changed: the next frame is a full snapshot
             if sim is not None and c.action in ("mode", "sources", "reset"):
                 sim.sync(hub)
+        if write is not None:
+            await asyncio.to_thread(write)   # the map keeps streaming while the report is written
         if c.action in ("end_event", "ventilation"):
             return settings() | {"event": hub.event_info()}
         return settings()

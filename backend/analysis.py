@@ -21,7 +21,7 @@ import math
 
 from backend import svg_charts as ch
 from backend.crowd_rules import PITCH_BOOTH
-from backend.demo_venue import door_label, nearest_booth
+from backend.demo_venue import RectIndex, door_label, nearest_booth
 from backend.event_stats import DOOR_JAM_N, DOOR_QUEUE_M, NEAR_STUCK_S, SAMPLE_S, STUCK_S, EventStats
 from backend.layout_planner import AISLE_MIN_M, check, plan_of
 from backend.reports import aisle_cells, bottleneck_cells, regions
@@ -37,6 +37,7 @@ CROWDED_SHARE = 0.8     # "crowded time": at least this share of the peak in the
 TALK_HEARD_S = 60.0     # a pitch listener heard a talk: at Startup Alley this long while it ran (or half the talk)
 TALKED_S = 30.0         # an exhibitor talker talked: one visit this long
 MAX_SPOTS = 5
+STUCK_SPOT_N = 3        # an aisle spot where people stood still (STUCK_S or more) this often is a bottleneck too
 UNUSED_MIN_S = 300.0    # unused floor is only worth a suggestion after a run this long
 INTENTS = (("pitch", "Pitch listeners"), ("talker", "Exhibitor talkers"), ("browser", "Browsers / lookers"),
            ("goal", "Goal-directed"), ("social", "Social"))
@@ -60,21 +61,56 @@ def _dur(s: float) -> str:
 
 # ------------------------------------------------------------------ geometry
 
+def _edge(venue) -> str:
+    """The venue's boundary as a report names it: an outdoor ground has an edge, a room a wall."""
+    return "the ground's edge" if getattr(venue, "outdoor", False) else "the wall"
+
+
+class _Solids:
+    """A venue's rectangles in RectIndex buckets, for _blocker: the analysis scans thousands of points across the
+    aisles, and on a ground with 80 booths checking every rectangle at each point took seconds."""
+
+    def __init__(self, venue):
+        self.venue = venue
+        self.outside = RectIndex([(o, o) for o in getattr(venue, "outside", ())])
+        self.tables = RectIndex([(b, b.table) for b in venue.booths])
+        self.closed = RectIndex([(o, o) for o in getattr(venue, "closed", ())])
+        self.blocks = RectIndex([(o, o) for o in getattr(venue, "blocks", ())])
+        self.obstacles = RectIndex([(o, o) for o in venue.obstacles])
+        self.areas = RectIndex([(b, b.area) for b in venue.booths])
+
+
+_SOLIDS: list[_Solids] = []          # the last few venues analysed (a venue is not hashable)
+
+
+def _solids(venue) -> _Solids:
+    for s in _SOLIDS:
+        if s.venue is venue:
+            return s
+    s = _Solids(venue)
+    _SOLIDS[:] = [s] + _SOLIDS[:3]
+    return s
+
+
 def _blocker(venue, x: float, y: float) -> str | None:
     """What stands at (x, y): a wall, a table, the stage or a booth's visitor area (by booth name); None if walkway."""
     if not (0.0 <= x <= venue.width and 0.0 <= y <= venue.depth):
-        return "the wall"
-    for b in venue.booths:
+        return _edge(venue)
+    sd = _solids(venue)
+    for o in sd.outside.near(x, y):        # a polygon venue: beyond its outline (also in obstacles)
+        if o.x0 < x < o.x1 and o.y0 < y < o.y1:
+            return _edge(venue)
+    for b in sd.tables.near(x, y):
         t = b.table
         if t.x0 < x < t.x1 and t.y0 < y < t.y1:
             return b.name
-    for k, o in enumerate(getattr(venue, "closed", ())):
+    for o in sd.closed.near(x, y):
         if o.x0 < x < o.x1 and o.y0 < y < o.y1:
             return "a closed area"
-    for k, o in enumerate(getattr(venue, "blocks", ())):
+    for o in sd.blocks.near(x, y):
         if o.x0 < x < o.x1 and o.y0 < y < o.y1:
             return "an obstacle"
-    for o in venue.obstacles:
+    for o in sd.obstacles.near(x, y):
         if o.x0 < x < o.x1 and o.y0 < y < o.y1:
             return "the stage"
     for pts in getattr(venue, "barriers", ()):
@@ -84,7 +120,7 @@ def _blocker(venue, x: float, y: float) -> str | None:
             u = 0.0 if L2 == 0 else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / L2))
             if math.hypot(x - ax - u * dx, y - ay - u * dy) < 0.05:
                 return "a barrier"
-    for b in venue.booths:
+    for b in sd.areas.near(x, y):
         if b.area.contains(x, y):
             return b.name
     return None
@@ -109,7 +145,7 @@ def aisle_width(venue, x: float, y: float) -> dict:
                 else:
                     hi = mid
             span += (lo + hi) / 2
-            sides.append(hit or "the wall")
+            sides.append(hit or _edge(venue))
         if best is None or span < best[0]:
             best = (span, sides)
     return {"width_m": round(best[0], 2), "sides": best[1]}
@@ -137,13 +173,40 @@ def _in_band(band, x: float, y: float, pad: float = 0.3) -> bool:
 
 # ------------------------------------------------------------------ sections
 
+def _spells_by_cell(stats: EventStats) -> dict[tuple[int, int], list[tuple[float, float, float]]]:
+    """Aisle still spells by layout cell, leaving out those in a door's queue zone (counted as the door's jam)."""
+    c, out = stats.layout_cell, {}
+    for x, y, secs in stats.still_spells:
+        if any(d.distance(x, y) <= DOOR_QUEUE_M for d in stats.venue.doors):
+            continue
+        out.setdefault((int(y // c), int(x // c)), []).append((x, y, secs))
+    return out
+
+
 def _bottlenecks(stats: EventStats, duration: float, planner: dict) -> list[dict]:
+    """Aisle spots that were busy and slower than the other aisles, or where people stood still for STUCK_S or more
+    again and again (STUCK_SPOT_N times; a room jammed everywhere has no relatively slow spot, but its stuck spots
+    still show where it jams), and the doors that jammed. Ranked by the person-minutes lost there: standing still
+    in the aisle spot (8 s or more at a time), queuing at the door."""
     venue, c, occ, spd, busy = stats.venue, stats.layout_cell, stats.occ, stats.spd, stats.busy
     _, aisle = aisle_cells(stats)
-    cells = set(bottleneck_cells(stats, aisle))
+    slow = set(bottleneck_cells(stats, aisle))
+    spells = _spells_by_cell(stats)
+    stuck_cells = set()
+    for members in regions(set(spells)):
+        if sum(1 for k in members for *_, secs in spells[k] if secs >= STUCK_S - 1e-9) >= STUCK_SPOT_N:
+            stuck_cells.update(members)
+    cells = slow | stuck_cells
     rows, cols = stats.rows, stats.cols
     out = []
     for members in regions(cells):
+        mine = [sp for k in members for sp in spells.get(k, ())]
+        n_stuck = sum(1 for *_, secs in mine if secs >= STUCK_S - 1e-9)
+        still_s = sum(secs for *_, secs in mine)
+        if mine:                                     # placed where people stood, time-weighted
+            iy, ix = max(members, key=lambda k: sum(sp[2] for sp in spells.get(k, ())))
+        else:
+            iy, ix = max(members, key=lambda k: occ[k[0]][k[1]])
         iy, ix = max(members, key=lambda k: occ[k[0]][k[1]])
         tot = sum(occ[a][b] for a, b in members)
         speed = sum(spd[a][b] for a, b in members) / tot if tot > 0 else 0.0
@@ -151,16 +214,46 @@ def _bottlenecks(stats: EventStats, duration: float, planner: dict) -> list[dict
         in_use = busy[iy][ix]
         density = sum(occ[a][b] for a, b in around) / in_use / (len(around) * c * c) if in_use > 0 else 0.0
         score = density * max(0.0, 1.0 - speed / WALK_MPS)
-        x, y = (ix + 0.5) * c, (iy + 0.5) * c
-        w = aisle_width(venue, x, y)
+        if mine:
+            w_ = still_s or 1.0
+            x, y = sum(sp[0] * sp[2] for sp in mine) / w_, sum(sp[1] * sp[2] for sp in mine) / w_
+        else:
+            x, y = (ix + 0.5) * c, (iy + 0.5) * c
+        wx, wy = (ix + 0.5) * c, (iy + 0.5) * c
+        if mine and _blocker(venue, wx, wy) is not None:   # the cell's centre is in a booth strip: measure the aisle
+            wx, wy = (x, y) if _blocker(venue, x, y) is None else max(mine, key=lambda sp: sp[2])[:2]   # where they stood
+        w = aisle_width(venue, wx, wy)
         narrow = any(_in_band(b, x, y) for b in planner["narrow"])
+        cause = ("slow and stuck" if any(k in slow for k in members) and n_stuck >= STUCK_SPOT_N
+                 else "stuck" if n_stuck >= STUCK_SPOT_N else "slow")
         out.append({"kind": "aisle", "at": [round(x, 2), round(y, 2)], "near": _between(w["sides"]), "sides": w["sides"],
                     "width_m": w["width_m"], "density": round(density, 2), "speed_mps": round(speed, 2),
                     "busy_share": round(min(1.0, in_use / duration), 3) if duration > 0 else 0.0,
-                    "person_min": round(tot / 60.0, 1), "score": round(score, 2), "planner_narrow": narrow})
-    out += _door_jams(stats, duration)
-    out.sort(key=lambda b: (-b["score"], -b["person_min"]))
+                    "person_min": round(tot / 60.0, 1), "score": round(score, 2), "planner_narrow": narrow,
+                    "cause": cause, "stuck": n_stuck, "near_stuck": len(mine) - n_stuck,
+                    "longest_s": round(max((sp[2] for sp in mine), default=0.0), 1),
+                    "lost_min": round(still_s / 60.0, 1)})
+    for d in _door_jams(stats, duration):
+        d.update(cause="door jam", lost_min=d["person_min"])
+        out.append(d)
+    out.sort(key=lambda b: (-b["lost_min"], -b["score"], -b["person_min"]))
+    for i, b in enumerate(out):
+        b["rank"] = i + 1
     return out[:MAX_SPOTS]
+
+
+def _summary(bottlenecks: list[dict]) -> str:
+    """One line for the top of the analysis: the top bottlenecks, ranked."""
+    if not bottlenecks:
+        return "No bottlenecks: no door jammed and nobody stood still again and again in an aisle."
+    parts = []
+    for b in bottlenecks[:3]:
+        if b["kind"] == "door":
+            parts.append(f"{b['rank']}) {b['near']}: jammed {_dur(b['jam_s'])}, {b['lost_min']:g} person-min queuing")
+        else:
+            what = f"{b['stuck']} times stuck" if b["stuck"] else f"moved at {b['speed_mps']:g} m/s"
+            parts.append(f"{b['rank']}) {b['near']}: {what}, {b['lost_min']:g} person-min standing")
+    return "Top bottlenecks: " + "; ".join(parts) + "."
 
 
 def _doors(stats: EventStats, duration: float) -> list[dict]:
@@ -277,9 +370,9 @@ def _crowded(stats: EventStats, duration: float) -> dict:
             "peak_density": pk["density"] if pk else None, "peak_density_t": pk["t"] if pk else None}
 
 
-def _heard(visits: list, talks) -> bool:
+def _heard(visits: list, talks, pitch: str = PITCH_BOOTH) -> bool:
     for bid, a, b in visits:
-        if bid != PITCH_BOOTH or b is None:
+        if bid != pitch or b is None:
             continue
         for t0, t1 in talks:
             need = min(TALK_HEARD_S, 0.5 * (t1 - t0))
@@ -289,6 +382,8 @@ def _heard(visits: list, talks) -> bool:
 
 
 def _intentions(stats: EventStats, end: float, talks) -> list[dict]:
+    pitch = getattr(stats.venue, "pitch_booth", PITCH_BOOTH)
+    pname = next((b.name for b in stats.venue.booths if b.id == pitch), "Startup Alley")
     groups: dict[str, list] = {}
     for tag, p in stats.people.items():
         intent = stats.intents.get(tag)
@@ -303,18 +398,18 @@ def _intentions(stats: EventStats, end: float, talks) -> list[dict]:
         n = len(people)
         visits = [v for p in people for v in p.visits if v[2] is not None]
         booths = [len({v[0] for v in p.visits}) for p in people]
-        row = {"intent": intent, "label": label, "people": n,
+        row = {"intent": intent, "label": label, "people": n, **({"booth": pname} if intent == "pitch" else {}),
                "avg_time_s": round(sum(p.total_s(end) for p in people) / n, 1),
                "booths_per_visit": round(sum(booths) / n, 2),
                "avg_dwell_s": round(sum(v[2] - v[1] for v in visits) / len(visits), 1) if visits else None,
                "left_share": round(sum(1 for p in people if p.left_at is not None) / n, 3)}
         if intent == "pitch":
             if talks:
-                k = sum(1 for p in people if _heard(p.visits, talks))
-                row["outcome"] = {"label": "heard a talk at Startup Alley", "share": round(k / n, 3)}
+                k = sum(1 for p in people if _heard(p.visits, talks, pitch))
+                row["outcome"] = {"label": f"heard a talk at {pname}", "share": round(k / n, 3)}
             else:
-                k = sum(1 for p in people if any(v[0] == PITCH_BOOTH for v in p.visits))
-                row["outcome"] = {"label": "reached Startup Alley", "share": round(k / n, 3)}
+                k = sum(1 for p in people if any(v[0] == pitch for v in p.visits))
+                row["outcome"] = {"label": f"reached {pname}", "share": round(k / n, 3)}
         elif intent == "talker":
             k = sum(1 for p in people if any(v[2] is not None and v[2] - v[1] >= TALKED_S for v in p.visits))
             row["outcome"] = {"label": f"talked with an exhibitor ({int(TALKED_S)} s or more)", "share": round(k / n, 3)}
@@ -357,7 +452,12 @@ def _suggestions(a: dict, layout: dict | None) -> list[str]:
         w = b["width_m"]
         size = f"under 1 m ({w:.1f} m)" if w < 1.0 else f"{w:.1f} m wide"
         moved = ("barely moved" if b["speed_mps"] < 0.1 else f"moved at only {b['speed_mps']:.1f} m/s")
-        text = f"The {b['near']} is {size} and busy {_pct(b['busy_share'])} of the time; people there {moved}."
+        if b.get("stuck", 0) >= STUCK_SPOT_N:
+            text = (f"The {b['near']} is {size} and busy {_pct(b['busy_share'])} of the time, and it jammed again "
+                    f"and again: people stood still there for {int(STUCK_S)} s or more {b['stuck']} times (longest "
+                    f"{_dur(b['longest_s'])}).")
+        else:
+            text = f"The {b['near']} is {size} and busy {_pct(b['busy_share'])} of the time; people there {moved}."
         if w < AISLE_GOOD_M:
             text += f" Widen it to at least {AISLE_GOOD_M:g} m, or move one of the booths."
         else:
@@ -372,8 +472,9 @@ def _suggestions(a: dict, layout: dict | None) -> list[str]:
                        f"({_pct(p['share'])} of the event): move them at least 2 m apart or turn one to face "
                        f"another aisle.")
     st = a["stuck"]
+    named = {b["near"] for b in a["bottlenecks"] if b.get("stuck", 0) >= STUCK_SPOT_N}
     for s in st["spots"][:2]:
-        if s["stuck"]:
+        if s["stuck"] and s["near"] not in named:
             out.append(f"People stood still for {int(STUCK_S)} s or more {s['stuck']} times in the {s['near']} "
                        f"(aisle chats included): keep that spot clear, for example move a queue or a sign away.")
     c = a["crowded"]
@@ -387,8 +488,8 @@ def _suggestions(a: dict, layout: dict | None) -> list[str]:
     rows = {r["intent"]: r for r in a["intentions"]}
     pr = rows.get("pitch")
     if pr and pr["people"] >= 3 and pr["outcome"].get("share", 1) < 0.7:
-        out.append(f"Only {_pct(pr['outcome']['share'])} of pitch listeners {pr['outcome']['label']}: give Startup "
-                   f"Alley more standing room or keep the way to it clear.")
+        out.append(f"Only {_pct(pr['outcome']['share'])} of pitch listeners {pr['outcome']['label']}: give "
+                   f"{pr.get('booth', 'Startup Alley')} more standing room or keep the way to it clear.")
     tr = rows.get("talker")
     if tr and tr["people"] >= 3 and tr["outcome"].get("share", 1) < 0.7:
         out.append(f"Only {_pct(tr['outcome']['share'])} of exhibitor talkers talked for {int(TALKED_S)} s or more: "
@@ -400,7 +501,7 @@ def _suggestions(a: dict, layout: dict | None) -> list[str]:
         out.append(f"{_pct(layout['unused_share'])} of the walkable floor was almost never used: booths could move "
                    f"into it to widen the busy aisles.")
     if not out:
-        out.append("No layout problems stood out in this run: aisles kept moving and no booths blocked each other.")
+        out.append("No layout problems stood out in this run: no aisle or door jammed and no booths blocked each other.")
     return out
 
 
@@ -421,4 +522,5 @@ def analyse(stats: EventStats, *, now: float | None = None, talks=(), layout: di
     a["crowded"] = _crowded(stats, duration)
     a["intentions"] = _intentions(stats, end, talks)
     a["suggestions"] = _suggestions(a, layout)
+    a["summary"] = _summary(a["bottlenecks"])
     return a
