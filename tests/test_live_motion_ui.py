@@ -6,6 +6,8 @@ samples; trails are polylines, broken at gaps; the raw UWB reading is drawn with
 with explicit clocks (no timing flakes); the map with a live server.
 
 (Replaces test_dot_glides_between_two_updates, a flaky timing test of the old glide-and-extrapolate drawing.)"""
+import pytest
+
 from report_seed import call, control, realtime
 
 DOT = "#demo-l-tags [data-tag='GL1']"
@@ -170,3 +172,23 @@ def test_long_jump_snaps_and_trail_is_a_polyline(server, page):
     page.wait_for_function(
         "(() => { const g = document.querySelector(\"#demo-l-tags [data-tag='GL1']\");"
         " return g && /translate\\(600/.test(g.getAttribute('transform')); })()", timeout=3000)
+
+
+def test_a_person_is_drawn_to_scale_outline_and_ring_included(server, page):
+    """The outermost edge of a dot is the 0.4 m body (12 units, 7 on a big venue), with and without intention ring."""
+    open_map(server, page, noise=False)
+    got = page.evaluate("""() => {
+      const svg = document.getElementById('demo-map'), was = svg.classList.contains('is-big'), out = {};
+      for (const big of [false, true]) for (const ring of [false, true]) {
+        svg.classList.toggle('is-big', big);
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('class', 'dm-tag is-sim');
+        g.innerHTML = (ring ? '<circle r="17" class="dm-intent is-goal"/>' : '') + '<circle r="12" class="dm-dot"/>';
+        document.getElementById('demo-l-tags').append(g);
+        out[(big ? 'big' : 'room') + (ring ? '+ring' : '')] = Math.max(...[...g.children].map(c => {
+          const s = getComputedStyle(c); return parseFloat(s.r) + parseFloat(s.strokeWidth) / 2; }));
+        g.remove();
+      }
+      svg.classList.toggle('is-big', was);
+      return out; }""")
+    assert got == pytest.approx({"room": 12, "room+ring": 12, "big": 7, "big+ring": 7}, abs=0.01)
