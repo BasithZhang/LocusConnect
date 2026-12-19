@@ -501,7 +501,7 @@ def notes(report: dict) -> list[str]:
             f"8 people/m², whatever the Alert at level says: small squares that flicker on and off as people move. "
             f"Time-F1 {_fmt(f_on)} with noise On, {_fmt(f_off)} Off at {size} people.")
     if "dbscan" in report["results"]:
-        d = DEFAULTS["dbscan"]
+        d = ((report.get("methods") or {}).get("dbscan") or {}).get("params") or DEFAULTS["dbscan"]
         out.append(
             f"DBSCAN groups people with at least {d['min_people']} within {d['eps_m']:g} m; a group's density is its "
             f"people over its outline grown by {d['buffer_m']:g} m (half a body). A group larger than "

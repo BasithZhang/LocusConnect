@@ -64,7 +64,7 @@ def test_jargon_has_plain_tooltips(server, page):
     page.goto(f"{server}/#configuration")
     term = page.locator("#page-configuration abbr.term", has_text="DBSCAN").first
     term.wait_for(state="attached", timeout=10000)
-    assert term.get_attribute("title").startswith("Groups people who stand within 0.65 m of each other")
+    assert term.get_attribute("title").startswith("Groups people who stand within 0.55 m of each other")
 
 
 def test_annotate_is_idempotent_and_skips_controls(server, page):

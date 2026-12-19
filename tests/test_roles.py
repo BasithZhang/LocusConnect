@@ -7,7 +7,7 @@ import pytest
 from backend.attendee import DemoHub, IngestMessage
 from backend.demo_venue import load_venue
 from backend.density_geom import Room
-from backend.roles import attendee_frame, check_code, exhibitor_frame, new_codes, room_view
+from backend.roles import coarse_outline, attendee_frame, check_code, exhibitor_frame, new_codes, room_view
 from density_sets import RF6
 
 T0 = 1_800_000_000.0
@@ -123,3 +123,17 @@ def test_attendee_frame_carries_only_its_own_visits(snap):
     assert frame["visits"] == [{"booth_id": "edgemind", "start": 10.0, "end": 30.0},
                                {"booth_id": "roboforge", "start": 40.0, "end": None}]   # no tag field passes through
     assert attendee_frame(snap, None, None, mine)["visits"] == []                      # no tag: nobody's visits
+
+
+@pytest.mark.parametrize("method", ["grid", "dbscan", "kde", "voronoi", "knn"])
+def test_phone_outlines_do_not_give_positions_away(method):
+    """R-1: whatever the method, an outline on a phone has only raster corners, never someone's exact x or y."""
+    from backend.density import make_method
+    from backend.density_geom import Room
+    from backend.demo_venue import load_venue
+    pts = [(4.013 + 0.231 * i, 4.537 + 0.227 * j) for i in range(4) for j in range(4)]
+    spots = make_method(method, Room.from_venue(load_venue())).analyze(pts, 3.0).hotspots
+    assert spots, "a packed group is a hotspot"
+    for h in spots:
+        out = coarse_outline(h.outline)
+        assert len(out) >= 3 and all(v * 4 == round(v * 4) for p in out for v in p)

@@ -419,12 +419,26 @@ Notes:
 - DBSCAN groups people with at least 5 within 0.65 m; a group's density is its people over its outline grown by 0.25 m (half a body). A group larger than 4 m² is split at its thinner links (a smaller distance), so a busy room no longer chains into one sprawling, low-density group.
 - Lab grid alerts at a fixed 5 people/m² in 1 m squares, whatever the Alert at level says, so its score at 2 people/m² is not comparable. It is also scored against its own 5 people/m² reference, which finds crowding 0 % of the time at 20 people, 0 % of the time at 40 people, 1 % of the time at 60 people, 12 % of the time at 75 people. Against it, its time-F1 is 0.27 with UWB noise On and 0.27 Off at 75 people.
 
-In the Live demo, pick the density **Method** and the **Alert at** level (people/m²) beside the Crowd heatmap (Density tab); a crowded spot alerts after 2 s and clears after 3 s below. **Reset** puts them back to k-NN / 5 (the comparison above was run at 2 people/m²). In the Simulation the Density tab also shows how well the method agrees with the reference, live.
+In the Live demo, pick the density **Method** and the **Alert at** level (people/m²) beside the Crowd heatmap (Density tab); a crowded spot alerts after 2 s and clears after 3 s below. **Reset** puts them back to DBSCAN / 5 (the comparison above was run at 2 people/m²). In the Simulation the Density tab also shows how well the method agrees with the reference, live.
 
 Other crowd sizes, a chart and every score: Research lab → Density methods.
 
 Regenerate: `.venv/Scripts/python.exe scripts/density_compare.py`
 <!-- density-methods:end -->
+
+**At the demo's own limit, 5 people/m².** The comparison above was run at 2 people/m². For 5 the methods were tuned again
+on two classroom seeds (31, 32) and checked on two others (41, 42), at 40, 60 and 75 people with UWB noise On, and on the NYCU
+festival with 300 people (one seed). The reference is the people in the 1 m² around each person, from the true positions.
+
+| Method | Setting | Classroom time-F1 | Festival time-F1 |
+|---|---|---|---|
+| **DBSCAN** (default) | 0.55 m, 5 people, outline grown 0.15 m | 0.71 | 0.72 |
+| KDE | sigma 0.2 m | 0.61 | 0.46 |
+| k-NN | 4 neighbours | 0.60 | 0.71 |
+| Grid | 1 m squares | 0.59 | 0.66 |
+| Voronoi | 2 m | 0.33 | 0.39 |
+
+These are few simulated runs: read them as a ranking, not as exact accuracy.
 
 ## Role apps and reports
 

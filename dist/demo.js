@@ -527,7 +527,7 @@
                   '</div></div>' +
                 '<div class="demo-side-block ov-card ov-legend-card">' + ovHead('legend', 'Legend') +
                   '<ul class="demo-legend">' + LEGEND.map(([cls, text, tip]) => '<li' + (tip ? ' title="' + tip + '"' : '') + '><i class="' + cls + '"></i><span>' + text + '</span></li>').join('') +
-                    '<li id="demo-legend-density" title="How the crowd density is measured now (Density tab)."><i class="lg-cell"></i><span>Density: k-NN</span></li></ul>' +
+                    '<li id="demo-legend-density" title="How the crowd density is measured now (Density tab)."><i class="lg-cell"></i><span>Density: DBSCAN</span></li></ul>' +
                   '<div class="ov-intents" id="demo-intents-wrap" hidden><span class="ov-sublabel">Visitor intentions</span><ul class="demo-intents" id="demo-intents" aria-label="Intentions"></ul></div>' +
                   '<div class="demo-heat-key" id="demo-heat-key"></div></div>' +
                 '<div class="demo-side-block ov-card ov-warn-card" id="demo-nofix-block" hidden>' + ovHead('nofix', 'No fix') + '<div id="demo-nofix"></div></div>' +

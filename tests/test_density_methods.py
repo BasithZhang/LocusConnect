@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from backend.density import DEFAULTS, ALL_METHODS, make_method
+from backend.density import DEFAULTS, ALL_METHODS, build_method, make_method
 from backend.density_geom import polygon_area
 from density_sets import A, B, CLUSTER6, EMPTY, ONE, TWO, room
 
@@ -69,7 +69,7 @@ def test_two_clusters(name):
 
 
 def test_dbscan_two_clusters_exact():
-    hs = make_method("dbscan", room()).analyze(TWO, 2.0).hotspots
+    hs = build_method("dbscan", room(), {**DEFAULTS["dbscan"], "eps_m": 0.65}).analyze(TWO, 2.0).hotspots   # 0.5 m apart
     assert sorted(h.people for h in hs) == [16, 16]
 
 
@@ -102,7 +102,7 @@ def test_kde_integrates_to_people_count(pts):
 
 
 def test_kde_tight_cluster():
-    m = make_method("kde", room())
+    m = build_method("kde", room(), {"sigma_m": 0.65, "cut_sigmas": 2.5})
     (h,) = m.analyze(CLUSTER6, 1.5).hotspots
     assert h.people == 6
     assert m.analyze(CLUSTER6, 2.5).hotspots == []
@@ -155,11 +155,12 @@ def test_voronoi_two_clusters():
 
 
 def test_knn_tight_cluster():
-    # k = 7 (tuned): a group needs at least 7 people, as the reference does (6 within 1 m read 6 / pi = 1.9 /m2)
+    # with k = 7 a group needs at least 7 people, as the reference does (6 within 1 m read 6 / pi = 1.9 /m2)
     pts = CLUSTER6 + [(6.6, 1.75), (6.9, 1.75)]
-    (h,) = make_method("knn", room()).analyze(pts, 2.0).hotspots
+    m = build_method("knn", room(), {"k": 7})
+    (h,) = m.analyze(pts, 2.0).hotspots
     assert h.people == 8 and math.dist((h.x, h.y), (6.75, 1.75)) <= 0.1 and h.density >= 2
-    assert make_method("knn", room()).analyze(CLUSTER6, 2.0).hotspots == []
+    assert m.analyze(CLUSTER6, 2.0).hotspots == []
 
 
 @pytest.mark.parametrize("name", ["knn", "kde"])

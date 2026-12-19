@@ -7,10 +7,10 @@
   const GLOSSARY = {
     'σ': 'Sigma: the typical size of the position error, in metres.',
     'NLOS': 'Non-line-of-sight: a wall or body blocks the radio path between a tag and an anchor, so the distance reads too long.',
-    'DBSCAN': 'Groups people who stand within 0.65 m of each other (at least 5 close by); a group bigger than 4 m² is split at its thinner links, and a group\'s density is its size divided by the floor it covers (grown by half a body).',
-    'KDE': 'Kernel density estimate: spreads each person over a soft circle about 1.3 m across and adds the circles up, giving a smooth crowd map.',
+    'DBSCAN': 'Groups people who stand within 0.55 m of each other (at least 5 close by); a group bigger than 4 m² is split at its thinner links, and a group\'s density is its size divided by the floor it covers (grown by 0.15 m). The default: at 5 per m² it agreed best with the true crowding.',
+    'KDE': 'Kernel density estimate: spreads each person over a soft circle about 1 m across and adds the circles up, giving a smooth crowd map.',
     'Voronoi': 'Gives each person the floor that is closer to them than to anyone else, up to 2 m away; a small share means a crowded spot.',
-    'k-NN': 'Nearest neighbours: how far you must go from a spot to reach 7 people; a short distance means a dense spot. The default: it agreed best with the true crowding in the comparison.',
+    'k-NN': 'Nearest neighbours: how far you must go from a spot to reach 4 people; a short distance means a dense spot.',
     'MAE': 'Mean absolute error: the average size of the difference from the true value.',
     'Precision': 'The share of alerts that matched real crowding.',
     'Recall': 'The share of real crowding that raised an alert.',

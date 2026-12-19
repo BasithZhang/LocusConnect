@@ -82,8 +82,8 @@ def settings() -> dict[str, list[dict]]:
     grid = [grid_params(c) for c in GRID_CELLS] + [{"cell_m": 1.0, "min_people": n} for n in (2, 4)]
     lab = [{**DEFAULTS["lab_grid"], "cell_m": c, "min_people": people_needed(LAB_LEVEL, c * c)} for c in GRID_CELLS]
     dbscan = [{**DEFAULTS["dbscan"], "eps_m": round(0.4 + 0.1 * i, 1), "min_people": n}
-              for i in range(7) for n in (3, 4, 5, 6)] + [dict(DEFAULTS["dbscan"])]   # + the live default (eps 0.65)
-    kde = [{**DEFAULTS["kde"], "sigma_m": s} for s in (0.35, 0.45, 0.55, 0.65, 0.8, 1.0)]
+              for i in range(7) for n in (3, 4, 5, 6)] + [dict(DEFAULTS["dbscan"])]   # + the live default (eps 0.55)
+    kde = [{**DEFAULTS["kde"], "sigma_m": s} for s in (0.2, 0.35, 0.45, 0.55, 0.65, 0.8, 1.0)]
     voronoi = [{**DEFAULTS["voronoi"], "max_radius_m": r} for r in (1.0, 1.5, 2.0, 3.0)]
     knn = [{**DEFAULTS["knn"], "k": k} for k in (3, 4, 5, 6, 7, 8, 10)]
     return {"grid": grid, "lab_grid": lab, "dbscan": dbscan, "kde": kde, "voronoi": voronoi, "knn": knn}

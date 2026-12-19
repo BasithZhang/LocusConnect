@@ -20,7 +20,7 @@ from backend.model import people_needed
 
 FIELD_CELL = 0.25
 DEFAULT_THRESHOLD = 5.0     # people per m2, for every method: the midterm rule (docs/CELL_GRID_RULE.md)
-DEFAULT_METHOD = "knn"      # the Live demo's method at start and after Reset: the best in the comparison
+DEFAULT_METHOD = "dbscan"   # the Live demo's method at start and after Reset: the best at 5 /m2 on unseen crowds
 THRESHOLD_RANGE = (1.0, 6.0)
 REGION_MIN_PEOPLE = 2
 
@@ -44,13 +44,13 @@ def grid_params(cell_m: float) -> dict:
 
 GRID_MIN_FREE = 0.5                 # a cell mostly under a table counts at least this share of its area as floor
 
-DEFAULTS = {   # tuned on separate runs (scripts/density_tune.py; evaluation/density_tuning.json)
+DEFAULTS = {   # tuned for 5 /m2 (classroom 40, 60 and 75 people, NYCU festival 300): picked on seeds 31, 32; tested on 41, 42
     "grid": {"cell_m": 1.0, "min_people": 3},
-    "dbscan": {"eps_m": 0.65, "min_people": 5, "buffer_m": 0.25, "max_area_m2": 4.0, "split_factor": 0.8,
+    "dbscan": {"eps_m": 0.55, "min_people": 5, "buffer_m": 0.15, "max_area_m2": 4.0, "split_factor": 0.8,
                "min_eps_m": 0.4},
-    "kde": {"sigma_m": 0.65, "cut_sigmas": 2.5},
+    "kde": {"sigma_m": 0.2, "cut_sigmas": 2.5},
     "voronoi": {"max_radius_m": 2.0},
-    "knn": {"k": 7},
+    "knn": {"k": 4},
     "lab_grid": {"cell_m": 1.0, "threshold": 5.0, "min_people": 5},
     "grid_1m": {"cell_m": 1.0, "min_people": 3},
 }
@@ -343,6 +343,9 @@ class DbscanMethod:
 # ---------------------------------------------------------------------------------------------------------------
 # KDE, Voronoi and k-NN on the FIELD_CELL raster
 
+KDE_REACH_M = 2.0      # how far KDE looks for free floor for a person whose own spot has none
+
+
 class KdeMethod:
     """A Gaussian per person (sigma), cut at cut_sigmas * sigma and over free cells only, normalised so each person
     adds exactly 1 person to the field's integral."""
@@ -358,10 +361,12 @@ class KdeMethod:
         r = raster(room, field_cell(room))
         cols, rows, cell, free = r.cols, r.rows, r.cell, r.free
         flat = [0.0] * (rows * cols)
-        cut, cut2, inv = self.cut, self.cut ** 2, 1.0 / (2 * self.sigma ** 2)
+        inv = 1.0 / (2 * self.sigma ** 2)
         per = 1.0 / (cell * cell)
         exp = math.exp
-        for px, py in pts:
+        todo = [(px, py, self.cut) for px, py in pts]
+        for px, py, cut in todo:
+            cut2 = cut * cut
             ix0, ix1 = max(0, int((px - cut) // cell)), min(cols - 1, int((px + cut) // cell))
             iy0, iy1 = max(0, int((py - cut) // cell)), min(rows - 1, int((py + cut) // cell))
             dxs = [((ix + 0.5) * cell - px) ** 2 for ix in range(ix0, ix1 + 1)]
@@ -379,7 +384,9 @@ class KdeMethod:
                         cells.append(base + k)
                         weights.append(w)
                         total += w
-            if total <= 0:
+            if total <= 0:          # no free floor in reach (a reading inside a table): look further out, never lose them
+                if cut < KDE_REACH_M:
+                    todo.append((px, py, min(KDE_REACH_M, cut * 1.5)))
                 continue
             scale = per / total
             for i, w in zip(cells, weights):

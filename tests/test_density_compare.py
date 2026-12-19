@@ -184,7 +184,7 @@ def test_committed_results_are_complete_and_match_readme(m):
     assert rep["best"]["method"] not in m.OWN_REF and "time-F1" in rep["best"]["reason"]
     assert set(rep["reference_crowded_share"]) == set(rep["situations"]) == {"20", "40", "60", "75"}
     assert set(rep["compute"]) == set(m.ALL_METHODS) and rep["recommendation"]
-    assert rep["recommendation"][0]["method"] == m.DEFAULT_METHOD          # the Live demo default is the best
+    assert rep["recommendation"][0]["method"] == "knn"    # the best at 2 /m2; the Live demo's DBSCAN is the best at 5 /m2 (README)
     assert "not comparable at threshold 2" in rep["verdicts"]["lab_grid"]
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     inside = readme.split(m.MARK_START)[1].split(m.MARK_END)[0]

@@ -107,6 +107,22 @@ def _layout(snap: dict) -> dict:
     return {"name": snap.get("layout"), "rev": snap.get("venue_rev", 0)}
 
 
+OUTLINE_STEP_M = 0.25    # a phone's hotspot outlines sit on this raster (the one the density field uses)
+
+
+def coarse_outline(outline) -> list[list[float]]:
+    """R-1: DBSCAN's outline is the hull of the people in it, so its exact corners give their positions away. A phone
+    gets the corners rounded to the raster, without repeats."""
+    out: list[list[float]] = []
+    for p in outline:
+        q = [round(p[0] / OUTLINE_STEP_M) * OUTLINE_STEP_M, round(p[1] / OUTLINE_STEP_M) * OUTLINE_STEP_M]
+        if not out or q != out[-1]:
+            out.append(q)
+    if len(out) > 1 and out[0] == out[-1]:
+        out.pop()
+    return out
+
+
 def attendee_frame(snap: dict, tag: str | None, summary_url: str | None, visits: list[dict] | None = None) -> dict:
     me = None
     if tag is not None:
@@ -138,7 +154,7 @@ def attendee_frame(snap: dict, tag: str | None, summary_url: str | None, visits:
                   "mine": tag is not None and f.get("tag") == tag} for f in snap.get("feed", [])],
         "room": {"people": room.get("people"), "busyness": room.get("busyness"),
                  "density_per_m2": room.get("density_per_m2"),
-                 "hotspots": [{"outline": [[p[0], p[1]] for p in h["outline"]], "density": h["density"],
+                 "hotspots": [{"outline": coarse_outline(h["outline"]), "density": h["density"],
                                "booth_id": h["booth_id"]} for h in room.get("hotspots", [])],
                  "exit": {"x": ex.get("x"), "y": ex.get("y"), "distance_m": dist},
                  "air": {"air": air.get("air"), "co2_ppm": air.get("co2_ppm"), "temp_c": air.get("temp_c"),
