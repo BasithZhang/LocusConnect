@@ -34,7 +34,7 @@ from backend.density_score import Agreement, reference_density, reference_hotspo
 from backend.density_geom import Room, buffered_hull
 from backend.environment import ACH_DEFAULT, RoomAir
 from backend.event_stats import DT_MAX as EVENT_DT_MAX, EventStats
-from backend.heatmap import TrailMap, crowd_grid, map_cell
+from backend.heatmap import TrailMap, crowd_grid, map_cell, trail_lines
 from backend.uwb_tracker import DisplayTracker
 from backend.report_archive import ReportArchive, person_key
 from backend.sim_clock import SimClock
@@ -58,6 +58,9 @@ MAX_SOURCES = 32       # distinct (source, kind) pairs remembered for that list;
 TRAIL_KEEP_S = 30 * 60.0
 DWELL_DT_MAX = 1.0     # longest time one tick may add to a dwell cell
 FOLLOW_GRID_EVERY_S = 1.0
+TRAILS_EVERY_S = 2.0          # the Crowd heatmap: everyone's trails
+TRAIL_LINES_S = 120.0         # how far back each person's line goes (half that above TRAIL_MANY people)
+TRAIL_MANY = 100
 FEED_LEN = 30
 PEOPLE_MIN, PEOPLE_MAX, PEOPLE_DEFAULT = 1, 300, 25   # PEOPLE_MAX: the hard ceiling of the Max people setting
 MAX_PEOPLE_RANGE = (10, 300)   # the Live demo's "Max people" setting (the crowd levels are shares of it) ...
@@ -179,6 +182,7 @@ class DemoHub:
         self.sources: dict[str, bool] = {"actual": True, "simulated": False}
         self.auto_reset: bool = False
         self.follow: str | None = None
+        self._trails_sent: tuple | None = None   # (which trails, when) of the last Crowd heatmap in a snapshot
         self._grid_sent: float | None = None  # when the followed grid was last included in a snapshot
         self.sim: dict = {"status": "stopped", "reason": "", "people": 0}  # filled by the simulator runner
         self.people: int = PEOPLE_DEFAULT  # crowd size asked of the live simulator
@@ -965,6 +969,24 @@ class DemoHub:
                         "stars_avg": round(sum(s) / len(s), 2) if s else None, "stars_n": len(s)})
         return out
 
+    def _trail_lines(self, now: float) -> dict[str, list[list[float]]]:
+        """Everyone's recent path, tag -> lines (heatmap.trail_lines): the tracker's estimate while UWB noise is On."""
+        st = self._st
+        paths = st.heat.trails()
+        since = now - (TRAIL_LINES_S if len(st.latest) <= TRAIL_MANY else TRAIL_LINES_S / 2)
+        step = 0.1 if max(self.venue.width, self.venue.depth) <= 30 else 0.8
+        out = {}
+        for tag, p in paths.items():
+            if p[-1][0] < since:
+                continue
+            rec = st.latest.get(tag)
+            pts = (st.display.path(tag) if rec is not None and self._filtered(rec.kind)
+                   else [(x, y, t) for t, x, y in p])
+            lines = trail_lines(pts, since, step)
+            if lines:
+                out[tag] = lines
+        return out
+
     def _heat(self, now: float) -> dict:
         st = self._st
         followed = None
@@ -979,9 +1001,15 @@ class DemoHub:
                     smooth = [[round(x, 3), round(y, 3), round(t, 3)] for x, y, t in st.display.path(self.follow)]
                 self._grid_sent = now
             followed = {"tag": self.follow, "cell": st.heat.cell, "grid": grid, "path": path, "path_smooth": smooth}
+        trails, lines, key = None, None, (id(st.heat), st.heat.cleared)       # another mode or layout, or a clear: sent at once
+        if (self._trails_sent is None or self._trails_sent[0] != key
+                or now - self._trails_sent[1] >= TRAILS_EVERY_S):
+            trails = [[round(v, 1) for v in row] for row in st.heat.grid_all()]
+            lines = self._trail_lines(now)
+            self._trails_sent = (key, now)
         cell = map_cell(self.venue.width, self.venue.depth)      # 0.5 m in a classroom, 2 m on a festival ground
         crowd = crowd_grid(self.fixes(now), self.venue.width, self.venue.depth, cell)
-        return {"followed": followed,
+        return {"followed": followed, "trails": {"cell": st.heat.cell, "grid": trails, "lines": lines},
                 "crowd": {"cell": cell, "grid": [[round(v, 2) for v in row] for row in crowd]}}
 
     def _alert_items(self, now: float) -> list[dict]:

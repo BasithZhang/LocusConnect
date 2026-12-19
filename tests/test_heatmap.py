@@ -2,7 +2,7 @@ import pytest
 
 from backend.attendee import DemoHub, IngestMessage
 from backend.demo_venue import load_venue
-from backend.heatmap import TrailMap, crowd_grid
+from backend.heatmap import TrailMap, crowd_grid, trail_lines
 
 
 @pytest.fixture
@@ -130,3 +130,44 @@ def test_clear_trails_and_reset_empty_current_mode_only(hub):
     hub.tick(101.0)
     hub.reset()
     assert hub.trails() == {}
+
+
+def test_grid_all_is_the_sum_of_all_trails_and_expires():
+    tm = TrailMap(9, 7, keep_s=100)
+    for i in range(20):
+        tm.add("A", 1.1 + 0.2 * i, 1.1, 0.5, t=float(i))
+        tm.add("B", 1.1, 1.1, 0.5, t=float(i))
+
+    def both():
+        return [pytest.approx([a + b for a, b in zip(ra, rb)], abs=1e-9) for ra, rb in zip(tm.grid("A"), tm.grid("B"))]
+    assert tm.grid_all() == both()
+    tm.prune(110.0)                                       # the first 10 s are too old now
+    assert tm.grid_all() == both() and sum(map(sum, tm.grid_all())) == pytest.approx(10.0)
+    tm.clear()
+    assert sum(map(sum, tm.grid_all())) == 0
+
+
+def test_snapshot_sends_everyones_trails_every_2_s_and_at_once_after_a_clear(hub):
+    for tag in ("P1", "P2"):                              # nobody is followed: the Crowd heatmap does not need it
+        send(hub, "simulated", tag, 1.1, 1.1, 100.0)
+    hub.tick(100.0)
+    hub.tick(100.5)
+    got = hub.snapshot(100.5)["heat"]["trails"]
+    assert got["cell"] == 0.25 and got["grid"][4][4] == pytest.approx(1.0)
+    assert hub.snapshot(101.0)["heat"]["trails"]["grid"] is None
+    hub.clear_trails()
+    assert sum(map(sum, hub.snapshot(101.1)["heat"]["trails"]["grid"])) == 0
+    assert hub.snapshot(103.2)["heat"]["trails"]["grid"] is not None
+
+
+def test_everyones_recent_lines_break_at_gaps_and_jumps(hub):
+    walk = [(1.0 + 0.5 * i, 1.0, float(i)) for i in range(5)]
+    assert trail_lines(walk, 0.0, 0.1) == [[1.0, 1.0, 1.5, 1.0, 2.0, 1.0, 2.5, 1.0, 3.0, 1.0]]
+    assert trail_lines(walk, 3.0, 0.1) == [[2.5, 1.0, 3.0, 1.0]]                              # only the recent part
+    later = walk + [(3.1, 1.0, 20.0), (3.6, 1.0, 21.0), (8.0, 6.0, 22.0), (8.0, 5.5, 23.0)]   # a gap, then a jump
+    assert [ln[:2] for ln in trail_lines(later, 0.0, 0.1)] == [[1.0, 1.0], [3.1, 1.0], [8.0, 6.0]]
+    for i in range(6):                                                                        # both, nobody followed
+        send(hub, "simulated", "P1", 1.0 + 0.3 * i, 1.1, 100.0 + i)
+        send(hub, "simulated", "P2", 5.0, 2.0 + 0.3 * i, 100.0 + i)
+        hub.tick(100.0 + i)
+    assert set(hub.snapshot(105.0)["heat"]["trails"]["lines"]) == {"P1", "P2"}

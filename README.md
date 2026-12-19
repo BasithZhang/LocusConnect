@@ -72,8 +72,9 @@ Immersa XR, ChipCraft Labs, NestSense IoT, GreenCompute and Startup Alley. The v
   kept) and restarts the live crowd at the door of the chosen layout. Without a `startup` booth nobody comes for the
   talks. `LOCUSCONNECT_LAYOUT=<name>` starts the server on a saved layout; `LOCUSCONNECT_LAYOUTS_DIR` saves layouts
   elsewhere. Big outdoor venues are planned in the Studio (`Simulation/venue-sim`).
-- **Heatmap:** **Followed person** (where the person selected under **Follow** has been), **Crowd** (density of
-  everyone) or **Off**. Trails are kept 30 minutes.
+- **Heatmap:** **Crowd** (default: everybody's trail of the last 2 minutes over a faint tint of the last 30; while the **Density** tab is
+  open, the density right now as its Method measures it), **Followed person** (where the person selected under
+  **Follow** has been, with their path) or **Off**. Trails are kept 30 minutes.
 - **Phone.** The phone panel on the page follows the selected tag. `/phone.html` is the same phone view as a stand-alone
   page for a real phone (`/phone.html?tag=<id>` picks the tag). The **Phone link** button on the monitor shows a QR
   code and address for it.

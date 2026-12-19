@@ -111,6 +111,7 @@ body:has(#page-demo:not([hidden])) .workspace-footer{display:none}
 .dm-anchor{fill:var(--navy);stroke:#fff;stroke-width:2}
 .dm-heat-follow rect{fill:var(--coral)}
 .dm-heat-crowd rect{fill:var(--blue)}
+.dm-trail{fill:none;stroke:var(--coral);stroke-opacity:.4;stroke-width:4;stroke-linejoin:round;stroke-linecap:round;pointer-events:none}
 .dm-path{fill:none;stroke:#132A46;stroke-opacity:.55;stroke-width:3;stroke-linejoin:round;stroke-linecap:round}
 .dm-raw{fill:#132A46;fill-opacity:.28;stroke:none;pointer-events:none}
 .dm-truth{stroke:#66788F;stroke-opacity:.6;stroke-width:2.5;fill:none}
@@ -586,6 +587,7 @@ html.demo-presenting .demo-alert-banner .dab-air{font-size:16px}
 /* a zoomed big venue (--zk = zoom factor): lines and labels keep their on-screen size; people are drawn at body size */
 .demo-map.is-big .dm-wall{stroke-width:calc(3px / var(--zk, 1))}
 .demo-map.is-big .dm-grid{stroke-width:calc(1px / var(--zk, 1))}
+.demo-map.is-big .dm-trail{stroke-width:calc(2px / var(--zk, 1))}
 .demo-map.is-big .dm-path{stroke-width:calc(3px / var(--zk, 1))}
 .demo-map.is-big .dm-alert polygon{stroke-width:calc(3px / var(--zk, 1))}
 .demo-map.is-big .dm-alert-label{font-size:calc(15px / var(--zk, 1));stroke-width:calc(4px / var(--zk, 1))}

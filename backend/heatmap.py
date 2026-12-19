@@ -30,6 +30,8 @@ class TrailMap:
         self._dwell: dict[str, deque] = {}   # tag -> (t, iy, ix, dt), oldest first
         self._path: dict[str, deque] = {}    # tag -> (t, x, y), thinned
         self._clock = 0.0
+        self.cleared = 0                     # counts clear(), so a reader knows its copy is stale
+        self._total = [[0.0] * self.cols for _ in range(self.rows)]   # everyone's dwell, updated sample by sample
 
     def add(self, tag: str, x: float, y: float, dt: float, t: float | None = None) -> None:
         """Add `dt` seconds of dwell at (x, y). `t` stamps it (default: an internal clock advanced by dt)."""
@@ -39,6 +41,7 @@ class TrailMap:
         self._clock = max(self._clock, t)
         if idx is None:
             return
+        self._total[idx[0]][idx[1]] += dt
         dq = self._dwell.setdefault(tag, deque())
         last = dq[-1] if dq else None
         if last is not None and last[1] == idx[0] and last[2] == idx[1] and t - last[0] < DWELL_MERGE_S:
@@ -60,7 +63,10 @@ class TrailMap:
                 if dq is None:
                     continue
                 while dq and dq[0][0] < cut:
-                    dq.popleft()
+                    old = dq.popleft()
+                    if store is self._dwell:
+                        row = self._total[old[1]]
+                        row[old[2]] = max(0.0, row[old[2]] - old[3])
                 if not dq:
                     del store[k]
 
@@ -69,6 +75,10 @@ class TrailMap:
         for _, iy, ix, dt in self._dwell.get(tag, ()):
             g[iy][ix] += dt
         return g
+
+    def grid_all(self) -> list[list[float]]:
+        """Person-seconds per cell of everybody seen in the last keep_s, people who left included."""
+        return [list(row) for row in self._total]
 
     def path(self, tag: str) -> list[list[float]]:
         return [[x, y, t] for t, x, y in self._path.get(tag, ())]
@@ -79,7 +89,27 @@ class TrailMap:
     def clear(self) -> None:
         self._dwell.clear()
         self._path.clear()
+        self.cleared += 1
+        self._total = [[0.0] * self.cols for _ in range(self.rows)]
         self._clock = 0.0
+
+
+def trail_lines(points, since: float, step: float, gap_s: float = 3.0, jump_m: float = 2.0) -> list[list[float]]:
+    """A trail [(x, y, t)] (oldest first) as lines to draw: flat [x0, y0, x1, y1, ...] lists, points nearer than `step`
+    to the last kept one left out, a new line after a gap in time or a jump."""
+    out: list[list[float]] = []
+    line: list[float] = []
+    prev = None
+    for x, y, t in points:
+        if t < since:
+            continue
+        if prev is None or t - prev[2] > gap_s or math.hypot(x - prev[0], y - prev[1]) > jump_m:
+            line = [round(x, 2), round(y, 2)]
+            out.append(line)
+        elif math.hypot(x - line[-2], y - line[-1]) >= step:
+            line += [round(x, 2), round(y, 2)]
+        prev = (x, y, t)
+    return [ln for ln in out if len(ln) > 2]
 
 
 HEAT_CELLS_MAX = 12000

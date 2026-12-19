@@ -103,7 +103,7 @@
     venue: null,
     snapshot: null,
     connected: false,
-    heatMode: 'followed',                 // 'followed' | 'crowd' | 'off' (client-side only)
+    heatMode: 'crowd',                    // 'crowd' | 'followed' | 'off' (client-side only)
     showTruth: false,
     showIntent: true,
     ramp: null,          // {from, to}: the crowd level the presenter picked, until the room gets there
@@ -293,6 +293,9 @@
       if (hf.path) { state.followed.path = hf.path; state.followed.pathSmooth = hf.path_smooth || null; }
     }
 
+    const ha = snap.heat && snap.heat.trails;        // everyone's trails come every 2 s; keep them in between
+    if (ha && ha.grid) state.trails = { grid: ha.grid, cell: ha.cell, lines: ha.lines || {} };
+
     autoFollow(snap);
     for (const fn of listeners) {
       try { fn(snap); } catch (err) { console.error(err); }   // a faulty listener must not stop the monitor
@@ -372,8 +375,8 @@
                 '<button type="button" class="button demo-small" id="demo-uwb" aria-pressed="false" aria-controls="uwb-panel" title="Real UWB data: play a LEAPS recording as a tag in Real-time, and line the kit\'s own frame up with the room (origin, turn, flips, shift, scale).">UWB data</button>' +
                 '<div class="demo-seg demo-seg-sm" role="group" aria-label="Heatmap" id="demo-heat">' +
                   '<span class="demo-label">Heatmap</span>' +
-                  '<button type="button" data-heat="followed" aria-pressed="true">Followed person</button>' +
-                  '<button type="button" data-heat="crowd" aria-pressed="false">Crowd</button>' +
+                  '<button type="button" data-heat="crowd" aria-pressed="true" title="Everybody\'s trail: where each person walked in the last 2 minutes, over a faint tint of the last 30. While the Density tab is open: the density right now, as its Method measures it.">Crowd</button>' +
+                  '<button type="button" data-heat="followed" aria-pressed="false" title="Where the followed person has spent time, and their path.">Followed person</button>' +
                   '<button type="button" data-heat="off" aria-pressed="false">Off</button></div>' +
                 '<button type="button" class="button demo-small" id="demo-clear" title="Clear the drawn trails.">Clear trails</button>' +
               '</div></div>' +
@@ -1244,10 +1247,6 @@
     const followTag = s.follow;
     const single = tags.length <= 1;
 
-    // heatmap toggle: a single tag only offers the followed-person map
-    const crowdBtn = root.querySelector('[data-heat="crowd"]');
-    crowdBtn.hidden = single;
-    if (single && state.heatMode === 'crowd') state.heatMode = 'followed';
     root.querySelectorAll('[data-heat]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.heat === state.heatMode)));
     $('demo-truth').checked = state.showTruth;
 
@@ -1277,11 +1276,15 @@
     const ps = state.followed.pathSmooth;
     const path = state.smooth && ps && ps.length > 1 ? ps : state.followed.path;
     let pathSvg = '';
-    if (followTag && path && path.length > 1 && state.heatMode !== 'off' && Motion) {
+    if (followTag && path && path.length > 1 && (state.heatMode === 'followed' || (state.heatMode === 'crowd' && single)) && Motion) {
       const tp = Motion.trailPath(path, { smooth: state.smooth, toUnits: u });
       pathSvg = '<path d="' + tp.d + '" class="dm-path"/>';
       const end = tp.end, ft = tags.find(t => t.tag === followTag);
       if (end && ft && fin(ft.x)) pathSvg += '<path id="demo-path-tail" class="dm-path" d="" data-tag="' + esc(followTag) + '" data-x="' + u(end[0]) + '" data-y="' + u(end[1]) + '"/>';
+    }
+    if (heatKind() === 'trails' && state.trails && !single) {      // Crowd: everybody's recent path, one line each
+      const line = l => { let d = 'M' + u(l[0]) + ' ' + u(l[1]); for (let i = 2; i < l.length; i += 2) d += 'L' + u(l[i]) + ' ' + u(l[i + 1]); return d; };
+      pathSvg = Object.values(state.trails.lines).map(ls => '<path class="dm-trail" d="' + ls.map(line).join('') + '"/>').join('');
     }
     setHtml($('demo-l-path'), pathSvg);
 
@@ -1367,8 +1370,9 @@
     setHtml($('demo-nofix'), noFix.map(t => '<span class="demo-nofix-item">' + esc(t.tag) + ' <small>no fix · ' + (fin(t.age) ? t.age.toFixed(1) + ' s' : '—') + '</small></span>').join(''));
 
     const key = $('demo-heat-key');
-    if (state.heatMode === 'followed') setHtml(key, '<span class="demo-ramp is-follow"></span><span class="demo-ramp-label"><span>brief</span><span>long stay</span></span>');
-    else if (state.heatMode === 'crowd') setHtml(key, '<span class="demo-ramp is-crowd"></span><span class="demo-ramp-label"><span>few</span><span>crowded</span></span>');
+    const hk = heatKind();
+    if (hk === 'followed' || hk === 'trails') setHtml(key, '<span class="demo-ramp is-follow"></span><span class="demo-ramp-label"><span>brief</span><span>long stay</span></span>');
+    else if (hk === 'density') setHtml(key, '<span class="demo-ramp is-crowd"></span><span class="demo-ramp-label"><span>few</span><span>crowded</span></span>');
     else setHtml(key, '');
   }
 
@@ -1389,13 +1393,21 @@
   // The heat grid is painted into a tiny canvas (one pixel per cell), smoothed up once and shown as ONE <image>: no
   // hundreds of <rect>s under a map-wide SVG blur. Repainted at most 4 times a second.
   let heatKey = '', heatAt = 0, heatCanvas = null, heatBig = null;
-  const HEAT_RGB = { crowd: [37, 99, 235], followed: [220, 90, 64] };
+  const HEAT_RGB = { density: [37, 99, 235], trails: [220, 90, 64], followed: [220, 90, 64] };
+  // Crowd = everyone's trails; with the Density tab open it shows the density now, so a Method can be judged on the map.
+  const heatKind = () => (state.heatMode === 'crowd' ? (state.tab === 'density' ? 'density' : 'trails') : state.heatMode);
+  // Trails get full colour from the 98th percentile up: one jammed door must not wash out everybody else's trails.
+  function topValue(grid) {
+    const on = grid.flat().filter(v => v > 0).sort((a, b) => a - b);
+    return on[Math.floor(0.98 * (on.length - 1))];
+  }
   function renderHeat(s) {
     const layer = $('demo-l-heat');
-    let grid = null, cell = 0.25, kind = state.heatMode;
+    let grid = null, cell = 0.25, kind = heatKind();
     if (kind === 'followed') { grid = state.followed.grid; cell = state.followed.cell || 0.25; }
-    else if (kind === 'crowd' && s.density && s.density.field) { grid = s.density.field.grid; cell = s.density.field.cell || 0.5; }
-    else if (kind === 'crowd' && s.heat && s.heat.crowd) { grid = s.heat.crowd.grid; cell = s.heat.crowd.cell || 0.5; }
+    else if (kind === 'trails' && state.trails) { grid = state.trails.grid; cell = state.trails.cell || 0.25; }
+    else if (kind === 'density' && s.density && s.density.field) { grid = s.density.field.grid; cell = s.density.field.cell || 0.5; }
+    else if (kind === 'density' && s.heat && s.heat.crowd) { grid = s.heat.crowd.grid; cell = s.heat.crowd.cell || 0.5; }
     // repaint only when the grid object changed (the followed grid arrives at most once per second)
     const k = kind + '|' + (grid ? '' : 'none');
     if (grid && grid === renderHeat.lastGrid && k === heatKey) return;
@@ -1411,19 +1423,19 @@
     // Grid keeps today's colour scale; the smooth methods scale to twice the alert level
     const d = s.density;
     const smooth = d && d.field && d.method !== 'grid';
-    const scale = kind === 'crowd' ? Math.max(max, smooth ? 2 * (d.threshold || 2) : 8) : max;
+    const scale = kind === 'density' ? Math.max(max, smooth ? 2 * (d.threshold || 2) : 8) : kind === 'trails' ? topValue(grid) : max;
     const rows = grid.length, cols = Math.max(...grid.map(r => r.length));
     if (!heatCanvas) { heatCanvas = document.createElement('canvas'); heatBig = document.createElement('canvas'); }
     heatCanvas.width = cols; heatCanvas.height = rows;
     const ctx = heatCanvas.getContext('2d');
     const img = ctx.createImageData(cols, rows);
-    const rgb = HEAT_RGB[kind === 'crowd' ? 'crowd' : 'followed'];
+    const rgb = HEAT_RGB[kind];
     for (let r = 0; r < rows; r++) {
       const row = grid[r];
       for (let c = 0; c < row.length; c++) {
         const val = row[c];
         if (!fin(val) || val <= 0) continue;
-        const o = kind === 'crowd' ? Math.min(0.7, 0.12 + 0.6 * (val / scale)) : 0.1 + 0.72 * Math.sqrt(val / scale);
+        const o = kind === 'trails' ? 0.3 * Math.sqrt(Math.min(1, val / scale)) : kind === 'density' ? Math.min(0.7, 0.12 + 0.6 * (val / scale)) : 0.1 + 0.72 * Math.sqrt(Math.min(1, val / scale));
         const i = (r * cols + c) * 4;
         img.data[i] = rgb[0]; img.data[i + 1] = rgb[1]; img.data[i + 2] = rgb[2]; img.data[i + 3] = Math.round(o * 255);
       }
