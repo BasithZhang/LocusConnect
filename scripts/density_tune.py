@@ -29,7 +29,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from backend.attendee import DENSITY_EVERY_S, FRESH_S  # noqa: E402
-from backend.density import DEFAULTS, LIVE_METHODS, build_method  # noqa: E402
+from backend.density import ALL_METHODS, DEFAULTS, build_method  # noqa: E402
 from backend.density_alerts import AlertTracker  # noqa: E402
 from backend.density_geom import Room  # noqa: E402
 from backend.density_score import TimeScore, reference_hotspots, reference_tracker  # noqa: E402
@@ -240,7 +240,7 @@ def main(argv=None) -> int:
     refs = [references(r, a.threshold) for r in runs]
     share = _mean([sum(bool(x) for x in rf) / len(rf) for rf in refs])
     print(f"{len(runs)} runs; reference crowded {100 * share:.0f} % of frames", flush=True)
-    for m in ([a.method] if a.method else list(LIVE_METHODS)):
+    for m in ([a.method] if a.method else list(ALL_METHODS)):
         base = {**DEFAULTS[m], **BEFORE[m]} if a.before else DEFAULTS[m]
         params = {**base, **(over if a.method else {})}
         res = evaluate(runs, m, params, a.threshold, conds, refs, legacy=a.before)

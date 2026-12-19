@@ -95,7 +95,7 @@
     goal: { name: 'Goal-directed', tip: '1-2 booths, walks briskly, then leaves.' },
     social: { name: 'Social', tip: 'Meets people and chats in the aisle; walks slowly.' },
   };
-  const GRID_DESC = 'counts people in each square of the floor (Grid cell: 1 m by default) per m² of free floor. With UWB noise On it can show extra, noise-made outlines in dense crowds.';
+  const GRID_DESC = 'counts people in each square of the floor (Grid cell: 1 m by default) per m² of free floor. At 5 per m² with 1 m squares this is the midterm rule: 5 people in one square alert. With UWB noise On it can show extra, noise-made outlines in dense crowds.';
 
   const UWB_RATE_TIP = 'UWB update rate with noise On. 10 Hz: the LEAPS kit, with the dropouts, delays and outliers fitted to its recordings (about 8 readings a second arrive). 20 Hz: twice as many readings with the same per-reading error, dropout and outlier chances. Noise Off sends the exact positions 20 times a second either way. The display smooths either through the fog node\'s tracker.';
   const listeners = new Set();
@@ -476,8 +476,8 @@
                 '<div class="demo-side-block"><span class="mini-label">CROWD DENSITY</span><div class="demo-density-controls">' +
               '<div class="demo-seg demo-seg-sm demo-methods" role="group" aria-label="Density method" id="demo-method" title="How the fog node measures crowd density for the heatmap and the alerts. Hover a method for what it does.">' +
                 '<span class="demo-label">Density</span><button type="button" data-method="grid" aria-pressed="true">Grid</button></div>' +
-              '<label class="demo-follow demo-thr" for="demo-threshold"><span class="demo-label">Alert at</span><input type="number" id="demo-threshold" min="1" max="6" step="0.5" value="2" title="Density in people per m² at which a crowded spot alerts after 2 s; it clears after 3 s below. 1 to 6, default 2."> /m²</label>' +
-              '<label class="demo-follow demo-cell" for="demo-grid-cell"><span class="demo-label">Grid cell</span><select id="demo-grid-cell" title="Grid only: the size of the squares the floor is cut into. Density = people in a square / its free floor (tables and the stage left out). A square needs 3 people (2 in 0.5 m squares) and Alert at to alert. Default 1 m.">' +
+              '<label class="demo-follow demo-thr" for="demo-threshold"><span class="demo-label">Alert at</span><input type="number" id="demo-threshold" min="1" max="6" step="0.5" value="5" title="Density in people per m² at which a crowded spot alerts after 2 s, for every method; it clears after 3 s below. 1 to 6, default 5."> /m²</label>' +
+              '<label class="demo-follow demo-cell" for="demo-grid-cell"><span class="demo-label">Grid cell</span><select id="demo-grid-cell" title="Grid only: the size of the squares the floor is cut into. Density = people in a square / its free floor (tables and the stage left out). A square alerts when it holds Alert at × its area people: at 5 per m², 2 / 5 / 12 / 20 people for 0.5 / 1 / 1.5 / 2 m. Default 1 m.">' +
                 '<option value="0.5">0.5 m</option><option value="1" selected>1 m</option><option value="1.5">1.5 m</option><option value="2">2 m</option></select></label>' +
                 '</div></div>' +
                 '<div class="demo-side-block" id="demo-accuracy-block"><span class="mini-label">ACCURACY</span>' +
@@ -894,13 +894,10 @@
       if (fin(d.cell_m) && document.activeElement !== cellSel) cellSel.value = fmtNum(d.cell_m);
     }
     const cellTxt = d.method === 'grid' && fin(d.cell_m) ? ', ' + fmtNum(d.cell_m) + ' m cells' : '';
-    const lvl = d.method === 'lab_grid' ? 'Alerts at 5 /m² (Lab grid)' : 'Alerts at ' + fmtNum(d.threshold) + ' /m² · ' + methodLabel(d.method) + cellTxt;
+    const lvl = 'Alerts at ' + fmtNum(d.threshold) + ' /m² · ' + methodLabel(d.method) + cellTxt;
     if ($('demo-alert-level').textContent !== lvl) $('demo-alert-level').textContent = lvl;
     const leg = $('demo-legend-density').querySelector('span'), legTxt = 'Density: ' + methodLabel(d.method) + cellTxt;
     if (leg.textContent !== legTxt) leg.textContent = legTxt;
-    const fixed = d.method === 'lab_grid';      // Lab grid alerts at its own 5 /m2: Alert at does not apply
-    thr.disabled = fixed;
-    thr.closest('label').title = fixed ? 'Lab grid alerts at its own fixed 5 people per m² (1 m cells, 5 or more people); Alert at does not apply to it.' : '';
     const label = methodLabel(d.method);
     if (label !== methodDescKey) {
       methodDescKey = label;
@@ -916,7 +913,7 @@
       : '<li class="demo-empty">No crowded spots. A spot alerts after 2 s at or above ' + esc(fmtNum(d.threshold)) + ' /m² (Alert at).</li>';
     renderAccuracy(s);
   }
-  // The reference (Simulation only): people within 1 m of each true position, crowded for 2 s. The organizer can
+  // The reference (Simulation only): people in the 1 m² around each true position, crowded for 2 s. The organizer can
   // draw it on the map and compare it with the method's alerts in the Density tab.
   let showRef = stored('lc-density-ref', '0') === '1';
   const pct = v => fin(v) ? Math.round(v * 100) + ' %' : '—';
@@ -939,7 +936,7 @@
         '<div class="demo-acc-f1" title="Time-F1: how much of the alert time is near real crowding (precision) and how much of the real crowding has an alert nearby (recall), within 1.5 m, frame by frame. 100 % = the method alerts exactly when and where the reference does.">' +
         'Agreement (time-F1): <strong id="demo-acc-win">' + pct(a.f1_window) + '</strong> last ' + win + ' min · <strong id="demo-acc-total">' + pct(a.f1_total) + '</strong> since start' +
         (a.f1_total === null || a.f1_total === undefined ? ' <span class="demo-muted">(no crowding yet on either side)</span>' : '') + '</div>' +
-        '<p class="demo-muted demo-acc-note">Reference = people within 1 m of each person, from the true positions; a crowded spot counts after 2 s at or above Alert at.</p>';
+        '<p class="demo-muted demo-acc-note">Reference = people in the 1 m² around each person, from the true positions; a crowded spot counts after 2 s at or above Alert at.</p>';
     }
     if (html !== accKey) { accKey = html; $('demo-accuracy').innerHTML = html; }
     const box = $('demo-ref-toggle');

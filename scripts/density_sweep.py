@@ -113,7 +113,8 @@ def hotspots_at(meth, res, threshold: float, inside, room: Room):
     if isinstance(meth, GridMethod):
         if meth.fixed_threshold is not None:
             return res.hotspots
-        return [h for h in res.hotspots if h.density >= threshold - 1e-9]
+        need = people_needed(threshold, meth.cell ** 2)
+        return [h for h in res.hotspots if h.density >= threshold - 1e-9 and h.people >= need]
     if isinstance(meth, DbscanMethod):
         return [h for h in res.clusters if h.density >= threshold]
     return regions(meth.name, res.grid, res.cell, threshold, inside, room)

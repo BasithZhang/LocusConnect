@@ -30,7 +30,7 @@ from backend.demo_venue import ROOT, DemoVenue, nearest_booth, place_name  # noq
 from backend.density import (FIELD_CELL, field_cell, DEFAULT_METHOD, DEFAULT_THRESHOLD, DEFAULTS, GRID_CELLS, LIVE_METHODS, LABELS,
                              THRESHOLD_RANGE, Result, build_method, grid_params, make_method)
 from backend.density_alerts import AlertEvent, AlertTracker
-from backend.density_score import Agreement, reference_density, reference_hotspots, reference_tracker
+from backend.density_score import Agreement, LIVE_REF_RADIUS_M, reference_density, reference_hotspots, reference_tracker
 from backend.density_geom import Room, buffered_hull
 from backend.environment import ACH_DEFAULT, RoomAir
 from backend.event_stats import DT_MAX as EVENT_DT_MAX, EventStats
@@ -643,7 +643,7 @@ class DemoHub:
         return out
 
     def _accuracy(self, now: float, res: Result) -> None:
-        """Simulation only (the true positions exist): the reference (people within 1 m of each true position)
+        """Simulation only (the true positions exist): the reference (people in the 1 m2 around each true position)
         beside the method, frame by frame, for the organizer's accuracy view."""
         st = self._st
         if self.mode != "simulation":
@@ -651,11 +651,11 @@ class DemoHub:
             return
         truth = [(r.x, r.y) for r in st.truth.values() if self._fresh(r, now)]
         thr = self.density_threshold
-        st.ref_alerts.update(now, reference_hotspots(truth, thr))
+        st.ref_alerts.update(now, reference_hotspots(truth, thr, LIVE_REF_RADIUS_M))
         refs = [tr for tr in st.ref_alerts.alerting() if tr.last_seen == now]
         alerts = st.alerts.alerting()
         st.agreement.add(now, [(tr.hotspot.x, tr.hotspot.y) for tr in alerts], [tr.hotspot.outline for tr in refs])
-        dens = reference_density(truth)
+        dens = reference_density(truth, LIVE_REF_RADIUS_M)
         r3 = lambda a: round(a, 3)  # noqa: E731
         st.accuracy = {
             "reference": {"max_density": round(max(dens), 2) if dens else 0.0, "alerting": bool(refs),

@@ -19,7 +19,7 @@ from backend.heatmap import _dims, crowd_grid
 from backend.model import people_needed
 
 FIELD_CELL = 0.25
-DEFAULT_THRESHOLD = 2.0
+DEFAULT_THRESHOLD = 5.0     # people per m2, for every method: the midterm rule (docs/CELL_GRID_RULE.md)
 DEFAULT_METHOD = "knn"      # the Live demo's method at start and after Reset: the best in the comparison
 THRESHOLD_RANGE = (1.0, 6.0)
 REGION_MIN_PEOPLE = 2
@@ -27,9 +27,9 @@ REGION_MIN_PEOPLE = 2
 DEMO_METHODS = ("grid", "dbscan", "kde", "voronoi", "knn")
 BASELINES = ("lab_grid", "grid_1m")
 ALL_METHODS = DEMO_METHODS + BASELINES
-# The Live demo's method buttons, in this order (the baselines too, so they can be compared live; Lab grid keeps its
-# own fixed 5 /m2 and ignores Alert at)
-LIVE_METHODS = ("grid", "grid_1m", "lab_grid", "dbscan", "kde", "voronoi", "knn")
+# The Live demo's method buttons, in this order. One Grid: at its defaults (1 m cells, 5 /m2) it is the midterm rule, so
+# the two grid baselines are only for the offline comparison scripts.
+LIVE_METHODS = DEMO_METHODS
 
 LABELS = {"grid": "Grid", "dbscan": "DBSCAN", "kde": "KDE", "voronoi": "Voronoi", "knn": "k-NN",
           "lab_grid": "Lab grid", "grid_1m": "Grid 1 m"}
@@ -210,7 +210,7 @@ class GridMethod:
     """People per cell / the cell's free floor: the cell's area inside the room minus booth tables, the stage, closed
     areas, obstacles and (a polygon venue) the ground outside its outline, but at least GRID_MIN_FREE of the cell, so
     a person beside a table is not one person on a sliver. A hotspot is a cell at or above the threshold holding at
-    least min_people (and so at least threshold x its free floor). `fixed_threshold` (the Lab grid) ignores the
+    least threshold x the whole cell's area people (the midterm rule) and at least min_people. `fixed_threshold` (the Lab grid) ignores the
     demo threshold."""
 
     def __init__(self, room: Room, cell_m: float, min_people: int, fixed_threshold: float | None = None,
@@ -238,11 +238,12 @@ class GridMethod:
         cells: dict[tuple[int, int], list[Point]] = {}
         for x, y in pts:
             cells.setdefault((min(rows - 1, int(y // c)), min(cols - 1, int(x // c))), []).append((x, y))
+        need = max(self.min_people, people_needed(thr, c * c))      # the midterm rule: 5 people per 1 m cell at 5 /m2
         hs = []
         for (iy, ix), members in cells.items():
             people = len(members)
             value = grid[iy][ix] = people / self.floor(iy, ix)
-            if value >= thr - 1e-9 and people >= self.min_people:
+            if value >= thr - 1e-9 and people >= need:
                 x0, y0 = ix * c, iy * c
                 hs.append(Hotspot(sum(p[0] for p in members) / len(members), sum(p[1] for p in members) / len(members),
                                   people, value, ((x0, y0), (x0 + c, y0), (x0 + c, y0 + c), (x0, y0 + c))))

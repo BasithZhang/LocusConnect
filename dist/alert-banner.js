@@ -100,7 +100,7 @@
       shown = a;
       lastWhere = a.where || '';
       clearTimeout(clearTimer); clearTimer = 0; clearedUntil = 0;
-      const thr = fin(d.threshold) ? d.threshold : 2;
+      const thr = fin(d.threshold) ? d.threshold : 5;
       const red = a.density >= RED_AT * thr;
       setClass(b, 'demo-alert-banner ' + (red ? 'is-red' : 'is-orange'));
       b.hidden = false;

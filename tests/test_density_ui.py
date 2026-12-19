@@ -41,7 +41,7 @@ def open_demo(server, page):
     control(server, action="reset")
     page.goto(f"{server}/#demo")
     page.locator("#demo-method").wait_for(state="attached", timeout=20000)
-    page.wait_for_function("document.querySelectorAll('#demo-method [data-method]').length === 7", timeout=10000)
+    page.wait_for_function("document.querySelectorAll('#demo-method [data-method]').length === 5", timeout=10000)
     page.click("#demo-tab-density")                       # the method buttons live in the side panel's Density tab
 
 
@@ -67,10 +67,10 @@ def _restore(server):
     control(server, action="reset")
 
 
-def test_method_buttons_list_seven_methods_by_the_map(server, page):
+def test_method_buttons_list_five_methods_by_the_map(server, page):
     open_demo(server, page)
     assert page.locator("#demo-method [data-method]").all_text_contents() == [
-        "Grid", "Grid 1 m", "Lab grid", "DBSCAN", "KDE", "Voronoi", "k-NN"]
+        "Grid", "DBSCAN", "KDE", "Voronoi", "k-NN"]
     assert page.locator(PRESSED).get_attribute("data-method") == "knn"      # the default: best in the comparison
     assert page.locator("#demo-method").get_attribute("aria-label") == "Density method"
     assert page.locator("#demo-method .demo-label").text_content() == "Density"
@@ -79,7 +79,7 @@ def test_method_buttons_list_seven_methods_by_the_map(server, page):
     assert all(b.is_visible() for b in page.locator("#demo-method [data-method]").all())
     assert all(b.get_attribute("title") for b in page.locator("#demo-method [data-method]").all())
     thr = page.locator("#demo-threshold")
-    assert (thr.input_value(), thr.get_attribute("min"), thr.get_attribute("max")) == ("2", "1", "6")
+    assert (thr.input_value(), thr.get_attribute("min"), thr.get_attribute("max")) == ("5", "1", "6")
     assert page.locator("#demo-density-tab label[for=demo-threshold] .demo-label").text_content() == "Alert at"
     offenders = page.evaluate("LocusHelp.untitledControls()")
     assert not [o for o in offenders if "demo-method" in o or "demo-threshold" in o], offenders
@@ -89,11 +89,11 @@ def test_choosing_a_method_sends_control(server, page):
     open_demo(server, page)
     with page.expect_request(lambda r: r.url.endswith("/api/demo/control") and r.method == "POST") as sent:
         page.click("#demo-method [data-method=dbscan]")
-    assert json.loads(sent.value.post_data) == {"action": "density", "method": "dbscan", "threshold": 2, "cell": 1}
+    assert json.loads(sent.value.post_data) == {"action": "density", "method": "dbscan", "threshold": 5, "cell": 1}
     assert page.locator(PRESSED).get_attribute("data-method") == "dbscan"
     with page.expect_request(lambda r: r.url.endswith("/api/demo/control") and r.method == "POST") as sent:
         page.click("#demo-method [data-method=kde]")
-    assert json.loads(sent.value.post_data) == {"action": "density", "method": "kde", "threshold": 2, "cell": 1}
+    assert json.loads(sent.value.post_data) == {"action": "density", "method": "kde", "threshold": 5, "cell": 1}
     assert control(server, action="follow", tag=None)["density"]["method"] == "kde"
     with page.expect_request(lambda r: r.url.endswith("/api/demo/control") and r.method == "POST") as sent:
         page.fill("#demo-threshold", "3")
@@ -134,7 +134,7 @@ def test_rejected_threshold_reverts(server, page):
         status=422, content_type="application/json", body=json.dumps({"detail": "threshold out of range"})))
     page.fill("#demo-threshold", "4")
     page.press("#demo-threshold", "Enter")
-    page.wait_for_function("document.querySelector('#demo-threshold').value === '2'", timeout=3000)
+    page.wait_for_function("document.querySelector('#demo-threshold').value === '5'", timeout=3000)
     assert page.locator("#demo-feedback").text_content().strip() != ""
 
 
@@ -144,27 +144,17 @@ def test_out_of_range_threshold_is_not_sent(server, page):
     page.on("request", lambda r: sent.append(r) if r.url.endswith("/api/demo/control") else None)
     page.fill("#demo-threshold", "9")
     page.press("#demo-threshold", "Enter")
-    page.wait_for_function("document.querySelector('#demo-threshold').value === '2'", timeout=3000)
+    page.wait_for_function("document.querySelector('#demo-threshold').value === '5'", timeout=3000)
     assert "from 1 to 6" in page.locator("#demo-feedback").text_content() and sent == []
 
 
-def test_reset_returns_to_the_default_and_two(server, page):
+def test_reset_returns_to_the_default_and_five(server, page):
     open_demo(server, page)
     control(server, action="density", method="kde", threshold=4)
     page.wait_for_function(METHOD_IS.format("kde"), timeout=3000)
     control(server, action="reset")
-    page.wait_for_function(METHOD_IS.format("knn") + " && document.querySelector('#demo-threshold').value === '2'",
+    page.wait_for_function(METHOD_IS.format("knn") + " && document.querySelector('#demo-threshold').value === '5'",
                            timeout=3000)
-
-
-def test_lab_grid_fixes_its_own_level(server, page):
-    open_demo(server, page)
-    page.click("#demo-method [data-method=lab_grid]")
-    page.wait_for_function("document.querySelector('#demo-threshold').disabled", timeout=3000)
-    assert "fixed 5" in page.locator("#demo-density-tab label[for=demo-threshold]").get_attribute("title")
-    page.click("#demo-method [data-method=grid_1m]")
-    page.wait_for_function("!document.querySelector('#demo-threshold').disabled", timeout=3000)
-    assert control(server, action="follow", tag=None)["density"]["method"] == "grid_1m"
 
 
 # --- Research lab: the Density methods page ------------------------------------------------------------------
@@ -354,7 +344,7 @@ def test_grid_cell_and_alert_level_are_easy_to_find(server, page):
     page.wait_for_function("document.querySelector('#demo-legend-density').textContent.includes('Grid, 1 m cells')", timeout=5000)
     with page.expect_request(lambda r: r.url.endswith("/api/demo/control") and r.method == "POST") as sent:
         sel.select_option("1.5")
-    assert json.loads(sent.value.post_data) == {"action": "density", "method": "grid", "threshold": 2, "cell": 1.5}
+    assert json.loads(sent.value.post_data) == {"action": "density", "method": "grid", "threshold": 5, "cell": 1.5}
     assert control(server, action="follow", tag=None)["density"]["cell_m"] == 1.5
     page.wait_for_function("document.querySelector('#demo-alert-level').textContent.includes('1.5 m cells')", timeout=5000)
     page.click("#demo-tab-overview")

@@ -595,7 +595,8 @@ def readme_block(report: dict) -> str:
     lines += ["", "Notes:", ""] + [f"- {n}" for n in (report.get("notes") or notes(report))]
     lines += ["", "In the Live demo, pick the density **Method** and the **Alert at** level (people/m²) beside the "
                   "Crowd heatmap (Density tab); a crowded spot alerts after 2 s and clears after 3 s below. **Reset** puts "
-                  f"them back to {LABELS[DEFAULT_METHOD]} / {DEFAULT_THRESHOLD:g}. In the Simulation the Density tab "
+                  f"them back to {LABELS[DEFAULT_METHOD]} / {DEFAULT_THRESHOLD:g} (the comparison above was run at {report['config']['threshold']:g} people/m²). In "
+                  "the Simulation the Density tab "
                   "also shows how well the method agrees with the reference, live."]
     lines += ["", "Other crowd sizes, a chart and every score: Research lab → Density methods."]
     regen = ".venv/Scripts/python.exe scripts/density_compare.py"
