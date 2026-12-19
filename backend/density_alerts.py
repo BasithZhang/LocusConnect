@@ -2,7 +2,7 @@
 
 Hotspots are matched frame to frame by centroid within MATCH_M (greedy, nearest pair first). A hotspot that is not yet
 alerting may be missing for up to GAP_S (a noisy reading dips it under the threshold for a frame or two) without
-its 2 s on-timer starting again; a hotspot left over within MATCH_M of a track that already took a hotspot this
+its on-timer starting again; a hotspot left over within MATCH_M of a track that already took a hotspot this
 frame is the same crowd split in two by the noise and starts no track of its own (`absorb`).
 
 The same tracker with on_s=2, off_s=0, gap_s=0 and absorb=False (reference_tracker() in backend/density_score.py)
@@ -16,7 +16,7 @@ from typing import Literal, Sequence
 
 from backend.density import Hotspot
 
-ALERT_ON_S = 2.0
+ALERT_ON_S = 1.0      # 1 s leaves room for the midterm's target: an alert within 2 s of the crowding
 ALERT_OFF_S = 3.0
 MATCH_M = 1.5
 GAP_S = 0.6

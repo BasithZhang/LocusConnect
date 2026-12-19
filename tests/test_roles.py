@@ -125,7 +125,7 @@ def test_attendee_frame_carries_only_its_own_visits(snap):
     assert attendee_frame(snap, None, None, mine)["visits"] == []                      # no tag: nobody's visits
 
 
-@pytest.mark.parametrize("method", ["grid", "dbscan", "kde", "voronoi", "knn"])
+@pytest.mark.parametrize("method", ["combined", "grid", "dbscan", "kde", "voronoi", "knn"])
 def test_phone_outlines_do_not_give_positions_away(method):
     """R-1: whatever the method, an outline on a phone has only raster corners, never someone's exact x or y."""
     from backend.density import make_method

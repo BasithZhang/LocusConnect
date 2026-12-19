@@ -35,7 +35,7 @@ def test_density_control_validation(client):
 def test_reset_action_restores_density(client):
     assert control(client, action="density", method="kde", threshold=4).status_code == 200
     r = control(client, action="reset")
-    assert r.status_code == 200 and r.json()["density"] == {"method": "dbscan", "threshold": 5.0, "cell_m": 1.0}
+    assert r.status_code == 200 and r.json()["density"] == {"method": "combined", "threshold": 5.0, "cell_m": 1.0}
 
 
 def test_density_methods_route(client, monkeypatch, tmp_path):

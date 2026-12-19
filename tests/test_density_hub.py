@@ -46,8 +46,8 @@ def events(snaps, kind):
 def test_defaults_in_snapshot(hub):
     hub.tick(0.0)
     d = hub.snapshot(0.0)["density"]
-    assert d["method"] == DEFAULT_METHOD == "dbscan" and d["threshold"] == 5.0
-    assert [m["label"] for m in d["methods"]] == ["Grid", "DBSCAN", "KDE", "Voronoi", "k-NN"]
+    assert d["method"] == DEFAULT_METHOD == "combined" and d["threshold"] == 5.0
+    assert [m["label"] for m in d["methods"]] == ["DBSCAN + Grid", "Grid", "DBSCAN", "KDE", "Voronoi", "k-NN"]
     assert d["alerts"] == [] and d["events"] == []
     assert d["field"]["cell"] == 0.25          # k-NN draws its field on the 0.25 m raster
 
@@ -91,7 +91,7 @@ def test_method_change_clears_alerts_without_events(grid_hub):
     hub = grid_hub
     run(hub, 0.0, 3.0)
     hub.set_density("dbscan", 2.0)
-    snaps = run(hub, 3.25, 1.5)
+    snaps = run(hub, 3.25, 0.75)
     assert all(s["density"]["alerts"] == [] for s in snaps)
     assert events(snaps, "clear") == [] and events(snaps, "alert") == []
     snaps = run(hub, 5.0, 1.0)

@@ -71,7 +71,7 @@ def test_method_buttons_list_five_methods_by_the_map(server, page):
     open_demo(server, page)
     assert page.locator("#demo-method [data-method]").all_text_contents() == [
         "Grid", "DBSCAN", "KDE", "Voronoi", "k-NN"]
-    assert page.locator(PRESSED).get_attribute("data-method") == "dbscan"   # the default: the best at 5 /m2
+    assert page.locator(PRESSED).get_attribute("data-method") == "combined"   # the default: DBSCAN + Grid
     assert page.locator("#demo-method").get_attribute("aria-label") == "Density method"
     assert page.locator("#demo-method .demo-label").text_content() == "Density"
     # in the side panel's Density tab, and every button is visible
@@ -155,7 +155,7 @@ def test_reset_returns_to_the_default_and_five(server, page):
     control(server, action="density", method="kde", threshold=4)
     page.wait_for_function(METHOD_IS.format("kde"), timeout=3000)
     control(server, action="reset")
-    page.wait_for_function(METHOD_IS.format("dbscan") + " && document.querySelector('#demo-threshold').value === '5'",
+    page.wait_for_function(METHOD_IS.format("combined") + " && document.querySelector('#demo-threshold').value === '5'",
                            timeout=3000)
 
 

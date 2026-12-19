@@ -20,7 +20,7 @@ from backend.model import people_needed
 
 FIELD_CELL = 0.25
 DEFAULT_THRESHOLD = 5.0     # people per m2, for every method: the midterm rule (docs/CELL_GRID_RULE.md)
-DEFAULT_METHOD = "dbscan"   # the Live demo's method at start and after Reset: the best at 5 /m2 on unseen crowds
+DEFAULT_METHOD = "combined"   # the Live demo's method at start and after Reset: DBSCAN, plus the midterm's squares
 THRESHOLD_RANGE = (1.0, 6.0)
 REGION_MIN_PEOPLE = 2
 
@@ -29,9 +29,10 @@ BASELINES = ("lab_grid", "grid_1m")
 ALL_METHODS = DEMO_METHODS + BASELINES
 # The Live demo's method buttons, in this order. One Grid: at its defaults (1 m cells, 5 /m2) it is the midterm rule, so
 # the two grid baselines are only for the offline comparison scripts.
-LIVE_METHODS = DEMO_METHODS
+# DBSCAN + Grid is live only: the 2 /m2 comparison was made before it.
+LIVE_METHODS = ("combined",) + DEMO_METHODS
 
-LABELS = {"grid": "Grid", "dbscan": "DBSCAN", "kde": "KDE", "voronoi": "Voronoi", "knn": "k-NN",
+LABELS = {"combined": "DBSCAN + Grid", "grid": "Grid", "dbscan": "DBSCAN", "kde": "KDE", "voronoi": "Voronoi", "knn": "k-NN",
           "lab_grid": "Lab grid", "grid_1m": "Grid 1 m"}
 
 GRID_CELLS = (0.5, 1.0, 1.5, 2.0)   # the Grid cell sizes the organizer can choose (Density tab); default 1 m
@@ -48,6 +49,8 @@ DEFAULTS = {   # tuned for 5 /m2 (classroom 40, 60 and 75 people, NYCU festival 
     "grid": {"cell_m": 1.0, "min_people": 3},
     "dbscan": {"eps_m": 0.55, "min_people": 5, "buffer_m": 0.15, "max_area_m2": 4.0, "split_factor": 0.8,
                "min_eps_m": 0.4},
+    "combined": {"eps_m": 0.55, "min_people": 5, "buffer_m": 0.15, "max_area_m2": 4.0, "split_factor": 0.8,
+                 "min_eps_m": 0.4},      # DBSCAN's; the squares have nothing to tune
     "kde": {"sigma_m": 0.2, "cut_sigmas": 2.5},
     "voronoi": {"max_radius_m": 2.0},
     "knn": {"k": 4},
@@ -340,6 +343,42 @@ class DbscanMethod:
                 hs.append(h)
         return Result(self.name, r.cell, _to_rows(flat, r), _sorted(hs), _sorted(every))
 
+
+# ---------------------------------------------------------------------------------------------------------------
+# DBSCAN + the midterm's squares
+
+class CombinedMethod:
+    """Crowded where DBSCAN finds a dense group, or where a 1 m floor square holds the people the midterm rule asks
+    for (5 at 5 /m2). The squares use the Research lab's edges: someone exactly on the far wall is in no square. A
+    square whose crowd DBSCAN already reports adds nothing."""
+
+    name = "combined"
+    SQUARE_M = 1.0
+    SAME_M = 0.75      # a square's crowd this close to a DBSCAN hotspot is the same crowd
+
+    def __init__(self, room: Room, **dbscan):
+        self.room, self.dbscan = room, DbscanMethod(room, **dbscan)
+        self.squares = GridMethod(room, self.SQUARE_M, DEFAULTS["grid"]["min_people"])
+
+    def analyze(self, points: Sequence[Point], threshold: float) -> Result:
+        room, c = self.room, self.SQUARE_M
+        base = self.dbscan.analyze(points, threshold)
+        inner = [p for p in points if p[0] < room.width and p[1] < room.depth]
+        grid, extra = base.grid, []
+        for q in self.squares.analyze(inner, threshold).hotspots:
+            x0, y0 = q.outline[0]
+            if any((x0 <= h.x <= x0 + c and y0 <= h.y <= y0 + c) or math.hypot(h.x - q.x, h.y - q.y) <= self.SAME_M
+                   for h in base.hotspots):
+                continue
+            extra.append(q)
+            r = raster(room, base.cell)          # the map colours the square too
+            for i, (x, y) in enumerate(r.centres):
+                if x0 <= x < x0 + c and y0 <= y < y0 + c and r.free[i]:
+                    iy, ix = divmod(i, r.cols)
+                    grid[iy][ix] = max(grid[iy][ix], q.density)
+        return Result(self.name, base.cell, grid, _sorted(base.hotspots + extra), base.clusters)
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # KDE, Voronoi and k-NN on the FIELD_CELL raster
 
@@ -555,6 +594,8 @@ def build_method(name: str, room: Room, params: dict) -> Method:
                           fixed_threshold=d["threshold"], name="lab_grid")
     if name == "dbscan":
         return DbscanMethod(room, **d)
+    if name == "combined":
+        return CombinedMethod(room, **d)
     if name == "kde":
         return KdeMethod(room, **d)
     if name == "voronoi":

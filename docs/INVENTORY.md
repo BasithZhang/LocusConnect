@@ -142,7 +142,7 @@ design documents are listed once below. Generated evidence folders are one row e
 | `requirements/PHASE1_REVIEW_AND_PHASE2_ADDENDUM.md` | Package | Named by no file except plans (not uses) | unused |
 | `backend/density_geom.py` | Live demo | Room, bucket index, hulls and clipping for `backend/density.py` and `backend/density_score.py` (pure Python) | keep |
 | `backend/density.py` | Live demo | The five density methods and two grid baselines; `backend/attendee.py` (`DemoHub.tick`), `scripts/density_compare.py` | keep |
-| `backend/density_alerts.py` | Live demo | Crowding alerts (2 s on, 3 s off); `backend/attendee.py`, `backend/density_score.py`, `scripts/density_compare.py` | keep |
+| `backend/density_alerts.py` | Live demo | Crowding alerts (1 s on, 3 s off); `backend/attendee.py`, `backend/density_score.py`, `scripts/density_compare.py` | keep |
 | `backend/density_score.py` | Research lab | Shared 1 m reference and the scorer; `scripts/density_compare.py` | keep |
 | `scripts/density_compare.py` | Research lab | Writes `evaluation/density_methods.json` and the README `density-methods` block; `tests/test_density_compare.py` | keep |
 | `evaluation/density_methods.json` | Research lab | `GET /api/density-methods` (`backend/app.py`), the Density methods page, the README block | keep |

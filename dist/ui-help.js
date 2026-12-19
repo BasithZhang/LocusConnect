@@ -7,7 +7,8 @@
   const GLOSSARY = {
     'σ': 'Sigma: the typical size of the position error, in metres.',
     'NLOS': 'Non-line-of-sight: a wall or body blocks the radio path between a tag and an anchor, so the distance reads too long.',
-    'DBSCAN': 'Groups people who stand within 0.55 m of each other (at least 5 close by); a group bigger than 4 m² is split at its thinner links, and a group\'s density is its size divided by the floor it covers (grown by 0.15 m). The default: at 5 per m² it agreed best with the true crowding.',
+    'DBSCAN': 'Groups people who stand within 0.55 m of each other (at least 5 close by); a group bigger than 4 m² is split at its thinner links, and a group\'s density is its size divided by the floor it covers (grown by 0.15 m).',
+    'DBSCAN + Grid': 'A spot is crowded if DBSCAN finds a dense group there, or if one 1 m floor square holds 5 people (at 5 per m²). The default: it passes all 20 midterm cases and does about as well as DBSCAN on simulated crowds.',
     'KDE': 'Kernel density estimate: spreads each person over a soft circle about 1 m across and adds the circles up, giving a smooth crowd map.',
     'Voronoi': 'Gives each person the floor that is closer to them than to anyone else, up to 2 m away; a small share means a crowded spot.',
     'k-NN': 'Nearest neighbours: how far you must go from a spot to reach 4 people; a short distance means a dense spot.',

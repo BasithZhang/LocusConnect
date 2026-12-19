@@ -527,7 +527,7 @@
                   '</div></div>' +
                 '<div class="demo-side-block ov-card ov-legend-card">' + ovHead('legend', 'Legend') +
                   '<ul class="demo-legend">' + LEGEND.map(([cls, text, tip]) => '<li' + (tip ? ' title="' + tip + '"' : '') + '><i class="' + cls + '"></i><span>' + text + '</span></li>').join('') +
-                    '<li id="demo-legend-density" title="How the crowd density is measured now (Density tab)."><i class="lg-cell"></i><span>Density: DBSCAN</span></li></ul>' +
+                    '<li id="demo-legend-density" title="How the crowd density is measured now (Density tab)."><i class="lg-cell"></i><span>Density: DBSCAN + Grid</span></li></ul>' +
                   '<div class="ov-intents" id="demo-intents-wrap" hidden><span class="ov-sublabel">Visitor intentions</span><ul class="demo-intents" id="demo-intents" aria-label="Intentions"></ul></div>' +
                   '<div class="demo-heat-key" id="demo-heat-key"></div></div>' +
                 '<div class="demo-side-block ov-card ov-warn-card" id="demo-nofix-block" hidden>' + ovHead('nofix', 'No fix') + '<div id="demo-nofix"></div></div>' +
@@ -570,8 +570,8 @@
                     '<span class="demo-label">Density</span><button type="button" data-method="grid" aria-pressed="true">Grid</button></div>' +
                   '<p class="dn-desc" id="demo-method-note"></p>' +
                   '<span class="ov-sublabel">Alert level</span>' +
-                  '<label class="demo-follow demo-thr" for="demo-threshold"><span class="demo-label">Alert at</span><input type="number" id="demo-threshold" min="1" max="6" step="0.5" value="5" title="Density in people per m² at which a crowded spot alerts after 2 s, for every method; it clears after 3 s below. 1 to 6, default 5."><span class="dn-unit">people per m²</span></label>' +
-                  '<p class="ov-note dn-thr-note" id="demo-thr-note">A spot turns red after 2 s at or above this and clears after 3 s below. From 1 to 6; 5 is the default.</p>' +
+                  '<label class="demo-follow demo-thr" for="demo-threshold"><span class="demo-label">Alert at</span><input type="number" id="demo-threshold" min="1" max="6" step="0.5" value="5" title="Density in people per m² at which a crowded spot alerts after 1 s, for every method; it clears after 3 s below. 1 to 6, default 5."><span class="dn-unit">people per m²</span></label>' +
+                  '<p class="ov-note dn-thr-note" id="demo-thr-note">A spot turns red after 1 s at or above this and clears after 3 s below. From 1 to 6; 5 is the default.</p>' +
                   '<span class="ov-sublabel">Grid squares</span>' +
                   '<label class="demo-follow demo-cell" for="demo-grid-cell"><span class="demo-label">Grid cell</span><select id="demo-grid-cell" title="Grid only: the size of the squares the floor is cut into. Density = people in a square / its free floor (tables and the stage left out). A square alerts when it holds Alert at × its area people: at 5 per m², 2 / 5 / 12 / 20 people for 0.5 / 1 / 1.5 / 2 m. Default 1 m.">' +
                 '<option value="0.5">0.5 m</option><option value="1" selected>1 m</option><option value="1.5">1.5 m</option><option value="2">2 m</option></select></label>' +
@@ -1099,7 +1099,7 @@
     const d = s.density;
     let out = '';
     const alertIds = new Set(((d && d.alerts) || []).map(a => a.x + ',' + a.y));
-    if (d && d.method === 'dbscan') {           // every DBSCAN cluster, thin, with its density
+    if (d && (d.method === 'dbscan' || d.method === 'combined')) {           // every DBSCAN cluster, thin, with its density
       for (const c of d.clusters || []) {
         const pts = (c.outline || []).filter(p => fin(p[0]) && fin(p[1]));
         if (pts.length < 3 || alertIds.has(c.x + ',' + c.y)) continue;

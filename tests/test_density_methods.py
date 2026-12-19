@@ -177,7 +177,7 @@ def test_knn_needs_k_people():
     assert r.hotspots == [] and not any(v for row in r.grid for v in row)
 
 
-@pytest.mark.parametrize("name", ALL_METHODS)
+@pytest.mark.parametrize("name", ALL_METHODS + ("combined",))
 def test_coincident_points_are_finite(name):
     r = make_method(name, room()).analyze(CLUSTER6 + [(6.75, 1.6)] * 3, 2.0)
     assert all(math.isfinite(v) for row in r.grid for v in row)

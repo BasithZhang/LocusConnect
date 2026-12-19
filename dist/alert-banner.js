@@ -1,5 +1,5 @@
 // The organizer's crowding alert banner on #demo: a strip across the top of the map while a density alert is on
-// (the hub's steady alerts: a hotspot at or above Alert at for 2 s, cleared after 3 s below). It names the place
+// (the hub's steady alerts: a hotspot at or above Alert at for 1 s, cleared after 3 s below). It names the place
 // (nearest booth, door, stage or area), the density, the people in it and how long it has lasted; "Show on map"
 // rings the hotspot. Several alerts: the worst (densest) one and "+N more". When the last one clears the banner says
 // so for a few seconds, then goes. The estimated CO2 alert (environment module) is a second line.

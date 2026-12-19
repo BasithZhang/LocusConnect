@@ -94,7 +94,7 @@ def test_alert_on_and_off_timing_same_at_4_and_10_or_20_hz(runs, fast):
     for (_, t4), (_, t10) in zip(a4, a10):
         assert abs(t4 - t10) <= 0.25
     on = a10[0][1] - 20.0
-    assert 2.0 <= on <= 2.0 + 0.2 + 0.1 + 1e-6        # ALERT_ON_S after the cluster forms, give or take a frame
+    assert 1.0 <= on <= 1.0 + 0.2 + 0.1 + 1e-6        # ALERT_ON_S after the cluster forms, give or take a frame
 
 
 @pytest.mark.parametrize("fast", [10, 20])

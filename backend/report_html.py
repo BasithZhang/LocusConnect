@@ -27,8 +27,8 @@ TERMS: dict[str, str] = {
     "people per m²": "How many people stand on one square metre of floor; above 2 feels crowded, above 4 is unsafe.",
     "bottleneck": "A busy stretch of aisle where people move much slower than elsewhere.",
     "UWB": "Ultra-wideband radio: the tags and anchors that measure where each person is, to about 10-30 cm.",
-    "density method": "The way the positions are turned into people per m² to find crowded spots (Grid, DBSCAN, "
-                      "KDE, Voronoi or k-NN).",
+    "density method": "The way the positions are turned into people per m² to find crowded spots (DBSCAN + Grid, "
+                      "Grid, DBSCAN, KDE, Voronoi or k-NN).",
 }
 
 PURPOSE = {
@@ -290,7 +290,7 @@ def _event(r: dict, T, venue) -> str:
                        f"<td class=\"n\">{x['people']}</td><td class=\"n\">{x['density']}</td></tr>"
                        for x in s["alerts"]) + "</tbody></table>")
     else:
-        out.append(f'<p class="empty">No crowding alerts. No spot reached {thr:g} people per m² for 2 s.</p>')
+        out.append(f'<p class="empty">No crowding alerts. No spot reached {thr:g} people per m² for long enough to alert.</p>')
     out.append("<h2>Layout</h2>")
     if venue is not None and any(v for row in lay["grid"] for v in row):
         out.append(ch.floor_map(venue, lay["grid"], lay["cell"], label="person-minutes"))

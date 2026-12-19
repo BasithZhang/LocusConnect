@@ -22,10 +22,10 @@ def run(tr, times, spots):
     return out
 
 
-def test_alerts_after_two_seconds():
+def test_alerts_after_one_second():
     tr = AlertTracker()
     ev = run(tr, frames(0, 4.0), [H(5, 5)])
-    assert [e.kind for e in ev] == ["alert"] and ev[0].t == 2.0
+    assert [e.kind for e in ev] == ["alert"] and ev[0].t == 1.0
     assert len(tr.alerting()) == 1
 
 
@@ -47,20 +47,20 @@ def test_short_gap_keeps_alert():
 
 
 def test_pending_survives_a_short_gap():
-    # UWB noise can dip a real crowd under the threshold for a frame: the 2 s on-timer does not start again
+    # UWB noise can dip a real crowd under the threshold for a frame: the on-timer does not start again
     tr = AlertTracker()
-    ev = run(tr, frames(0, 1.5), [H(5, 5)])
-    ev += tr.update(1.75, [])
-    ev += run(tr, frames(2.0, 5.0), [H(5, 5)])
-    assert [(e.kind, e.t) for e in ev] == [("alert", 2.0)]
+    ev = run(tr, frames(0, 0.5), [H(5, 5)])
+    ev += tr.update(0.75, [])
+    ev += run(tr, frames(1.0, 4.0), [H(5, 5)])
+    assert [(e.kind, e.t) for e in ev] == [("alert", 1.0)]
 
 
 def test_pending_drops_on_gap():
     tr = AlertTracker()
-    ev = run(tr, frames(0, 1.5), [H(5, 5)])
-    ev += run(tr, frames(1.75, 2.25), [])               # 0.75 s without it: longer than GAP_S
-    ev += run(tr, frames(2.5, 5.0), [H(5, 5)])
-    assert [(e.kind, e.t) for e in ev] == [("alert", 4.5)]
+    ev = run(tr, frames(0, 0.75), [H(5, 5)])
+    ev += run(tr, frames(1.0, 1.5), [])                 # 0.75 s without it: longer than GAP_S
+    ev += run(tr, frames(1.75, 4.0), [H(5, 5)])
+    assert [(e.kind, e.t) for e in ev] == [("alert", 2.75)]
 
 
 def test_reference_tracker_has_no_grace():
