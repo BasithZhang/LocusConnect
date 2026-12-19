@@ -27,6 +27,31 @@ opens http://127.0.0.1:8000.
 The server binds to 127.0.0.1:8000 with a single worker (`LOCUSCONNECT_PORT` selects another port). Opening
 `dist/index.html` as a file does not run the backend.
 
+### Updating an existing checkout
+
+Pushing a commit to GitHub does not update copies already on other computers. To get the latest version, stop the
+running server, open a terminal in the project folder, and pull the changes:
+
+```sh
+git pull
+```
+
+Sync the Python dependencies (this installs or updates packages when needed):
+
+```powershell
+# Windows
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+```sh
+# Linux / macOS
+.venv/bin/python -m pip install -r requirements.txt
+```
+
+Then start the server again with `start_windows.bat` or `./scripts/start.sh` and refresh the browser. Use `Ctrl+F5`
+if it still shows cached page files. The optional simulator dependencies in `requirements-sim.txt` are only needed
+for the simulated crowd feature.
+
 ## Live demo
 
 **For:** showing what LocusConnect means for one attendee: a visitor's phone beside the organizer's monitor, in a
@@ -44,6 +69,9 @@ Immersa XR, ChipCraft Labs, NestSense IoT, GreenCompute and Startup Alley. The v
   the **Actual** and **Simulated** toggles choose the sources: actual tags, simulated people, or both. Each mode keeps
   its own visits, reviews, photos and trails in `data/attendee/simulation/` and `data/attendee/realtime/`
   (`LOCUSCONNECT_ATTENDEE_DIR` changes that root). Simulated people are drawn hollow, actual tags solid.
+- **Security staff** is a separate, minimal site at `/security.html`. It shows the building floor plan and aggregate
+  crowd hotspots only; it does not display individual attendee positions. Browser sound is opt-in. This is a
+  simulation/decision-support demo, not a certified life-safety system.
 - **Real tag plus a crowd (Real-time).** With **Actual** and **Simulated crowd** both on, simulated people are a layer
   on top of your real tag(s); turn **Simulated crowd** off to show only real tags. The monitor and phone then
   auto-follow your real tag (a real kit first, then a `TEST#` tag), never a simulated person, unless you pick someone.
@@ -75,8 +103,9 @@ Immersa XR, ChipCraft Labs, NestSense IoT, GreenCompute and Startup Alley. The v
 - **Heatmap:** **Followed person** (where the person selected under **Follow** has been), **Crowd** (density of
   everyone) or **Off**. Trails are kept 30 minutes.
 - **Phone.** The phone panel on the page follows the selected tag. `/phone.html` is the same phone view as a stand-alone
-  page for a real phone (`/phone.html?tag=<id>` picks the tag). The **Phone link** button on the monitor shows a QR
-  code and address for it.
+  page for a real phone (`/phone.html?tag=<id>` picks the tag). The **Phone + Security QR** button on the monitor
+  shows QR codes for the attendee phone page and the Security Staff page. The Security Staff QR contains a private
+  access link; share it only with staff and scan it on a device on the same Wi-Fi.
 - **LAN option.** By default the server listens on 127.0.0.1, so only this computer can open it. To let phones on the
   same Wi-Fi connect, remove `rem` from the `set LOCUSCONNECT_HOST=0.0.0.0` line in `start_windows.bat` (or set
   `LOCUSCONNECT_HOST=0.0.0.0` yourself), restart, and open `http://<this PC's Wi-Fi IP>:8000/phone.html` on the phone.

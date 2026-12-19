@@ -1,6 +1,6 @@
 """HTTP and WebSocket API of the Live demo (spec 7.1-7.7).
 
-Routes: GET /api/demo/venue, POST /api/positions/ingest, WS /ws/positions/ingest, WS /ws/demo,
+Routes: GET /api/demo/venue, POST /api/positions/ingest, WS /ws/positions/ingest, WS /ws/demo, WS /ws/security,
 POST /api/demo/control, POST /api/demo/review, POST /api/demo/photo, GET /api/demo/photo/{id}, GET /api/demo/lan;
 Stop & analyse in backend/analysis_api.py.
 
@@ -28,7 +28,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, model_validator
 
 from backend.talks import schedule_json
-from backend.roles import attendee_frame, check_code, exhibitor_frame
+from backend.roles import attendee_frame, check_code, exhibitor_frame, security_frame
 from backend.attendee import (MAX_PHOTO_BYTES, MAX_TEXT, PEOPLE_MAX, UWB_RATE_DEFAULT, DemoHub, EventEnded, IngestMessage, NotVisited,
                               PhotoTooLarge)
 
@@ -184,6 +184,7 @@ class DemoStream:
         self.attendees: dict[asyncio.Queue, str | None] = {}   # /ws/attendee clients -> their tag (or None)
         self.exhibitors: dict[asyncio.Queue, str] = {}          # /ws/exhibitor clients -> their booth
         self.exhibitor_codes: dict[asyncio.Queue, str] = {}     # the code each exhibitor socket was opened with
+        self.security_viewers: set[asyncio.Queue] = set()       # /ws/security clients receive aggregate alerts only
         self.last: dict | None = None   # the latest snapshot (the exhibitor live API reads it)
         self.feeds: list = []           # feed(now) before every tick: a LEAPS replay (backend/uwb_api.py)
         self._rec_state = None          # the recorder state the last full frame carried
@@ -243,12 +244,18 @@ class DemoStream:
         if self.last is not None:
             _put(q, {**self.last, "type": "full"})
 
+    def join_security(self, q: asyncio.Queue) -> None:
+        self.security_viewers.add(q)
+        if self.last is not None:
+            _put(q, security_frame(self.last))
+
     def fan_out(self, snap: dict) -> None:
-        """Role frames: each attendee gets its own filtered frame, each exhibitor its booth's frame. An exhibitor socket
-        whose code is no longer valid (the codes changed) is told to close with 4403."""
+        """Send whitelisted role frames; security viewers receive only aggregate crowd hotspots."""
         hub = self.hub
         for q, tag in list(self.attendees.items()):
             _put(q, attendee_frame(snap, tag, hub.summary_url(tag)))
+        for q in list(self.security_viewers):
+            _put(q, security_frame(snap))
         ev = snap.get("event") or {}
         for q, booth in list(self.exhibitors.items()):
             code = self.exhibitor_codes.get(q)
@@ -420,6 +427,12 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
     async def demo_lan():
         return lan_info()
 
+    @application.get("/api/demo/security-link")
+    async def demo_security_link(request: Request, token: str | None = None):
+        if not is_organizer(request, token, hub.organizer_token):
+            raise HTTPException(status_code=403, detail=ORGANIZER_ONLY)
+        return {"token": hub.organizer_token}
+
     @application.post("/api/positions/ingest")
     async def positions_ingest(message: IngestMessage):
         hub.ingest(message, stream.clock())
@@ -441,6 +454,19 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
             await _run_both(_until_disconnect(websocket), _pump(websocket, q))
         finally:
             stream.viewers.discard(q)
+
+    @application.websocket("/ws/security")
+    async def security_ws(websocket: WebSocket):
+        if not is_organizer(websocket, websocket.query_params.get("token"), hub.organizer_token):
+            await websocket.close(code=1008)
+            return
+        await websocket.accept()
+        q: asyncio.Queue = asyncio.Queue(maxsize=QUEUE_LEN)
+        stream.join_security(q)
+        try:
+            await _run_both(_until_disconnect(websocket), _pump(websocket, q))
+        finally:
+            stream.security_viewers.discard(q)
 
     @application.post("/api/demo/control")
     async def demo_control(command: DemoControl, request: Request, token: str | None = None):

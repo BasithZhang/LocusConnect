@@ -4,7 +4,7 @@ cd /d "%~dp0"
 
 rem Only this computer can open the dashboard by default. To let phones on the same Wi-Fi connect (the attendee
 rem demo's phone page), remove "rem" from the next line and open http://<this PC's Wi-Fi IP>:8000/ on the phone.
-rem set LOCUSCONNECT_HOST=0.0.0.0
+set LOCUSCONNECT_HOST=0.0.0.0
 if not defined LOCUSCONNECT_HOST set LOCUSCONNECT_HOST=127.0.0.1
 if not defined LOCUSCONNECT_PORT set LOCUSCONNECT_PORT=8000
 

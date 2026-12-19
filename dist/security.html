@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#132A46">
+  <meta name="description" content="Security staff view: building map and aggregate crowd alerts only.">
+  <title>Security Staff</title>
+  <link rel="stylesheet" href="/security.css">
+  <script src="/security.js" defer></script>
+</head>
+<body>
+  <main class="security-shell">
+    <header class="security-header">
+      <div>
+        <a class="back-link" href="/">← LocusConnect</a>
+        <p class="eyebrow">CROWD SAFETY · LIVE SIMULATION</p>
+        <h1>Security Staff</h1>
+        <p class="intro">Building map and crowding signals only. This page never receives or displays individual attendee positions.</p>
+      </div>
+      <div class="security-controls">
+        <span id="security-connection" class="connection" role="status" aria-live="polite">Connecting to the fog node…</span>
+        <div class="button-row">
+          <button type="button" id="security-sound" aria-pressed="false">Enable sound</button>
+          <button type="button" id="security-test" disabled>Test critical signal</button>
+        </div>
+        <span id="security-audio-status" class="audio-status" role="status" aria-live="polite">Sound is off until enabled.</span>
+      </div>
+    </header>
+
+    <section class="summary-row" aria-label="Current crowd status">
+      <article class="summary-card">
+        <span>Monitor mode</span>
+        <strong id="security-mode">—</strong>
+      </article>
+      <article class="summary-card">
+        <span>Current crowd alerts</span>
+        <strong id="security-count">—</strong>
+      </article>
+      <article class="summary-card">
+        <span>Highest level</span>
+        <strong id="security-highest" data-level="unknown">Waiting for data</strong>
+      </article>
+    </section>
+
+    <div class="security-layout">
+      <section class="card map-card" aria-labelledby="map-title">
+        <div class="card-heading">
+          <div>
+            <h2 id="map-title">Building map</h2>
+            <p>Sonar marks show aggregate crowded areas; no person markers are sent to this page.</p>
+          </div>
+          <span id="security-map-legend" class="map-legend"><i aria-hidden="true"></i> Crowd signal</span>
+        </div>
+        <div class="map-wrap">
+          <svg id="security-map" viewBox="0 0 900 700" role="img" aria-labelledby="map-title map-description">
+            <desc id="map-description">Floor plan of the venue. Pulsing sonar rings mark areas where the fog node has detected crowding. There are no individual attendee markers.</desc>
+          </svg>
+        </div>
+        <div class="map-foot"><span><i class="legend-door" aria-hidden="true"></i>Entrance / exit</span><span><i class="legend-booth" aria-hidden="true"></i>Booth</span><span>Open the Organizer page to start or change the simulation.</span></div>
+      </section>
+
+      <aside class="card alerts-card" aria-labelledby="alerts-title">
+        <div class="card-heading">
+          <div>
+            <h2 id="alerts-title">Crowd signals</h2>
+            <p>One entry per active crowded area.</p>
+          </div>
+          <span id="security-status-badge" class="status-badge" data-level="clear">CLEAR</span>
+        </div>
+        <div id="security-alerts" class="alerts-list" aria-live="polite" aria-relevant="additions text">
+          <p class="empty-state">Waiting for crowd data.</p>
+        </div>
+        <div class="level-guide">
+          <h3>Signal levels</h3>
+          <p><span class="level-dot watch"></span><strong>Watch</strong> · alert threshold reached</p>
+          <p><span class="level-dot high"></span><strong>High</strong> · at least 2× threshold</p>
+          <p><span class="level-dot critical"></span><strong>Critical</strong> · at least 3× threshold</p>
+          <p id="security-threshold-note" class="threshold-note">Waiting for the configured threshold.</p>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="disclaimer">
+      <strong>Simulation and decision support only.</strong> Use venue procedures and staff judgment; this is not a certified life-safety system.
+    </footer>
+  </main>
+</body>
+</html>

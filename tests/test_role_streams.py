@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from backend.app import create_app
+from density_sets import RF6
 
 EDGE = (1.3, 2.8)
 
@@ -93,6 +94,27 @@ def test_organizer_snapshot_keeps_everything(client, app, clock):
         step(client, app, clock, {"A": (3.0, 1.5), "B": (6.0, 4.0)}, 0.5)
         snap = receive_until(ws, lambda s: len([t for t in s["tags"] if t["x"] is not None]) == 2)
     assert {"room", "event", "stats", "env", "density"} <= set(snap)
+
+
+def test_ws_security_stream_contains_only_aggregate_alerts(client, app, clock):
+    client.post("/api/demo/control", json={"action": "density", "method": "grid", "threshold": 2})
+    points = {f"person-{i}": point for i, point in enumerate(RF6)}
+    with client.websocket_connect("/ws/security") as ws:
+        step(client, app, clock, points, 5)
+        frame = receive_until(ws, lambda item: bool(item["density"]["alerts"]))
+    alert = frame["density"]["alerts"][0]
+    assert set(alert) == {"id", "x", "y", "people", "density", "booth_id", "since"}
+    assert alert["people"] >= 2
+    assert not ({"tags", "truth", "positions", "feed", "stats"} & set(frame))
+    assert not any(tag in str(frame) for tag in points)
+
+
+def test_ws_security_requires_local_access_or_token(app):
+    remote = TestClient(app, client=("192.0.2.1", 50000))
+    with pytest.raises(WebSocketDisconnect) as error:
+        with remote.websocket_connect("/ws/security") as ws:
+            ws.receive_json()
+    assert error.value.code == 1008
 
 
 def test_exhibitor_socket_closed_when_codes_change(client, app, clock):

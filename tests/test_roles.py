@@ -7,7 +7,7 @@ import pytest
 from backend.attendee import DemoHub, IngestMessage
 from backend.demo_venue import load_venue
 from backend.density_geom import Room
-from backend.roles import attendee_frame, check_code, exhibitor_frame, new_codes, room_view
+from backend.roles import attendee_frame, check_code, exhibitor_frame, new_codes, room_view, security_frame
 from density_sets import RF6
 
 T0 = 1_800_000_000.0
@@ -108,6 +108,17 @@ def test_exhibitor_frame_has_no_positions_or_tags(snap, tmp_path):
     assert not any(f"S{i:03d}" in text for i in range(60))
     assert frame["booth"] == {"id": "edgemind", "name": "EdgeMind AI"}
     assert sorted(r["text"] for r in frame["reviews"]) == ["mine", "nice"] and frame["rating"]["n"] == 2
+
+
+def test_security_frame_contains_only_aggregate_alert_data(snap):
+    frame = security_frame(snap)
+    assert frame["role"] == "security" and frame["density"]["alerts"]
+    assert set(frame) == {"role", "mode", "clock", "density", "booth_names"}
+    assert set(frame["density"]) == {"method", "threshold", "alerts"}
+    assert all(set(alert) == {"id", "x", "y", "people", "density", "booth_id", "since"}
+               for alert in frame["density"]["alerts"])
+    text = json.dumps(frame)
+    assert all(tag["tag"] not in text for tag in snap["tags"])
 
 
 @pytest.mark.parametrize("n,band", [(10, "Quiet"), (25, "Busy"), (60, "Very busy")])
