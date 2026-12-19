@@ -9,7 +9,7 @@
     convergence: 'Participants converge into Zone A, then return. Reference keyframe: 24 s. 48 s repeatable cycle.',
     narrow: 'Three participants gather in the narrow Zone C, then return. Reference keyframe: 24 s. 48 s repeatable cycle.'
   };
-  const pages = { live: 'Live Monitor', experiments: 'Experiments & Results', configuration: 'Configuration' };
+  const pages = { live: 'Live Monitor', experiments: 'Experiments & Results', configuration: 'Configuration', leaps: 'UWB Data Stream' };
   let state = null;
   let streamInstanceId = null;
   const retiredInstances = new Set();

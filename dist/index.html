@@ -8,6 +8,7 @@
   <title>LocusConnect Crowd Monitor · Controlled evaluation</title>
   <link rel="stylesheet" href="styles.css">
   <script src="app.js" defer></script>
+  <script src="leaps.js" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -22,6 +23,7 @@
       <a class="nav-link active" href="#live" data-page="live" aria-current="page"><span class="nav-icon" aria-hidden="true">◎</span>Live Monitor</a>
       <a class="nav-link" href="#experiments" data-page="experiments"><span class="nav-icon" aria-hidden="true">▤</span>Experiments & Results</a>
       <a class="nav-link" href="#configuration" data-page="configuration"><span class="nav-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19.65 9.66 21.78 9.92 21.78 14.08 19.65 14.34 19.06 15.76 20.39 17.45 17.45 20.39 15.76 19.06 14.34 19.65 14.08 21.78 9.92 21.78 9.66 19.65 8.24 19.06 6.55 20.39 3.61 17.45 4.94 15.76 4.35 14.34 2.22 14.08 2.22 9.92 4.35 9.66 4.94 8.24 3.61 6.55 6.55 3.61 8.24 4.94 9.66 4.35 9.92 2.22 14.08 2.22 14.34 4.35 15.76 4.94 17.45 3.61 20.39 6.55 19.06 8.24Z"/><circle cx="12" cy="12" r="3"/></svg></span>Configuration</a>
+      <a class="nav-link" href="#leaps" data-page="leaps"><span class="nav-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5M19.1 4.9c3.9 3.9 3.9 10.3 0 14.2M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><circle cx="12" cy="12" r="2"/></svg></span>UWB Data Stream</a>
     </nav>
     <div class="sidebar-note"><span class="tiny-kicker">GROUP 9 · FOG COMPUTING</span><strong>Small scale.<br>Clearly defined.</strong><p>Five virtual UWB tags.<br>Local processing by design.</p><span class="sidebar-tag">PHASE 2 / LOCAL SIMULATION</span></div>
     <div class="sidebar-footer">Basith · Wira · Jorich<span>NYCU · Fall 2026</span></div>
@@ -34,7 +36,7 @@
     </header>
     <main id="main-content" tabindex="-1">
       <section id="page-live" class="page" aria-labelledby="live-title">
-        <div class="page-heading"><div><div class="eyebrow">POSITION → ZONE → DENSITY</div><h1 id="live-title">Live Monitor</h1><p>Five simulated participants. Three defined monitoring zones.</p></div><span class="page-index">01 / 03</span></div>
+        <div class="page-heading"><div><div class="eyebrow">POSITION → ZONE → DENSITY</div><h1 id="live-title">Live Monitor</h1><p>Five simulated participants. Three defined monitoring zones.</p></div><span class="page-index">01 / 04</span></div>
         <div class="preview-notice"><span class="notice-mark" aria-hidden="true">i</span><span id="connection-notice"><strong>Waiting for the local fog node.</strong> No source frame has arrived. Physical UWB is not connected.</span></div>
 
         <div class="kpi-grid">
@@ -90,7 +92,7 @@
       </section>
 
       <section id="page-experiments" class="page" hidden aria-labelledby="experiments-title">
-        <div class="page-heading"><div><div class="eyebrow">CONTROLLED EVALUATION</div><h1 id="experiments-title">Experiments & Results</h1><p>Twenty reference cases. Measured evidence from completed controlled runs.</p></div><span class="page-index">02 / 03</span></div>
+        <div class="page-heading"><div><div class="eyebrow">CONTROLLED EVALUATION</div><h1 id="experiments-title">Experiments & Results</h1><p>Twenty reference cases. Measured evidence from completed controlled runs.</p></div><span class="page-index">02 / 04</span></div>
         <div class="preview-notice"><span class="notice-mark" aria-hidden="true">i</span><span id="evaluation-notice"><strong>No research experiments have been run.</strong> Simulation playback and engineering checks do not populate research results.</span></div>
         <div class="evaluation-overview"><div class="panel study-brief"><span class="eyebrow">CONTROLLED SIMULATION STUDY</span><h2>20 planned cases.<br>Two reference classes.</h2><div class="study-split"><span><strong>10</strong>normal</span><span><strong>10</strong>congested</span><span><strong>5</strong>tags per case</span></div><p>Clean known positions define each reference. Controlled noise and delay apply only to their declared evaluation cases.</p><span class="badge neutral" id="evaluation-executed">0 / 20 executed</span><div class="evaluation-controls"><button class="button primary" id="evaluation-start" type="button" disabled>Run controlled evaluation</button><button class="button" id="evaluation-cancel" type="button" disabled>Cancel run</button></div><p class="evaluation-guidance">Keep the threshold events panel visible during the run (about 2½ minutes). Navigating, scrolling away, or hiding this tab can count as missing or late alert acknowledgements.</p><p id="evaluation-status" class="evaluation-status" role="status" aria-live="polite">Awaiting a registered live viewer.</p></div><div class="panel target-panel"><h2>HW3 targets</h2><div class="target-line"><span class="target-number">≥90%</span><div><strong>Classification accuracy</strong><p>Across at least 20 controlled cases, with ≥10 per reference class.</p></div></div><div class="target-line"><span class="target-number">≤2 s</span><div><strong>Visible alert response</strong><p>For ≥90% of ground-truth threshold crossings, timed from backend receipt. Late or missing alerts fail.</p></div></div><div class="target-foot" id="evaluation-targets">Targets only · Achieved values: Not run yet</div></div></div>
         <section class="panel" aria-labelledby="metrics-title"><div class="panel-header"><div><h2 id="metrics-title">Performance measurements</h2><p id="metrics-subtitle">Research results remain empty until actual controlled runs</p></div><span class="badge neutral" id="evaluation-result-badge">Not run yet</span></div><div class="metric-grid"><div><span>Classification accuracy</span><strong id="metric-accuracy-value">—</strong><small id="metric-accuracy">Not run yet · n = 0 cases</small></div><div><span>Detection recall</span><strong id="metric-recall-value">—</strong><small id="metric-recall-detail">Not run yet · TP + FN = 0</small></div><div><span>False-alert rate</span><strong id="metric-false-alert-value">—</strong><small id="metric-false-alert-detail">Not run yet · FP + TN = 0</small></div><div><span>Density MAE</span><strong id="metric-density-value">—</strong><small id="metric-density-detail">Not run yet · participants/m²</small></div><div><span>Alert response</span><strong id="metric-alert-value">—</strong><small id="metric-alert-detail">Not run yet · 0 crossing events</small></div><div><span>Confusion counts</span><strong id="metric-confusion-value" class="confusion-placeholder">TP — &nbsp; FP —<br>TN — &nbsp; FN —</strong><small id="metric-confusion-detail">Not run yet · no observed labels</small></div></div><div class="evaluation-evidence" id="evaluation-evidence" hidden><p>Completed run: <strong id="evaluation-run-id">—</strong><br><time id="evaluation-run-date">—</time></p><p id="evaluation-hashes"></p><p id="evaluation-latency-detail"></p><div id="evaluation-artifacts" class="evaluation-artifacts" aria-label="Run artifacts"></div></div><details class="metric-definitions"><summary>Measurement definitions and denominators</summary><div><p><strong>Case classification:</strong> positive when any zone exceeds the experimental threshold at its planned observation point. Normal and congested describe only this experimental rule.</p><p><strong>Accuracy</strong> = (TP + TN) / all cases. <strong>Recall</strong> = TP / (TP + FN). <strong>False-alert rate</strong> = FP / (FP + TN). Undefined rates will be N/A.</p><p><strong>Density MAE:</strong> mean |observed density − clean reference density| over declared zone-frame pairs. Report the number of pairs separately from test-case count.</p><p><strong>Alert target:</strong> crossings with a displayed alert within 2 s / all ground-truth crossings. Missing and late alerts remain in the denominator. Two browser animation frames precede acknowledgement; the backend's own monotonic receipt clock measures latency. This is a visible-render proxy, not certified physical paint or perception.</p></div></details></section>
@@ -98,11 +100,172 @@
       </section>
 
       <section id="page-configuration" class="page" hidden aria-labelledby="configuration-title">
-        <div class="page-heading"><div><div class="eyebrow">WORKING DESIGN BASELINE</div><h1 id="configuration-title">Configuration</h1><p>Explicit geometry, units, and experimental assumptions.</p></div><span class="page-index">03 / 03</span></div>
+        <div class="page-heading"><div><div class="eyebrow">WORKING DESIGN BASELINE</div><h1 id="configuration-title">Configuration</h1><p>Explicit geometry, units, and experimental assumptions.</p></div><span class="page-index">03 / 04</span></div>
         <div class="config-grid"><section class="panel geometry-panel"><div class="panel-header"><div><h2>Room & monitoring zones</h2><p>12 m wide × 6 m high · 72 m² · XY schematic</p></div><span class="badge neutral">Fixed preset</span></div><div class="geometry-strip" aria-label="Relative widths of zones A, B, and C"><div class="geometry-A">A<span>4 × 6 m</span></div><div class="geometry-B">B<span>6 × 6 m</span></div><div class="geometry-C">C<span>2 × 6 m</span></div></div><div class="table-scroll"><table class="geometry-table"><thead><tr><th scope="col">Zone</th><th scope="col">X bounds (m)</th><th scope="col">Y bounds (m)</th><th scope="col">Area</th></tr></thead><tbody><tr><td><strong>A</strong></td><td>0 ≤ x &lt; 4</td><td>0 ≤ y &lt; 6</td><td>24 m²</td></tr><tr><td><strong>B</strong></td><td>4 ≤ x &lt; 10</td><td>0 ≤ y &lt; 6</td><td>36 m²</td></tr><tr><td><strong>C</strong></td><td>10 ≤ x &lt; 12</td><td>0 ≤ y &lt; 6</td><td>12 m²</td></tr></tbody></table></div><div class="config-copy"><strong>One position. One zone.</strong><p>Left and top edges are inclusive; right and bottom edges are exclusive. x = 4 belongs to B; x = 10 belongs to C. x = 12 or y = 6 is outside. Missing or invalid coordinates are reported separately.</p><p>Origin: top-left. x increases rightward; y increases downward. D = occupancy / area, in participants/m².</p></div></section>
           <section class="panel threshold-panel"><div class="panel-header"><div><h2>Experimental threshold</h2><p>Applied by the local fog node</p></div><span class="mini-label">SIMULATION</span></div><form id="threshold-form" novalidate><label for="threshold-input">Density threshold <span>(participants/m²)</span></label><div class="threshold-input-row"><span aria-hidden="true">D &gt;</span><input id="threshold-input" name="threshold" type="number" inputmode="decimal" min="0.01" max="0.50" step="0.01" placeholder="Awaiting backend" disabled aria-describedby="threshold-help threshold-feedback" required></div><p id="threshold-help">Strictly greater than, using unrounded values. Equality does not exceed the threshold.</p><button id="threshold-submit" type="submit" class="button primary" disabled>Apply & reset simulation</button><p id="threshold-feedback" class="form-feedback" role="status">Awaiting backend threshold. A fresh stream is required to apply changes.</p></form><div class="config-warning">This value exercises a five-tag prototype. It is not a real-world safety limit.</div><p class="config-small">Applying a threshold resets backend time and clears simulation events. Initial zone states are recalculated without adding movement events. The planned test catalog stays at its stated 0.10 baseline.</p></section></div>
         <section class="panel pipeline-panel"><div class="panel-header"><div><h2>Local simulation pipeline</h2><p>Python source → fog processing → received dashboard state</p></div><span class="badge neutral" id="pipeline-status">Awaiting connection</span></div><div class="pipeline"><div><span class="pipeline-step">01</span><strong>Position simulator</strong><p>5 anonymous tag IDs<br>XY coordinates + timestamps</p></div><span class="pipeline-arrow" aria-hidden="true">→</span><div><span class="pipeline-step">02</span><strong>Local Python fog node</strong><p>Validate → assign zones<br>Calculate density → detect transitions</p></div><span class="pipeline-arrow" aria-hidden="true">→</span><div><span class="pipeline-step">03</span><strong>Web dashboard</strong><p>Render received state<br>Show positions, density, and alerts</p></div></div><div class="pipeline-foot"><strong>Backend owns calculated state.</strong> The dashboard renders received snapshots. The Python fog node assigns zones, calculates density, and detects threshold transitions.</div></section>
         <div class="config-grid config-lower"><section class="panel settings-panel"><div class="panel-header"><div><h2>Simulation settings</h2><p>Repeatable Python source</p></div></div><dl class="settings-list"><div><dt>Update interval</dt><dd>500 ms / 2 Hz</dd></div><div><dt>Deterministic demo seed</dt><dd>9</dd></div><div><dt>Demo scenario cycle</dt><dd>48 simulated seconds</dd></div><div><dt>Demo reference keyframe</dt><dd>24 simulated seconds</dd></div><div><dt>Position noise</dt><dd>N09 / C09 only · Gaussian σ 0.05 m</dd></div><div><dt>Source delay</dt><dd>N10 / C10 only · uniform 0.10–0.35 s</dd></div><div><dt>Default demo</dt><dd>Clean positions · no injected delay</dd></div><div><dt>Physical UWB adapter</dt><dd>Conditional · unavailable</dd></div></dl></section><section class="panel privacy-panel"><div class="panel-header"><div><h2>Scope & privacy</h2><p>A controlled five-tag research prototype</p></div></div><div class="config-copy"><p>Only the five represented participants contribute to density. No camera feed, personal identities, or biometric data.</p><p>Processing runs on the local fog node. Demo state is held in memory; controlled evaluation saves anonymous trajectories and reproducible run artifacts on this machine.</p><p>Physical LocusConnect access remains unconfirmed. Simulation-only evaluation is the baseline; it cannot validate radio positioning accuracy or actual crowd safety.</p><p class="scope-final">DBSCAN remains optional. It is not part of this controlled evaluation.</p></div></section></div>
+      </section>
+      <section id="page-leaps" class="page" hidden aria-labelledby="leaps-title">
+        <div class="page-heading">
+          <div>
+            <div class="eyebrow">MQTT → EXTRACT → STREAM</div>
+            <h1 id="leaps-title">UWB Data Stream</h1>
+            <p>Live tag coordinates extracted from the local LEAPS Mosquitto broker.</p>
+          </div>
+          <span class="page-index">04 / 04</span>
+        </div>
+
+        <div class="preview-notice" id="leaps-notice">
+          <span class="notice-mark" aria-hidden="true">i</span>
+          <span id="leaps-notice-text"><strong>Connecting to LEAPS MQTT broker.</strong> Waiting for live uplink packets from <code>leaps/+/node/uplink/location/+</code>.</span>
+        </div>
+
+        <div class="kpi-grid">
+          <article class="kpi" id="leaps-kpi-mqtt-card">
+            <div class="kpi-label">MQTT broker <span class="kpi-glyph" aria-hidden="true">◎</span></div>
+            <div class="kpi-number leaps-kpi-status" id="leaps-kpi-mqtt">Offline</div>
+            <span class="kpi-foot" id="leaps-kpi-broker">mqtt://localhost:1883</span>
+          </article>
+          <article class="kpi">
+            <div class="kpi-label">Active tags <span class="kpi-glyph" aria-hidden="true">◉</span></div>
+            <div class="kpi-number" id="leaps-kpi-tags">0<small>detected</small></div>
+            <span class="kpi-foot" id="leaps-kpi-network">Network filter: +</span>
+          </article>
+          <article class="kpi">
+            <div class="kpi-label">Known anchors <span class="kpi-glyph" aria-hidden="true">△</span></div>
+            <div class="kpi-number" id="leaps-kpi-anchors">0<small>anchors</small></div>
+            <span class="kpi-foot">From MQTT config / LEAPS Center</span>
+          </article>
+          <article class="kpi">
+            <div class="kpi-label">Extracted packets <svg class="kpi-glyph ui-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m4 12 8-8M4 4h8v8"/></svg></div>
+            <div class="kpi-number" id="leaps-kpi-packets">0<small id="leaps-kpi-rate">0.0 Hz</small></div>
+            <span class="kpi-foot">Rolling buffer · up to 500 packets</span>
+          </article>
+        </div>
+
+        <div class="monitor-layout">
+          <article class="panel map-panel">
+            <div class="panel-header">
+              <div>
+                <h2>2D UWB position view</h2>
+                <p>Live coordinates &amp; motion trail · meters</p>
+              </div>
+              <span class="badge neutral" id="leaps-stream-badge">Waiting</span>
+            </div>
+            <div class="leaps-map-wrap">
+              <canvas id="leaps-map-canvas" class="leaps-map-canvas" width="760" height="440" aria-label="2D UWB anchor and tag position plot"></canvas>
+            </div>
+            <div class="map-legend">
+              <span><i class="legend-dot blue"></i>Live UWB tag</span>
+              <span><i class="legend-triangle teal-tri"></i>Anchor</span>
+              <span><i class="legend-triangle amber-tri"></i>Initiator anchor</span>
+              <span><i class="legend-line blue-line"></i>Motion trail</span>
+            </div>
+            <div class="tag-detail" id="leaps-selected-detail">Awaiting live UWB tag coordinates from MQTT.</div>
+            <div class="playback-controls leaps-actions">
+              <div class="playback-buttons">
+                <button class="button primary" id="leaps-pause-btn" type="button">Pause stream</button>
+                <button class="button" id="leaps-clear-btn" type="button">Clear log</button>
+                <a class="button" id="leaps-export-btn" href="/api/leaps/export.csv">Export CSV</a>
+                <button class="button" id="leaps-copy-btn" type="button">Copy latest JSON</button>
+              </div>
+              <div class="elapsed">
+                <span>Buffer</span>
+                <output id="leaps-buffer-count">0</output>
+              </div>
+            </div>
+          </article>
+
+          <aside class="zone-panel panel" aria-label="Extracted tag positions">
+            <div class="panel-header">
+              <div>
+                <h2>Extracted tag positions</h2>
+                <p>Real-time MQTT uplink telemetry</p>
+              </div>
+              <span class="mini-label">LIVE UWB</span>
+            </div>
+            <div id="leaps-tag-cards" class="zone-cards leaps-tag-cards">
+              <div class="empty-events"><strong>No tags detected yet</strong><p>Waiting for packets on <code>leaps/+/node/uplink/location/+</code>.</p></div>
+            </div>
+            <details class="leaps-broker-details">
+              <summary>Broker connection settings</summary>
+              <form id="leaps-broker-form" class="leaps-broker-form">
+                <div class="leaps-form-row">
+                  <label for="leaps-cfg-host">Host</label>
+                  <input id="leaps-cfg-host" type="text" value="localhost" required>
+                </div>
+                <div class="leaps-form-row leaps-form-split">
+                  <div>
+                    <label for="leaps-cfg-port">Port</label>
+                    <input id="leaps-cfg-port" type="number" min="1" max="65535" value="1883" required>
+                  </div>
+                  <div>
+                    <label for="leaps-cfg-net">Network ID</label>
+                    <input id="leaps-cfg-net" type="text" value="+" placeholder="+ or 0fff">
+                  </div>
+                </div>
+                <div class="leaps-form-row leaps-form-split">
+                  <div>
+                    <label for="leaps-cfg-user">Username</label>
+                    <input id="leaps-cfg-user" type="text" value="leaps">
+                  </div>
+                  <div>
+                    <label for="leaps-cfg-pass">Password</label>
+                    <input id="leaps-cfg-pass" type="password" value="leaps">
+                  </div>
+                </div>
+                <button class="button primary leaps-apply-btn" type="submit">Apply &amp; reconnect</button>
+                <p class="form-feedback" id="leaps-cfg-feedback" role="status"></p>
+              </form>
+            </details>
+          </aside>
+        </div>
+
+        <section class="panel events-panel leaps-stream-panel" aria-labelledby="leaps-stream-title">
+          <div class="panel-header leaps-stream-header">
+            <div>
+              <h2 id="leaps-stream-title">Live data stream</h2>
+              <p>Newest extracted tag position packets from MQTT</p>
+            </div>
+            <div class="leaps-stream-controls">
+              <select id="leaps-tag-filter" aria-label="Filter stream by tag">
+                <option value="ALL">All tags</option>
+              </select>
+              <label class="leaps-check"><input type="checkbox" id="leaps-show-raw"> Raw MQTT JSON</label>
+              <label class="leaps-check"><input type="checkbox" id="leaps-auto-scroll" checked> Auto-scroll</label>
+              <span class="badge neutral" id="leaps-row-count">0 rows</span>
+            </div>
+          </div>
+          <div class="table-scroll leaps-table-scroll" id="leaps-table-wrap">
+            <table class="test-table leaps-stream-table">
+              <thead>
+                <tr>
+                  <th scope="col">#</th>
+                  <th scope="col">Time</th>
+                  <th scope="col">Tag</th>
+                  <th scope="col">X (m)</th>
+                  <th scope="col">Y (m)</th>
+                  <th scope="col">Z (m)</th>
+                  <th scope="col">Quality</th>
+                  <th scope="col">Hz</th>
+                  <th scope="col" id="leaps-raw-head" hidden>Raw payload</th>
+                </tr>
+              </thead>
+              <tbody id="leaps-stream-body">
+                <tr><td colspan="9" class="leaps-empty-row">Waiting for live MQTT packets on leaps/+/node/uplink/location/+ …</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <div class="provenance" aria-label="LEAPS stream provenance">
+          <span><i class="status-dot blue-dot" aria-hidden="true"></i>Source: <strong>LEAPS Mosquitto MQTT</strong></span>
+          <span>Topic: <strong id="leaps-prov-topic">leaps/+/node/uplink/location/+</strong></span>
+          <span>Latest JSON: <strong><a href="/api/leaps/latest" target="_blank" rel="noopener">/api/leaps/latest</a></strong></span>
+          <span>SSE Stream: <strong><a href="/api/leaps/stream" target="_blank" rel="noopener">/api/leaps/stream</a></strong></span>
+          <span>State: <strong><a href="/api/leaps/state" target="_blank" rel="noopener">/api/leaps/state</a></strong></span>
+        </div>
       </section>
       <footer class="workspace-footer"><span>LocusConnect Crowd Monitor <span class="footer-divider">/</span> Group 9</span><span id="research-footer">Local simulation · No completed research run recorded</span></footer>
     </main>
