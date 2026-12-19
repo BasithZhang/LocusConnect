@@ -42,7 +42,8 @@ def _cli_arg(argv: list[str], name: str) -> str | None:
     return None
 
 
-def organizer_banner(token: str, argv: list[str] | None = None, env: dict | None = None) -> str:
+def organizer_banner(token: str, argv: list[str] | None = None, env: dict | None = None,
+                     staff_token: str | None = None) -> str:
     """The console lines that give the organizer link (with its token) for this server start."""
     argv = sys.argv if argv is None else argv
     env = os.environ if env is None else env
@@ -51,8 +52,8 @@ def organizer_banner(token: str, argv: list[str] | None = None, env: dict | None
     lines = [f"Organizer (this computer, no token needed): http://127.0.0.1:{port}/#demo"]
     remote = "<this computer's Wi-Fi IP>" if host in ("0.0.0.0", "::") else host
     lines.append(f"Organizer from another device: http://{remote}:{port}/?token={token}#demo")
-    lines.append(f"Security staff (this computer): http://127.0.0.1:{port}/security.html")
-    lines.append(f"Security staff from another device: http://{remote}:{port}/security.html?token={token}")
+    if staff_token:
+        lines.append(f"Security staff (their own link, crowded spots only): http://{remote}:{port}/security.html?token={staff_token}")
     if host in ("127.0.0.1", "localhost", "::1"):
         lines.append("  (the server listens on this computer only; set LOCUSCONNECT_HOST=0.0.0.0 for other devices)")
     return "\n".join(lines)
@@ -169,7 +170,7 @@ def register_roles(application: FastAPI, hub: DemoHub, stream: DemoStream) -> No
     @application.get("/api/demo/links")
     async def demo_links(request: Request, token: str | None = None):
         organizer_gate(request, token)
-        return {"attendee": "/phone.html",
+        return {"attendee": "/phone.html", "staff": f"/security.html?token={hub.staff_token}",
                 "exhibitors": [{"booth_id": b, "name": n, "code": hub.codes[b],
                                 "path": f"/exhibitor?booth={b}&code={hub.codes[b]}"} for b, n in names().items()]}
 

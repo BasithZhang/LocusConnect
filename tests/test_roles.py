@@ -113,10 +113,11 @@ def test_exhibitor_frame_has_no_positions_or_tags(snap, tmp_path):
 def test_security_frame_contains_only_aggregate_alert_data(snap):
     frame = security_frame(snap)
     assert frame["role"] == "security" and frame["density"]["alerts"]
-    assert set(frame) == {"role", "mode", "clock", "density", "booth_names"}
-    assert set(frame["density"]) == {"method", "threshold", "alerts"}
-    assert all(set(alert) == {"id", "x", "y", "people", "density", "booth_id", "since"}
+    assert set(frame) == {"role", "mode", "clock", "speed", "layout", "act_after_s", "density", "room", "air", "log"}
+    assert set(frame["density"]) == {"threshold", "alerts"}
+    assert all(set(alert) == {"id", "x", "y", "people", "density", "where", "where_kind", "since", "for_s", "level", "staff", "exit"}
                for alert in frame["density"]["alerts"])
+    assert all(a["x"] % 0.25 == 0 and a["y"] % 0.25 == 0 for a in frame["density"]["alerts"])
     text = json.dumps(frame)
     assert all(tag["tag"] not in text for tag in snap["tags"])
 

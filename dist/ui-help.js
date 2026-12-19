@@ -1,7 +1,7 @@
 /* How-to hints, tooltips and a plain-language glossary, shared by every page. Load last. */
 (() => {
   'use strict';
-  const PAGES = ['demo', 'exhibitor', 'attendee', 'venue', 'insights', 'operations', 'companion', 'portal', 'live', 'experiments',
+  const PAGES = ['demo', 'exhibitor', 'attendee', 'staff', 'venue', 'insights', 'operations', 'companion', 'portal', 'live', 'experiments',
     'density', 'configuration', 'phone', 'exhibitor-app', 'report'];
 
   const GLOSSARY = {
@@ -31,6 +31,7 @@
     demo: 'Pick a mode, then walk into a booth. Choose a density Method and an Alert at level in the Density tab; a crowded spot gets a red outline and a Live feed item. In Simulation, Speed fast-forwards the crowd (×2 to ×10) and Stop & analyse ends the run and shows its bottlenecks and layout suggestions. Press End event to build the event, booth and personal reports; Reset also ends the event and keeps them.',
     exhibitor: 'Pick a booth to preview its exhibitor app, then give the exhibitor its QR code; each booth has its own private code.',
     attendee: 'Pick a person to preview their phone. The UWB noise switch here changes the whole room, as on the Organizer page.',
+    staff: 'Give staff the QR code. A new crowded spot says Look; one still crowded after 30 s says Act. When staff press "I\'m going", the Organizer page shows who.',
     phone: 'Pick who you are. The map shows only you; Room tells you how busy and how fresh the room is, and where crowds are.',
     'exhibitor-app': 'These are your booth\'s numbers, live. When the organizer ends the event, your booth report appears under Reports.',
     venue: 'Choose a location and crowd behaviour, read the Plan tab, then open Live run and press Start to replay the crowd. Click a zone to see its numbers.',

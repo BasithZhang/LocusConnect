@@ -40,6 +40,7 @@ from backend.report_archive import ReportArchive, person_key
 from backend.sim_clock import SimClock
 from backend.talks import SIM_CLOCK_SPEED, timetable_of
 from backend.roles import new_codes, room_view
+from backend.staff import StaffDesk
 from backend.reports import booth_report, event_report, find_private, person_report, photo_uris
 from backend.presence import PresenceEvent, PresenceTracker, Visit
 
@@ -209,6 +210,8 @@ class DemoHub:
         self.archive = ReportArchive(self.root)
         self.codes: dict[str, str] = new_codes(b.id for b in venue.booths)   # exhibitor codes, per server start
         self.organizer_token: str = secrets.token_urlsafe(18)   # organizer routes from the network, per server start
+        self.staff_token: str = secrets.token_urlsafe(18)       # the Security staff page only: opens nothing else
+        self.staff = StaffDesk()               # alert levels and who is dealing with each alert
         self._summary_secret: bytes | None = None                # personal-summary link keys; see _secret()
         self._items: dict[str, list[dict]] = {}   # booth -> visible reviews and photos this event (per frame)
         self.ach: float = ACH_DEFAULT          # ventilation (air changes per hour): a room property, kept across Reset
@@ -1026,7 +1029,7 @@ class DemoHub:
                         "density": round(h.density, 2), "outline": [[r3(x), r3(y)] for x, y in h.outline],
                         "booth_id": nearest_booth(v, h.x, h.y), "since": since, "where": where, "where_kind": kind,
                         "for_s": round(max(0.0, now - since), 1) if since is not None else 0.0})
-        return out
+        return self.staff.annotate((self.mode, self._st.event_id, getattr(self, "venue_rev", 0)), out, now)
 
     def _density(self, now: float) -> dict:
         st, v = self._st, self.venue

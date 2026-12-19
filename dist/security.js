@@ -1,359 +1,313 @@
-// Standalone security page: its WebSocket receives aggregate crowd hotspots only.
+// The Security staff page. Its WebSocket (/ws/security) carries crowded spots as totals only: never a person's position
+// or tag id (backend/roles.py, security_frame). Levels come from the server: "look" for a new alert, "act" once the
+// spot has stayed crowded (backend/staff.py). Staff answer an alert here and the organizer sees who is going.
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
   const NS = 'http://www.w3.org/2000/svg';
-  const LEVEL = {
-    watch: { rank: 1, label: 'Watch', symbol: '!', tones: [[660, 0, 0.16]] },
-    high: { rank: 2, label: 'High', symbol: '!!', tones: [[990, 0, 0.14], [990, 0.24, 0.14]] },
-    critical: { rank: 3, label: 'Critical', symbol: '!!!', tones: [[1320, 0, 0.14], [1110, 0.2, 0.14], [1320, 0.4, 0.22]] },
-  };
-  const canvas = $('security-map');
-  const alertsRoot = $('security-alerts');
-  let venue = null;
-  let socket = null;
-  let audio = null;
-  let soundOn = false;
-  let activeAlarmLevel = null;
-  let alarmTimer = null;
-  let hasSnapshot = false;
+  const token = new URLSearchParams(location.search).get('token');
+  const withToken = path => token ? path + '?token=' + encodeURIComponent(token) : path;
+  const NAME_KEY = 'locusconnect-staff-name';
+  const LEVEL = { look: 'Look', act: 'Act' };
+  const TONES = { look: [[660, 0, 0.18]], act: [[1320, 0, 0.14], [1110, 0.2, 0.14], [1320, 0.4, 0.22]] };
+  const ALARM_EVERY_MS = 3000;
+  const ZOOM_M = 40;            // on a big venue "Map" zooms to this many metres
+
+  let venue = null, venueRev = null, venueLoading = false, metrics = null;
+  let frame = null, zoomId = null;
+  let audio = null, soundOn = false, alarmTimer = null;
+  let levels = null;            // alert id -> level as last heard (null before the first frame: no sound for old alerts)
   let reconnectDelay = 1000;
-  let reconnectTimer = null;
-  let previousAlerts = new Map();
-  let alertSignature = '';
-  let sonarSignature = '';
 
-  const svg = (tag, attrs, parent, text) => {
-    const node = document.createElementNS(NS, tag);
-    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
-    if (text !== undefined) node.textContent = text;
-    if (parent) parent.append(node);
-    return node;
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
   };
-
-  function levelFor(alert, threshold) {
-    const density = Number(alert.density);
-    if (!Number.isFinite(density) || !Number.isFinite(threshold) || threshold <= 0) return 'watch';
-    const ratio = density / threshold;
-    return ratio >= 3 ? 'critical' : ratio >= 2 ? 'high' : 'watch';
+  const svg = (tag, attrs) => {
+    const n = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    return n;
+  };
+  const setText = (n, t) => { if (n.textContent !== t) n.textContent = t; };
+  const fin = v => typeof v === 'number' && Number.isFinite(v);
+  const dur = s => {
+    s = Math.max(0, Math.round(s || 0));
+    return s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + String(s % 60).padStart(2, '0') + ' s';
+  };
+  const clock = t => fin(t) ? new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+  const place = a => (a.where_kind === 'booth' ? 'Near ' : '') + (a.where || 'Open floor');
+  function message(text) {
+    const m = $('security-message');
+    m.hidden = !text;
+    setText(m, text || '');
   }
 
-  function mapScale() {
-    const room = venue.room;
-    const pad = 36;
-    const scale = Math.min((900 - pad * 2) / room.width, (700 - pad * 2) / room.depth);
-    return {
-      scale,
-      x: (900 - room.width * scale) / 2,
-      y: (700 - room.depth * scale) / 2,
-    };
-  }
-
-  function mapPoint(x, y) {
-    const s = mapScale();
-    return [s.x + x * s.scale, s.y + y * s.scale];
-  }
-
-  function mapRect(values, cls, parent, label) {
-    if (!Array.isArray(values) || values.length !== 4 || !values.every(Number.isFinite)) return;
-    const s = mapScale();
-    const [x0, y0, x1, y1] = values;
-    const x = s.x + x0 * s.scale, y = s.y + y0 * s.scale;
-    const width = (x1 - x0) * s.scale, height = (y1 - y0) * s.scale;
-    svg('rect', { x, y, width, height, class: cls }, parent);
-    if (label && width > 35 && height > 18) {
-      svg('text', { x: x + width / 2, y: y + height / 2, class: 'map-label' }, parent, label);
-    }
-  }
-
-  function drawMap() {
-    if (!venue) return;
-    const s = mapScale();
-    const floor = document.createDocumentFragment();
-    svg('rect', { x: s.x, y: s.y, width: venue.room.width * s.scale, height: venue.room.depth * s.scale, class: 'map-floor' }, floor);
-    for (let x = 1; x < venue.room.width; x++) {
-      const p1 = mapPoint(x, 0), p2 = mapPoint(x, venue.room.depth);
-      svg('line', { x1: p1[0], y1: p1[1], x2: p2[0], y2: p2[1], class: 'map-grid' }, floor);
-    }
-    for (let y = 1; y < venue.room.depth; y++) {
-      const p1 = mapPoint(0, y), p2 = mapPoint(venue.room.width, y);
-      svg('line', { x1: p1[0], y1: p1[1], x2: p2[0], y2: p2[1], class: 'map-grid' }, floor);
-    }
-    for (const booth of venue.booths || []) {
-      mapRect(booth.area, 'map-booth-area', floor);
-      mapRect(booth.table, 'map-booth-table', floor, booth.name);
-    }
-    for (const block of venue.blocks || []) mapRect(block, 'map-obstacle', floor);
-    for (const door of venue.doors || []) {
-      const [x0, y0, x1, y1] = door.segment || [];
-      if (![x0, y0, x1, y1].every(Number.isFinite)) continue;
-      const a = mapPoint(x0, y0), b = mapPoint(x1, y1);
-      svg('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], class: 'map-door' }, floor);
-    }
-    const alertLayer = svg('g', { id: 'security-sonar-layer' }, floor);
-    canvas.replaceChildren(floor);
-    canvas.setAttribute('viewBox', '0 0 900 700');
-    renderSonar(alertLayer, window.securitySnapshot || null);
-  }
-
-  function locationName(alert, snapshot) {
-    const names = snapshot.booth_names || {};
-    if (alert.booth_id && names[alert.booth_id]) return 'Near ' + names[alert.booth_id];
-    return 'Open floor area';
-  }
-
-  function signal(level) {
-    if (!soundOn || !audio) return;
-    for (const [frequency, offset, duration] of LEVEL[level].tones) {
-      const start = audio.currentTime + offset;
-      const oscillator = audio.createOscillator();
-      const gain = audio.createGain();
-      oscillator.type = 'sine';
-      oscillator.frequency.value = frequency;
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(0.16, start + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-      oscillator.connect(gain);
-      gain.connect(audio.destination);
-      oscillator.start(start);
-      oscillator.stop(start + duration + 0.01);
-    }
-  }
-
-  function syncAlarm(level) {
-    activeAlarmLevel = level;
-    if (!soundOn || !audio || !activeAlarmLevel) {
-      if (alarmTimer) clearInterval(alarmTimer);
-      alarmTimer = null;
-      return;
-    }
-    if (!alarmTimer) {
-      signal(activeAlarmLevel);
-      alarmTimer = setInterval(() => {
-        if (soundOn && activeAlarmLevel) signal(activeAlarmLevel);
-      }, 1000);
-    }
-  }
-
-  async function toggleSound() {
-    if (soundOn) {
-      soundOn = false;
-      syncAlarm(activeAlarmLevel);
-      $('security-sound').setAttribute('aria-pressed', 'false');
-      $('security-sound').textContent = 'Enable sound';
-      $('security-test').disabled = true;
-      $('security-audio-status').textContent = 'Sound muted. Visual sonar alerts remain active.';
-      return;
-    }
-    const Audio = window.AudioContext || window.webkitAudioContext;
-    if (!Audio) {
-      $('security-audio-status').textContent = 'Audio is not supported in this browser; visual alerts remain active.';
-      return;
-    }
+  // ------------------------------------------------------------ map (the phone's drawing code, so every layout works)
+  let box = [0, 0, 900, 700];
+  async function loadVenue(rev) {
+    if (venueLoading) return;
+    venueLoading = true;
     try {
-      audio = audio || new Audio();
-      await audio.resume();
-      soundOn = true;
-      $('security-sound').setAttribute('aria-pressed', 'true');
-      $('security-sound').textContent = 'Mute sound';
-      $('security-test').disabled = false;
-      const active = [...previousAlerts.values()].sort((a, b) => LEVEL[b].rank - LEVEL[a].rank)[0];
-      syncAlarm(active || null);
-      $('security-audio-status').textContent = active
-        ? 'Sound enabled; repeating the highest active alert until all areas clear.'
-        : 'Sound enabled; alerts will repeat until all areas clear.';
-    } catch (error) {
-      $('security-audio-status').textContent = 'Could not enable audio: ' + error.message;
-    }
+      const r = await fetch('/api/demo/venue');
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      venue = await r.json();
+      metrics = window.LocusMiniMap.metrics(venue);
+      $('security-floor').innerHTML = window.LocusMiniMap.floor(venue, metrics) + window.LocusMiniMap.booths(venue, metrics);
+      venueRev = rev;
+      zoomId = null;
+      setView();
+      renderMarks();
+    } catch (e) {           // the next frame (twice a second) tries again
+      setText($('map-title'), 'Venue map (not loaded yet)');
+      await new Promise(done => setTimeout(done, 3000));
+      return;
+    } finally { venueLoading = false; }
+    setText($('map-title'), 'Venue map');
   }
-
-  function createAlertCard(alert, level, snapshot) {
-    const article = document.createElement('article');
-    article.className = 'alert-item';
-    article.dataset.level = level;
-    article.dataset.alertId = String(alert.id);
-    const heading = document.createElement('div');
-    heading.className = 'alert-heading';
-    const badge = document.createElement('span');
-    badge.className = 'alert-level';
-    badge.textContent = LEVEL[level].label.toUpperCase();
-    const place = document.createElement('strong');
-    place.dataset.field = 'place';
-    heading.append(badge, place);
-    const details = document.createElement('p');
-    details.className = 'alert-details';
-    const count = document.createElement('span');
-    count.dataset.field = 'count';
-    const density = document.createElement('span');
-    density.dataset.field = 'density';
-    details.append(count, document.createTextNode(' · '), density);
-    article.append(heading, details);
-    updateAlertCard(article, alert, snapshot);
-    return article;
+  function setView() {
+    if (!metrics) return;
+    const a = frame && frame.density.alerts.find(x => x.id === zoomId);
+    const near = !!a && metrics.big;
+    box = near ? window.LocusMiniMap.windowBox(metrics, a.x, a.y, ZOOM_M) : window.LocusMiniMap.wholeBox(metrics);
+    $('security-map').setAttribute('viewBox', box.join(' '));
+    $('security-whole').hidden = !near;
   }
-
-  function updateAlertCard(card, alert, snapshot) {
-    card.querySelector('[data-field=place]').textContent = locationName(alert, snapshot);
-    card.querySelector('[data-field=count]').textContent = (alert.people | 0) + ' people';
-    card.querySelector('[data-field=density]').textContent = Number.isFinite(Number(alert.density))
-      ? Number(alert.density).toFixed(1) + ' people/m²' : 'Density unavailable';
+  function showOnMap(id) {
+    zoomId = id;
+    setView();
+    renderMarks();
+    $('security-map').scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
-
-  function renderCards(snapshot, alerts, levels) {
-    const signature = alerts.map(a => a.id + ':' + levels.get(a.id)).join('|');
-    if (signature !== alertSignature) {
-      alertSignature = signature;
-      if (!alerts.length) {
-        const empty = document.createElement('p');
-        empty.className = 'empty-state';
-        empty.textContent = 'No active crowded areas.';
-        alertsRoot.replaceChildren(empty);
-      } else {
-        alertsRoot.replaceChildren(...alerts.map(alert => createAlertCard(alert, levels.get(alert.id), snapshot)));
-      }
-    }
-    for (const alert of alerts) {
-      const card = [...alertsRoot.children].find(node => node.dataset.alertId === String(alert.id));
-      if (card) updateAlertCard(card, alert, snapshot);
-    }
-  }
-
-  function renderSonar(layer, snapshot) {
-    if (!venue || !snapshot || !layer) return;
-    const alerts = snapshot.density.alerts || [];
-    const signature = alerts.map(a => a.id + ':' + levelFor(a, snapshot.density.threshold)).sort().join('|');
-    if (signature !== sonarSignature) {
-      sonarSignature = signature;
-      layer.replaceChildren(...alerts.map(alert => {
-        const group = svg('g', { class: 'sonar-group', 'data-alert-id': alert.id, 'data-level': levelFor(alert, snapshot.density.threshold) });
-        svg('circle', { cx: 0, cy: 0, r: 7, class: 'sonar-wave' }, group);
-        svg('circle', { cx: 0, cy: 0, r: 7, class: 'sonar-wave wave-two' }, group);
-        svg('circle', { cx: 0, cy: 0, r: 7, class: 'sonar-wave wave-three' }, group);
-        svg('circle', { cx: 0, cy: 0, r: 9, class: 'sonar-center' }, group);
-        svg('text', { x: 0, y: 0, class: 'sonar-count' }, group, String(alert.people | 0));
-        const title = svg('title', {}, group);
-        title.textContent = 'Aggregated crowd signal · ' + LEVEL[levelFor(alert, snapshot.density.threshold)].label;
-        return group;
+  let markKey = '';
+  function renderMarks() {
+    if (!metrics || !frame) return;
+    const layer = $('security-marks');
+    const alerts = frame.density.alerts.filter(a => fin(a.x) && fin(a.y));
+    const k = box[2] / 900;      // marks keep one on-screen size on any venue
+    const key = alerts.map(a => a.id + a.level + (a.staff ? 1 : 0)).join('|') + '|' + zoomId;
+    if (key !== markKey) {       // rebuilt only when something changed, so the pulse runs on smoothly
+      markKey = key;
+      layer.replaceChildren(...alerts.map(a => {
+        const g = svg('g', { class: 'spot' + (a.id === zoomId ? ' is-picked' : ''), 'data-level': a.level, 'data-alert-id': a.id });
+        if (!a.staff) g.append(svg('circle', { r: 30, class: 'spot-wave' }), svg('circle', { r: 30, class: 'spot-wave wave-two' }));
+        g.append(svg('circle', { r: 30, class: 'spot-centre' }), svg('text', { class: 'spot-count', y: 11 }));
+        return g;
       }));
     }
-    for (const alert of alerts) {
-      const group = [...layer.children].find(node => node.dataset.alertId === String(alert.id));
-      if (!group || !Number.isFinite(alert.x) || !Number.isFinite(alert.y)) continue;
-      const [x, y] = mapPoint(alert.x, alert.y);
-      group.setAttribute('transform', 'translate(' + x + ' ' + y + ')');
-      const count = group.querySelector('.sonar-count');
-      if (count.textContent !== String(alert.people | 0)) count.textContent = String(alert.people | 0);
+    alerts.forEach((a, i) => {
+      const g = layer.children[i];
+      g.setAttribute('transform', 'translate(' + metrics.u(a.x) + ' ' + metrics.u(a.y) + ') scale(' + k.toFixed(3) + ')');
+      setText(g.querySelector('.spot-count'), String(a.people | 0));
+    });
+  }
+
+  // ------------------------------------------------------------ alerts
+  function card(a) {
+    const c = el('article', 'alert-item');
+    c.dataset.alertId = a.id;
+    const head = el('div', 'alert-heading');
+    head.append(el('span', 'alert-level'), el('strong', 'alert-place'), el('span', 'alert-time'));
+    const buttons = el('div', 'alert-buttons');
+    for (const [act, label] of [['going', "I'm going"], ['there', "I'm there"], ['cancel', 'Cancel'], ['map', 'Map']]) {
+      const b = el('button', act === 'going' ? 'primary' : '', label);
+      b.type = 'button';
+      b.dataset.act = act;
+      buttons.append(b);
     }
+    c.append(head, el('p', 'alert-details'), el('p', 'alert-exit'), el('p', 'alert-staff'), buttons);
+    return c;
   }
-
-  function receive(snapshot) {
-    if (!snapshot || snapshot.role !== 'security') return;
-    window.securitySnapshot = snapshot;
-    const density = snapshot.density || {};
-    const threshold = Number(density.threshold);
-    const alerts = Array.isArray(density.alerts) ? [...density.alerts] : [];
-    const levels = new Map(alerts.map(alert => [alert.id, levelFor(alert, threshold)]));
-    const next = new Map(alerts.map(alert => [alert.id, levels.get(alert.id)]));
-    for (const [id, level] of next) {
-      const before = previousAlerts.get(id);
-      if (hasSnapshot && (!before || LEVEL[level].rank > LEVEL[before].rank)) signal(level);
-    }
-    hasSnapshot = true;
-    previousAlerts = next;
-    alerts.sort((a, b) => LEVEL[levels.get(b.id)].rank - LEVEL[levels.get(a.id)].rank ||
-      Number(b.density || 0) - Number(a.density || 0));
-    const rank = Math.max(0, ...[...levels.values()].map(level => LEVEL[level].rank));
-    const worst = Object.keys(LEVEL).find(level => LEVEL[level].rank === rank);
-    syncAlarm(worst || null);
-    $('security-mode').textContent = snapshot.mode === 'realtime' ? 'Real-time' : 'Simulation';
-    $('security-count').textContent = String(alerts.length);
-    $('security-highest').textContent = worst ? LEVEL[worst].label : 'Clear';
-    $('security-highest').dataset.level = worst || 'clear';
-    $('security-status-badge').textContent = worst ? LEVEL[worst].label.toUpperCase() : 'CLEAR';
-    $('security-status-badge').dataset.level = worst || 'clear';
-    $('security-threshold-note').textContent = Number.isFinite(threshold)
-      ? 'Configured alert threshold: ' + threshold + ' people/m².' : 'Threshold unavailable.';
-    renderCards(snapshot, alerts, levels);
-    renderSonar($('security-sonar-layer'), snapshot);
-    $('security-connection').textContent = 'Connected · ' + (snapshot.mode === 'realtime' ? 'Real-time' : 'Simulation');
-    $('security-connection').classList.add('is-connected');
-    $('security-connection').classList.remove('is-error');
+  function fill(c, a) {
+    c.dataset.level = a.level;
+    const q = s => c.querySelector(s);
+    setText(q('.alert-level'), LEVEL[a.level] || 'Look');
+    setText(q('.alert-place'), place(a));
+    setText(q('.alert-time'), dur(a.for_s));
+    setText(q('.alert-details'), (a.people | 0) + ' people · ' + (fin(a.density) ? a.density.toFixed(1) : '—') + ' per m²');
+    setText(q('.alert-exit'), a.exit ? 'Nearest exit: ' + a.exit.wall + ' wall, about ' + Math.round(a.exit.distance_m) + ' m' : '');
+    const s = a.staff;
+    setText(q('.alert-staff'), s ? s.who + (s.state === 'there' ? ' is there' : ' is going') : '');
+    q('.alert-staff').hidden = !s;
+    q('[data-act=going]').hidden = !!s;
+    q('[data-act=there]').hidden = !!s && s.state === 'there';
+    q('[data-act=there]').classList.toggle('primary', !!s);
+    q('[data-act=cancel]').hidden = !s;
   }
-
-  async function loadVenue() {
-    const response = await fetch('/api/demo/venue');
-    if (!response.ok) throw new Error('Venue map request failed (' + response.status + ').');
-    venue = await response.json();
-    if (!venue.room || !Array.isArray(venue.booths)) throw new Error('The venue response is missing map geometry.');
-    drawMap();
-  }
-
-  function scheduleReconnect() {
-    if (reconnectTimer) return;
-    reconnectTimer = setTimeout(() => {
-      reconnectTimer = null;
-      connect();
-    }, reconnectDelay);
-    reconnectDelay = Math.min(10000, reconnectDelay * 2);
-  }
-
-  function connect() {
-    const url = new URL('/ws/security', location.href);
-    url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const token = new URLSearchParams(location.search).get('token');
-    if (token) url.searchParams.set('token', token);
-    $('security-connection').textContent = 'Connecting to the fog node…';
-    let ws;
-    try {
-      ws = new WebSocket(url);
-    } catch (error) {
-      $('security-connection').textContent = 'Could not open the alert stream: ' + error.message;
-      $('security-connection').classList.add('is-error');
-      scheduleReconnect();
+  function renderAlerts(alerts) {
+    const root = $('security-alerts');
+    if (!alerts.length) {
+      if (!root.querySelector('.is-clear')) root.replaceChildren(el('p', 'empty-state is-clear', 'No crowded spots right now.'));
       return;
     }
-    socket = ws;
-    ws.onopen = () => {
-      reconnectDelay = 1000;
-      $('security-connection').textContent = 'Connected · waiting for crowd data';
-      $('security-connection').classList.add('is-connected');
-      $('security-connection').classList.remove('is-error');
-    };
-    ws.onmessage = event => {
-      try {
-        receive(JSON.parse(event.data));
-      } catch (error) {
-        $('security-connection').textContent = 'Invalid crowd alert data: ' + error.message;
-        $('security-connection').classList.add('is-error');
+    const old = new Map([...root.querySelectorAll('.alert-item')].map(n => [n.dataset.alertId, n]));
+    const cards = alerts.map(a => { const c = old.get(String(a.id)) || card(a); fill(c, a); return c; });
+    // only touch the list when its order or members change, so a button is never replaced under a finger
+    if (root.children.length !== cards.length || cards.some((c, i) => root.children[i] !== c)) root.replaceChildren(...cards);
+  }
+  async function answer(id, state) {
+    message('');
+    try {
+      const r = await fetch(withToken('/api/security/respond'), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, state, who: $('security-who').value }),
+      });
+      if (!r.ok) {
+        const body = await r.json().catch(() => ({}));
+        message(typeof body.detail === 'string' ? body.detail : 'Your answer was not sent (' + r.status + ').');
       }
-    };
-    ws.onerror = () => {
-      $('security-connection').textContent = 'Alert stream error; reconnecting…';
-      $('security-connection').classList.add('is-error');
-    };
-    ws.onclose = event => {
-      if (socket !== ws) return;
-      socket = null;
-      if (event.code === 1008) {
-        $('security-connection').textContent = 'Access denied. Open the Security staff link printed by the server.';
-        $('security-connection').classList.add('is-error');
-        return;
-      }
-      $('security-connection').textContent = 'Disconnected · reconnecting…';
-      $('security-connection').classList.remove('is-connected');
-      scheduleReconnect();
-    };
+    } catch (_) { message('Your answer was not sent: no connection to the fog node.'); }
   }
 
-  $('security-sound').addEventListener('click', toggleSound);
-  $('security-test').addEventListener('click', () => {
-    signal('critical');
-    $('security-audio-status').textContent = 'Critical signal test played.';
+  let logKey = '';
+  function renderLog(log) {
+    const key = JSON.stringify(log);
+    if (key === logKey) return;
+    logKey = key;
+    if (!log.length) { $('security-log').replaceChildren(el('li', 'empty-state', 'Nothing yet.')); return; }
+    $('security-log').replaceChildren(...log.map(e => {
+      const li = el('li');
+      li.append(el('strong', '', e.where || 'Open floor'), el('span', '', clock(e.started) + ' · lasted ' + dur(e.lasted_s) +
+        ' · up to ' + (e.people | 0) + ' people, ' + (fin(e.density) ? e.density.toFixed(1) : '—') + ' per m²' +
+        (e.who ? ' · ' + e.who + (fin(e.answer_s) ? ' answered after ' + dur(e.answer_s) : ' was on it') : '')));
+      return li;
+    }));
+  }
+
+  function receive(f) {
+    if (!f || f.role !== 'security') return;
+    const alerts = [...f.density.alerts].sort((a, b) =>
+      (b.level === 'act') - (a.level === 'act') || !!a.staff - !!b.staff || b.for_s - a.for_s);
+    f.density.alerts = alerts;
+    frame = f;
+    if (f.layout.rev !== venueRev) loadVenue(f.layout.rev);
+
+    const act = alerts.filter(a => a.level === 'act');
+    const open = act.filter(a => !a.staff);
+    $('security-status').dataset.level = act.length ? 'act' : alerts.length ? 'look' : 'clear';
+    const spots = n => n + (n === 1 ? ' spot' : ' spots');
+    setText($('security-headline'), act.length ? 'Act: ' + spots(act.length) + ' still crowded'
+      : alerts.length ? 'Look: ' + spots(alerts.length) + ' crowded' : 'All clear');
+    setText($('security-subline'), open.length === 1 ? 'Nobody is going to ' + (open[0].where || 'it') + ' yet'
+      : open.length ? 'Nobody is going to ' + open.length + ' of them yet'
+      : act.length ? 'Staff are on it' : alerts.length ? 'New, so it may clear by itself' : 'No crowded spots');
+
+    setText($('security-people'), fin(f.room.people) ? String(f.room.people) : '—');
+    setText($('security-air'), fin(f.air.co2_ppm) ? Math.round(f.air.co2_ppm) + ' ppm' + (f.air.alert ? ' · open doors' : '') : '—');
+    $('security-air').classList.toggle('is-bad', !!f.air.alert);
+    setText($('security-mode'), (f.mode === 'realtime' ? 'Real tags' : 'Simulation') + (f.speed > 1 ? ' ×' + f.speed : ''));
+    setText($('security-act-after'), String(f.act_after_s));
+    setText($('security-threshold-note'), fin(f.density.threshold) ? 'A spot alerts at ' + f.density.threshold + ' people per m² or more.' : '');
+
+    renderAlerts(alerts);
+    if (zoomId !== null && !alerts.some(a => a.id === zoomId)) { zoomId = null; setView(); }
+    renderMarks();
+    renderLog(f.log || []);
+
+    if (levels) {
+      let play = null;
+      for (const a of alerts) {
+        const before = levels.get(a.id);
+        if (a.staff || before === a.level) continue;
+        if (a.level === 'act') play = 'act'; else if (!before) play = play || 'look';
+      }
+      if (play) signal(play);
+    }
+    levels = new Map(alerts.map(a => [a.id, a.level]));
+    syncAlarm(open.length > 0);
+  }
+
+  // ------------------------------------------------------------ sound: one soft tone for a new spot; the alarm repeats
+  // only while a spot that needs somebody has nobody going
+  function signal(level) {
+    if (!soundOn || !audio) return;
+    for (const [freq, at, len] of TONES[level]) {
+      const t = audio.currentTime + at, o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = freq;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.2, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      o.connect(g); g.connect(audio.destination);
+      o.start(t); o.stop(t + len + 0.01);
+    }
+    if (navigator.vibrate) navigator.vibrate(level === 'act' ? [200, 100, 200] : 120);
+  }
+  function syncAlarm(on) {
+    if (!on || !soundOn) { clearInterval(alarmTimer); alarmTimer = null; return; }
+    if (!alarmTimer) alarmTimer = setInterval(() => signal('act'), ALARM_EVERY_MS);
+  }
+  async function toggleSound() {
+    const b = $('security-sound');
+    if (!soundOn) {
+      try {
+        audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+        await audio.resume();
+      } catch (_) { message('This browser cannot play sound. Alerts still show on the page.'); return; }
+    }
+    soundOn = !soundOn;
+    b.setAttribute('aria-pressed', String(soundOn));
+    b.textContent = soundOn ? 'Sound is on' : 'Turn on sound';
+    $('security-test').hidden = !soundOn;
+    if (soundOn) signal('look');
+    syncAlarm(!!levels && frame.density.alerts.some(a => a.level === 'act' && !a.staff));
+  }
+
+  // ------------------------------------------------------------ connection
+  function connection(text, cls) {
+    const c = $('security-connection');
+    setText(c, text);
+    c.className = 'connection' + (cls ? ' ' + cls : '');
+  }
+  function lost() {              // never leave an old "All clear" on the screen
+    syncAlarm(false);
+    levels = null;
+    $('security-status').dataset.level = 'unknown';
+    setText($('security-headline'), 'No live data');
+    setText($('security-subline'), 'What is below may be old. Use your radio until this page reconnects.');
+  }
+  function connect() {
+    const ws = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + withToken('/ws/security'));
+    let over = false, heard = Date.now();
+    const ended = code => {
+      if (over) return;
+      over = true;
+      clearInterval(watch);
+      lost();
+      if (code === 4403) {
+        connection('This staff link is not valid', 'is-error');
+        message('Ask the organizer for the current staff QR code. Links change when the server restarts.');
+        return;
+      }
+      connection('Connection lost, reconnecting…', 'is-error');
+      setTimeout(connect, reconnectDelay);
+      reconnectDelay = Math.min(10000, reconnectDelay * 2);
+    };
+    // frames come twice a second: silence means the Wi-Fi is gone, which a phone's socket may not notice for minutes
+    const watch = setInterval(() => { if (Date.now() - heard > 6000) { ended(0); ws.close(); } }, 2000);
+    ws.onmessage = e => {
+      if (over) return;
+      heard = Date.now();
+      reconnectDelay = 1000;
+      connection('Live', 'is-connected');
+      receive(JSON.parse(e.data));
+    };
+    ws.onclose = e => ended(e.code);
+  }
+
+  try { $('security-who').value = localStorage.getItem(NAME_KEY) || ''; } catch (_) { /* private browsing */ }
+  $('security-who').addEventListener('change', e => {
+    try { localStorage.setItem(NAME_KEY, e.target.value.trim()); } catch (_) { /* private browsing */ }
   });
-  loadVenue().catch(error => {
-    $('security-connection').textContent = 'Could not load building map: ' + error.message;
-    $('security-connection').classList.add('is-error');
+  $('security-sound').addEventListener('click', toggleSound);
+  $('security-test').addEventListener('click', () => signal('act'));
+  $('security-whole').addEventListener('click', () => { zoomId = null; setView(); renderMarks(); });
+  $('security-alerts').addEventListener('click', e => {
+    const b = e.target.closest('button[data-act]');
+    if (!b) return;
+    const id = Number(b.closest('.alert-item').dataset.alertId);
+    if (b.dataset.act === 'map') showOnMap(id);
+    else answer(id, b.dataset.act === 'cancel' ? null : b.dataset.act);
   });
   connect();
-  $('security-test').disabled = true;
 })();

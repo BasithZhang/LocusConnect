@@ -1,7 +1,7 @@
 """HTTP and WebSocket API of the Live demo (spec 7.1-7.7).
 
 Routes: GET /api/demo/venue, POST /api/positions/ingest, WS /ws/positions/ingest, WS /ws/demo, WS /ws/security,
-POST /api/demo/control, POST /api/demo/review, POST /api/demo/photo, GET /api/demo/photo/{id}, GET /api/demo/lan;
+POST /api/security/respond, POST /api/demo/control, POST /api/demo/review, POST /api/demo/photo, GET /api/demo/photo/{id}, GET /api/demo/lan;
 Stop & analyse in backend/analysis_api.py.
 
 `DemoStream.frame()` is the only caller of `hub.snapshot()`: the 20 Hz producer in app.py calls it, it ticks the hub,
@@ -50,6 +50,11 @@ def token_ok(token: str | None, organizer_token: str) -> bool:
 
 def is_loopback(conn: HTTPConnection) -> bool:
     return conn.client is not None and conn.client.host in LOOPBACK
+
+
+def is_staff(conn: HTTPConnection, token: str | None, hub) -> bool:
+    """The Security staff page: its own token (which opens nothing else), or the organizer."""
+    return token_ok(token, hub.staff_token) or is_organizer(conn, token, hub.organizer_token)
 
 
 def is_organizer(conn: HTTPConnection, token: str | None, organizer_token: str) -> bool:
@@ -105,6 +110,13 @@ class DemoControl(BaseModel):
         if self.action != "follow" and any(getattr(self, k) is None for k in need):
             raise ValueError(f"Action '{self.action}' needs a value for each of {sorted(need)}.")
         return self
+
+
+class StaffAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    id: int
+    state: Literal["going", "there"] | None      # null takes the answer back
+    who: str = Field(default="", max_length=64)
 
 
 class ReviewRequest(BaseModel):
@@ -186,7 +198,8 @@ class DemoStream:
         self.attendees: dict[asyncio.Queue, str | None] = {}   # /ws/attendee clients -> their tag (or None)
         self.exhibitors: dict[asyncio.Queue, str] = {}          # /ws/exhibitor clients -> their booth
         self.exhibitor_codes: dict[asyncio.Queue, str] = {}     # the code each exhibitor socket was opened with
-        self.security_viewers: set[asyncio.Queue] = set()       # /ws/security clients receive aggregate alerts only
+        self.security_viewers: set[asyncio.Queue] = set()       # /ws/security clients: crowded spots as totals only
+        self._security_key = None       # what staff were last told: a change goes out at once, the rest at 2 Hz
         self.last: dict | None = None   # the latest snapshot (the exhibitor live API reads it)
         self.feeds: list = []           # feed(now) before every tick: a LEAPS replay (backend/uwb_api.py)
         self._rec_state = None          # the recorder state the last full frame carried
@@ -249,18 +262,25 @@ class DemoStream:
     def join_security(self, q: asyncio.Queue) -> None:
         self.security_viewers.add(q)
         if self.last is not None:
-            _put(q, security_frame(self.last))
+            _put(q, security_frame(self.last, self.hub.staff.history()))
 
     def fan_out(self, snap: dict) -> None:
-        """Send whitelisted role frames; security viewers receive only aggregate crowd hotspots."""
+        """Role frames: each attendee gets its own filtered frame, each exhibitor its booth's frame, security staff the
+        crowded spots as totals. An exhibitor socket whose code is no longer valid (the codes changed) is told to
+        close with 4403."""
         hub = self.hub
         ev_now = hub._st.event
         since = ev_now.started if ev_now is not None else None
         for q, tag in list(self.attendees.items()):
             mine = hub.store.visits_of(tag, since) if tag else None
             _put(q, attendee_frame(snap, tag, hub.summary_url(tag), mine))
-        for q in list(self.security_viewers):
-            _put(q, security_frame(snap))
+        if self.security_viewers:
+            key = [(a["id"], a.get("level"), a.get("staff")) for a in (snap.get("density") or {}).get("alerts", [])]
+            if key != self._security_key or snap.get("type") != "fast":
+                self._security_key = key
+                frame = security_frame(snap, hub.staff.history())
+                for q in list(self.security_viewers):
+                    _put(q, frame)
         ev = snap.get("event") or {}
         for q, booth in list(self.exhibitors.items()):
             code = self.exhibitor_codes.get(q)
@@ -451,7 +471,7 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
     async def demo_security_link(request: Request, token: str | None = None):
         if not is_organizer(request, token, hub.organizer_token):
             raise HTTPException(status_code=403, detail=ORGANIZER_ONLY)
-        return {"token": hub.organizer_token}
+        return {"token": hub.staff_token, "path": f"/security.html?token={hub.staff_token}"}
 
     @application.post("/api/positions/ingest")
     async def positions_ingest(message: IngestMessage):
@@ -477,16 +497,25 @@ def register(application: FastAPI, hub: DemoHub, sim: Any = None) -> DemoStream:
 
     @application.websocket("/ws/security")
     async def security_ws(websocket: WebSocket):
-        if not is_organizer(websocket, websocket.query_params.get("token"), hub.organizer_token):
-            await websocket.close(code=1008)
+        await websocket.accept()      # before any refusal: a browser only sees the close code of an opened socket
+        if not is_staff(websocket, websocket.query_params.get("token"), hub):
+            await websocket.close(code=4403)
             return
-        await websocket.accept()
         q: asyncio.Queue = asyncio.Queue(maxsize=QUEUE_LEN)
         stream.join_security(q)
         try:
             await _run_both(_until_disconnect(websocket), _pump(websocket, q))
         finally:
             stream.security_viewers.discard(q)
+
+    @application.post("/api/security/respond")
+    async def security_respond(answer: StaffAnswer, request: Request, token: str | None = None):
+        if not is_staff(request, token, hub):
+            raise HTTPException(status_code=403, detail="This staff link is not valid. Ask the organizer for a new one.")
+        if not hub.staff.respond(answer.id, answer.state, answer.who):
+            raise HTTPException(status_code=409, detail="That spot has already cleared.")
+        stream.dirty = True
+        return {"ok": True}
 
     @application.post("/api/demo/control")
     async def demo_control(command: DemoControl, request: Request, token: str | None = None):

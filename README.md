@@ -69,9 +69,13 @@ Immersa XR, ChipCraft Labs, NestSense IoT, GreenCompute and Startup Alley. The v
   the **Actual** and **Simulated** toggles choose the sources: actual tags, simulated people, or both. Each mode keeps
   its own visits, reviews, photos and trails in `data/attendee/simulation/` and `data/attendee/realtime/`
   (`LOCUSCONNECT_ATTENDEE_DIR` changes that root). Simulated people are drawn hollow, actual tags solid.
-- **Security staff** is a separate, minimal site at `/security.html`. It shows the building floor plan and aggregate
-  crowd hotspots only; it does not display individual attendee positions. Browser sound is opt-in. This is a
-  simulation/decision-support demo, not a certified life-safety system.
+- **Security staff** have their own phone page (`/security.html`; **Security staff** in the sidebar shows its QR code
+  and a preview). It lists the crowded spots with the place, people, density, how long each has lasted and the nearest
+  exit, and marks them on the map. A new spot says **Look**; one still crowded after 30 s says **Act**
+  (`backend/staff.py`). Staff press **I'm going** or **I'm there** and the Organizer page shows who; what has cleared
+  goes to a log with the time it took to answer. Sound is off until turned on: one tone for a new spot, and an alarm
+  that repeats only while a spot that needs somebody has nobody going. The page never gets a person's position or tag
+  id. It is decision support for a class demo, not a certified life-safety system.
 - **Real tag plus a crowd (Real-time).** With **Actual** and **Simulated crowd** both on, simulated people are a layer
   on top of your real tag(s); turn **Simulated crowd** off to show only real tags. The monitor and phone then
   auto-follow your real tag (a real kit first, then a `TEST#` tag), never a simulated person, unless you pick someone.
@@ -104,12 +108,12 @@ Immersa XR, ChipCraft Labs, NestSense IoT, GreenCompute and Startup Alley. The v
   open, the density right now as its Method measures it), **Followed person** (where the person selected under
   **Follow** has been, with their path) or **Off**. Trails are kept 30 minutes.
 - **Phone.** The phone panel on the page follows the selected tag. `/phone.html` is the same phone view as a stand-alone
-  page for a real phone (`/phone.html?tag=<id>` picks the tag). The **Phone + Security QR** button on the monitor
-  shows QR codes for the attendee phone page and the Security Staff page. The Security Staff QR contains a private
-  access link; share it only with staff and scan it on a device on the same Wi-Fi.
-- **LAN option.** By default the server listens on 127.0.0.1, so only this computer can open it. To let phones on the
-  same Wi-Fi connect, remove `rem` from the `set LOCUSCONNECT_HOST=0.0.0.0` line in `start_windows.bat` (or set
-  `LOCUSCONNECT_HOST=0.0.0.0` yourself), restart, and open `http://<this PC's Wi-Fi IP>:8000/phone.html` on the phone.
+  page for a real phone (`/phone.html?tag=<id>` picks the tag). The **QR codes** button on the monitor
+  shows one for the attendee phone page and one for the Security staff page. The staff link has its own private token
+  for this server run: it opens the staff page only, never the Organizer page.
+- **LAN option.** `start_windows.bat` lets phones on the same Wi-Fi connect. To let only this computer in, set
+  `LOCUSCONNECT_HOST=127.0.0.1` before starting it. `scripts/start.sh` answers this computer only unless you set
+  `LOCUSCONNECT_HOST=0.0.0.0`. On a phone, open `http://<this PC's Wi-Fi IP>:8000/phone.html`.
   There is no login, so use it only on a network you trust. Notes for the day:
   - The first time Windows asks, allow Python through the **Windows Firewall on Private networks** (or set the Wi-Fi
     network's profile to Private in Settings). Without it, phones cannot connect even with the right address.

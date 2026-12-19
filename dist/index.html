@@ -55,6 +55,7 @@
       <a class="nav-link" href="#demo" data-page="demo" data-part="demo"><span class="nav-icon" aria-hidden="true">◉</span><span class="nav-label">Organizer</span></a>
       <a class="nav-link" href="#exhibitor" data-page="exhibitor" data-part="demo"><span class="nav-icon" aria-hidden="true">▤</span><span class="nav-label">Exhibitor</span></a>
       <a class="nav-link" href="#attendee" data-page="attendee" data-part="demo"><span class="nav-icon" aria-hidden="true">▯</span><span class="nav-label">Attendee</span></a>
+      <a class="nav-link" href="#staff" data-page="staff" data-part="demo"><span class="nav-icon" aria-hidden="true">◇</span><span class="nav-label">Security staff</span></a>
       <a class="nav-link" href="#venue" data-page="venue" data-part="venue" hidden><span class="nav-icon" aria-hidden="true">▣</span><span class="nav-label">Venue Simulation</span></a>
       <a class="nav-link" href="#insights" data-page="insights" data-part="venue" hidden><span class="nav-icon" aria-hidden="true">◫</span><span class="nav-label">Crowd Insights</span></a>
       <a class="nav-link" href="#operations" data-page="operations" data-part="venue" hidden><span class="nav-icon" aria-hidden="true">◈</span><span class="nav-label">Live Operations</span></a>
@@ -233,6 +234,18 @@
             <div id="at-qr" class="role-qr"></div>
           </section>
         </div></div>
+      </section>
+      <section id="page-staff" class="page" hidden aria-labelledby="staff-title">
+        <div class="page-heading"><div><div class="eyebrow">SECURITY STAFF APP · CROWDED SPOTS, NO POSITIONS</div><h1 id="staff-title">Security staff</h1><p>What staff on the floor see on their own phone: which spots are crowded, for how long, and who is already going.</p></div></div>
+        <div class="role-bar">
+          <button type="button" class="button demo-small" id="st-open" title="Open the Security staff page in a new tab.">Open in new tab</button>
+          <button type="button" class="button demo-small" id="st-copy" title="Copy the private staff link.">Copy link</button>
+          <span class="role-feedback" id="st-feedback" role="status"></span>
+        </div>
+        <div class="role-layout">
+          <div class="panel role-qr-panel"><div class="panel-header"><div><h2>Staff QR code</h2><p>One private link for all staff, for this server run. It shows crowded spots only: it cannot open the Organizer page or show anyone's position.</p></div></div><div id="st-qr" class="role-qr"></div></div>
+          <div class="role-preview"><iframe id="st-frame" title="Security staff app preview"></iframe></div>
+        </div>
       </section>
       <section id="page-portal" class="page" hidden aria-labelledby="portal-title">
         <div class="page-heading"><div><div class="eyebrow">EXHIBITOR PORTAL</div><h1 id="portal-title">Your booth report</h1><p>One booth's own numbers next to the venue average. Exhibitors see only their own booth.</p></div></div>

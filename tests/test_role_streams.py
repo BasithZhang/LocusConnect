@@ -103,7 +103,7 @@ def test_ws_security_stream_contains_only_aggregate_alerts(client, app, clock):
         step(client, app, clock, points, 5)
         frame = receive_until(ws, lambda item: bool(item["density"]["alerts"]))
     alert = frame["density"]["alerts"][0]
-    assert set(alert) == {"id", "x", "y", "people", "density", "booth_id", "since"}
+    assert set(alert) == {"id", "x", "y", "people", "density", "where", "where_kind", "since", "for_s", "level", "staff", "exit"}
     assert alert["people"] >= 2
     assert not ({"tags", "truth", "positions", "feed", "stats"} & set(frame))
     assert not any(tag in str(frame) for tag in points)
@@ -114,7 +114,7 @@ def test_ws_security_requires_local_access_or_token(app):
     with pytest.raises(WebSocketDisconnect) as error:
         with remote.websocket_connect("/ws/security") as ws:
             ws.receive_json()
-    assert error.value.code == 1008
+    assert error.value.code == 4403
 
 
 def test_exhibitor_socket_closed_when_codes_change(client, app, clock):

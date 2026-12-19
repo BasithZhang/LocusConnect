@@ -4,86 +4,77 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#132A46">
-  <meta name="description" content="Security staff view: building map and aggregate crowd alerts only.">
-  <title>Security Staff</title>
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="Security staff view: crowded spots on the venue map, never individual people.">
+  <title>LocusConnect · Security staff</title>
+  <link rel="stylesheet" href="/phone.css">
   <link rel="stylesheet" href="/security.css">
+  <script src="/layout-draw.js" defer></script>
+  <script src="/venue-mini.js" defer></script>
   <script src="/security.js" defer></script>
 </head>
-<body>
+<body class="security-page">
   <main class="security-shell">
     <header class="security-header">
       <div>
-        <a class="back-link" href="/">← LocusConnect</a>
-        <p class="eyebrow">CROWD SAFETY · LIVE SIMULATION</p>
-        <h1>Security Staff</h1>
-        <p class="intro">Building map and crowding signals only. This page never receives or displays individual attendee positions.</p>
+        <p class="eyebrow">LOCUSCONNECT</p>
+        <h1>Security staff</h1>
+        <p id="security-connection" class="connection" role="status" aria-live="polite">Connecting to the fog node…</p>
       </div>
       <div class="security-controls">
-        <span id="security-connection" class="connection" role="status" aria-live="polite">Connecting to the fog node…</span>
+        <label class="staff-name" for="security-who"><span>Your name or team</span><input id="security-who" type="text" maxlength="24" autocomplete="off" placeholder="Staff"></label>
         <div class="button-row">
-          <button type="button" id="security-sound" aria-pressed="false">Enable sound</button>
-          <button type="button" id="security-test" disabled>Test critical signal</button>
+          <button type="button" id="security-sound" aria-pressed="false">Turn on sound</button>
+          <button type="button" id="security-test" hidden>Test alarm</button>
         </div>
-        <span id="security-audio-status" class="audio-status" role="status" aria-live="polite">Sound is off until enabled.</span>
       </div>
     </header>
+    <p id="security-message" class="security-message" role="alert" hidden></p>
 
-    <section class="summary-row" aria-label="Current crowd status">
-      <article class="summary-card">
-        <span>Monitor mode</span>
-        <strong id="security-mode">—</strong>
-      </article>
-      <article class="summary-card">
-        <span>Current crowd alerts</span>
-        <strong id="security-count">—</strong>
-      </article>
-      <article class="summary-card">
-        <span>Highest level</span>
-        <strong id="security-highest" data-level="unknown">Waiting for data</strong>
-      </article>
+    <section id="security-status" class="security-status" data-level="unknown" aria-live="polite">
+      <strong id="security-headline">Waiting for data</strong>
+      <span id="security-subline"></span>
     </section>
 
+    <dl class="summary-row" aria-label="The venue now">
+      <div><dt>People now</dt><dd id="security-people">—</dd></div>
+      <div><dt>CO₂ (estimated)</dt><dd id="security-air">—</dd></div>
+      <div><dt>Source</dt><dd id="security-mode">—</dd></div>
+    </dl>
+
     <div class="security-layout">
+      <section class="card alerts-card" aria-labelledby="alerts-title">
+        <div class="card-heading"><h2 id="alerts-title">Crowded spots</h2></div>
+        <div id="security-alerts" class="alerts-list"><p class="empty-state">Waiting for crowd data.</p></div>
+        <div class="level-guide">
+          <p><span class="level-dot look"></span><strong>Look</strong> new alert. It may clear by itself, so keep an eye on it.</p>
+          <p><span class="level-dot act"></span><strong>Act</strong> still crowded after <span id="security-act-after">30</span> s. Go there.</p>
+          <p id="security-threshold-note" class="threshold-note"></p>
+        </div>
+      </section>
+
       <section class="card map-card" aria-labelledby="map-title">
         <div class="card-heading">
-          <div>
-            <h2 id="map-title">Building map</h2>
-            <p>Sonar marks show aggregate crowded areas; no person markers are sent to this page.</p>
-          </div>
-          <span id="security-map-legend" class="map-legend"><i aria-hidden="true"></i> Crowd signal</span>
+          <h2 id="map-title">Venue map</h2>
+          <button type="button" id="security-whole" class="small" hidden>Whole map</button>
         </div>
         <div class="map-wrap">
           <svg id="security-map" viewBox="0 0 900 700" role="img" aria-labelledby="map-title map-description">
-            <desc id="map-description">Floor plan of the venue. Pulsing sonar rings mark areas where the fog node has detected crowding. There are no individual attendee markers.</desc>
+            <desc id="map-description">The venue's floor plan. Pulsing circles mark crowded spots with the number of people in each. Individual people are never shown.</desc>
+            <g id="security-floor"></g><g id="security-marks"></g>
           </svg>
         </div>
-        <div class="map-foot"><span><i class="legend-door" aria-hidden="true"></i>Entrance / exit</span><span><i class="legend-booth" aria-hidden="true"></i>Booth</span><span>Open the Organizer page to start or change the simulation.</span></div>
+        <p class="map-foot">Circles show how many people are in each crowded spot. This page never receives anyone's position.</p>
       </section>
 
-      <aside class="card alerts-card" aria-labelledby="alerts-title">
-        <div class="card-heading">
-          <div>
-            <h2 id="alerts-title">Crowd signals</h2>
-            <p>One entry per active crowded area.</p>
-          </div>
-          <span id="security-status-badge" class="status-badge" data-level="clear">CLEAR</span>
-        </div>
-        <div id="security-alerts" class="alerts-list" aria-live="polite" aria-relevant="additions text">
-          <p class="empty-state">Waiting for crowd data.</p>
-        </div>
-        <div class="level-guide">
-          <h3>Signal levels</h3>
-          <p><span class="level-dot watch"></span><strong>Watch</strong> · alert threshold reached</p>
-          <p><span class="level-dot high"></span><strong>High</strong> · at least 2× threshold</p>
-          <p><span class="level-dot critical"></span><strong>Critical</strong> · at least 3× threshold</p>
-          <p id="security-threshold-note" class="threshold-note">Waiting for the configured threshold.</p>
-        </div>
-      </aside>
+      <section class="card log-card" aria-labelledby="log-title">
+        <div class="card-heading"><h2 id="log-title">Cleared</h2></div>
+        <ul id="security-log" class="log-list"><li class="empty-state">Nothing yet.</li></ul>
+      </section>
     </div>
 
-    <footer class="disclaimer">
-      <strong>Simulation and decision support only.</strong> Use venue procedures and staff judgment; this is not a certified life-safety system.
-    </footer>
+    <footer class="disclaimer">A class prototype to support staff. It is not a certified safety system: always follow the venue's own procedures.</footer>
   </main>
+  <noscript><p>This page needs JavaScript to show live alerts.</p></noscript>
 </body>
 </html>

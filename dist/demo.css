@@ -1136,3 +1136,4 @@ html.demo-presenting .demo-alert-banner .dab-air{font-size:16px}
 .uwb-anchor{pointer-events:none}
 .uwb-anchor.is-placing{pointer-events:auto;cursor:grab;touch-action:none}
 .uwb-anchor.is-placing circle{fill:#F59E0B;fill-opacity:.25;stroke:#D97706;stroke-width:2.5}
+.demo-alerts .demo-staff{display:block;margin-top:2px;font-size:11px}

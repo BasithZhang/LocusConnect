@@ -5,7 +5,7 @@ import pytest
 from backend import data_status as data_status_module
 
 PART_PAGES = {
-    "demo": ["Organizer", "Exhibitor", "Attendee"],
+    "demo": ["Organizer", "Exhibitor", "Attendee", "Security staff"],
     "venue": ["Venue Simulation", "Crowd Insights", "Live Operations", "Crowd Companion"],
     "lab": ["Live Monitor", "Experiments & Results", "Density methods", "Architecture & configuration"],
 }

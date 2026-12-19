@@ -1,4 +1,5 @@
-// Live demo part: the dashboard's Exhibitor (#exhibitor) and Attendee (#attendee) launcher pages.
+// Live demo part: the dashboard's Exhibitor (#exhibitor), Attendee (#attendee) and Security staff
+// (#staff) launcher pages.
 // Each shows a role's app in a live preview, with its QR code and link. These pages run on the organizer's
 // computer, so they may show the booth codes. The /ws/demo socket (LocusDemo) stays open across the Live demo pages.
 (() => {
@@ -51,8 +52,8 @@
     } else {
       el.innerHTML = '<p class="role-qr-title">' + NO_WIFI + '<span>Phones can\'t open it yet</span></p>' +
         '<p class="role-qr-text">The server only answers this computer. To let a phone on the same ' + WIFI + ' in:</p>' +
-        '<ol class="role-qr-steps"><li>In <code>start_windows.bat</code>, remove <code>rem</code> before <code>set LOCUSCONNECT_HOST=0.0.0.0</code>, ' +
-        'or set that variable yourself.</li><li>Restart the server and reload this page. The QR code appears here.</li></ol>' +
+        '<ol class="role-qr-steps"><li>Start it with <code>start_windows.bat</code>, or set <code>LOCUSCONNECT_HOST=0.0.0.0</code> yourself.</li>' +
+        '<li>Restart the server and reload this page. The QR code appears here.</li></ol>' +
         '<p class="role-qr-note">There is no login, so do this only on a ' + WIFI + ' you trust.</p>' + local;
     }
   }
@@ -208,6 +209,24 @@
     }
   }
 
+  // ------------------------------------------------------------ Security staff page
+  const staffPath = () => (links && links.staff) || null;
+  async function renderStaff() {
+    if (!staffPath()) await loadLinks();
+    const path = staffPath();
+    if (!path) { $('st-qr').innerHTML = '<p class="demo-muted">The staff link is not available. Reload the page.</p>'; return; }
+    if ($('st-frame').getAttribute('src') !== path) $('st-frame').setAttribute('src', path);
+    await loadLanState();
+    qrBlock($('st-qr'), path, { opens: 'It opens the Security staff page.', local: 'Open the Security staff page' });
+  }
+  function wireStaff() {
+    $('st-open').addEventListener('click', () => { const p = staffPath(); if (p) window.open(p, '_blank', 'noopener'); });
+    $('st-copy').addEventListener('click', () => {
+      const p = staffPath();
+      if (p) copy((window.LocusDemo && window.LocusDemo.lanUrl(p)) || absolute(p), 'st-feedback');
+    });
+  }
+
   // ------------------------------------------------------------ shared
   let pollTimer = null;
   function onSnap(snap) {
@@ -219,6 +238,7 @@
     const page = pageOf();
     clearInterval(pollTimer);
     pollTimer = null;
+    if (page === 'staff') { renderStaff(); return; }
     if (page !== 'exhibitor' && page !== 'attendee') return;
     if (window.LocusDemo && !subscribed) { subscribed = true; window.LocusDemo.onSnapshot(onSnap); }
     if (page === 'exhibitor') renderExhibitor();
@@ -228,6 +248,7 @@
   function init() {
     wireExhibitor();
     wireAttendee();
+    wireStaff();
     window.addEventListener('hashchange', onRoute);
     onRoute();
   }

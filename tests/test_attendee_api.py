@@ -381,15 +381,17 @@ def test_lan_lookup_failure_gives_empty_ips(client, monkeypatch):
 
 def test_security_link_is_available_only_to_the_organizer(app):
     token = app.state.attendee.organizer_token
+    staff = app.state.attendee.staff_token
+    link = {"token": staff, "path": f"/security.html?token={staff}"}      # never the organizer's own token
     with TestClient(app, client=("127.0.0.1", 50000)) as local:
         response = local.get("/api/demo/security-link")
         assert response.status_code == 200
-        assert response.json() == {"token": token}
+        assert response.json() == link
     with TestClient(app, client=("192.0.2.1", 50001)) as remote:
         assert remote.get("/api/demo/security-link").status_code == 403
         response = remote.get("/api/demo/security-link", params={"token": token})
         assert response.status_code == 200
-        assert response.json() == {"token": token}
+        assert response.json() == link
 
 
 def test_alignment_applied_through_the_api(app, client, clock):

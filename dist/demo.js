@@ -416,8 +416,8 @@
         '<span class="demo-test" id="demo-test"><button type="button" class="button demo-small" id="demo-add-test" >Add test tag</button>' +
           '<span class="demo-test-list" id="demo-test-list" aria-label="Test tags"></span></span>' +
         '<span class="demo-bar-end">' +
-          '<span class="demo-plink"><button type="button" class="button demo-small" id="demo-phone-link" aria-expanded="false" aria-controls="demo-qr-pop">Phone + Security QR</button>' +
-            '<div class="demo-qr-pop" id="demo-qr-pop" role="dialog" aria-label="Phone and Security QR codes" hidden></div></span>' +
+          '<span class="demo-plink"><button type="button" class="button demo-small" id="demo-phone-link" aria-expanded="false" aria-controls="demo-qr-pop">QR codes</button>' +
+            '<div class="demo-qr-pop" id="demo-qr-pop" role="dialog" aria-label="Phone and Security staff QR codes" hidden></div></span>' +
           '<button type="button" class="button demo-small demo-present-btn" id="demo-present" aria-pressed="false" title="Hide the sidebar and top bar and go full screen (Esc to leave)">' +
             '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
             '<span id="demo-present-text">Presentation</span></button>' +
@@ -1043,7 +1043,8 @@
     const ul = $('demo-alerts');
     const alerts = d.alerts || [];
     ul.innerHTML = alerts.length
-      ? alerts.map(a => '<li class="is-alert">Crowded near <strong>' + esc(boothName(a.booth_id)) + '</strong> · ' + (a.people | 0) + ' people · ' + (fin(a.density) ? a.density.toFixed(1) : '—') + ' /m²</li>').join('')
+      ? alerts.map(a => '<li class="is-alert">Crowded near <strong>' + esc(boothName(a.booth_id)) + '</strong> · ' + (a.people | 0) + ' people · ' + (fin(a.density) ? a.density.toFixed(1) : '—') + ' /m²' +
+          '<span class="demo-staff">' + staffLine(a) + '</span></li>').join('')
       : '<li class="demo-empty">No crowded spots. A spot alerts after 1\u00a0s at or above ' + esc(fmtNum(d.threshold)) + '\u00a0/m² (Alert at).</li>';
     const badge = $('demo-safety-badge');            // the Safety card's status, readable at a glance
     const badgeText = alerts.length ? alerts.length + (alerts.length === 1 ? ' crowded spot' : ' crowded spots') : 'All clear';
@@ -2083,6 +2084,12 @@
     window.addEventListener('blur', stop);
   }
 
+  // A crowding alert's level (backend/staff.py) and the security staff's answer to it
+  function staffLine(a) {
+    return (a.level === 'act' ? '<b>Act</b>: still crowded after 30\u00a0s' : '<b>Look</b>: new, may clear by itself') + ' · ' +
+      (a.staff ? esc(a.staff.who) + (a.staff.state === 'there' ? ' is there' : ' is going') : 'no staff yet');
+  }
+
   // ------------------------------------------------------------ phone link (QR when the server is on the LAN)
   let lanInfo = null, lanIp = null, linkKey = '';
   let securityToken = null, securityTokenError = null, securityTokenPromise = null;
@@ -2126,18 +2133,18 @@
         const response = await fetch(withToken('/api/demo/security-link'));
         if (!response.ok) {
           securityTokenError = response.status === 403
-            ? 'Open the Organizer page on this computer to show the Security QR.'
-            : 'Could not load the Security QR (' + response.status + ').';
+            ? 'Open the Organizer page on this computer to show the staff QR code.'
+            : 'Could not load the staff QR code (' + response.status + ').';
           return;
         }
         const data = await response.json();
         if (typeof data.token !== 'string' || !data.token) {
-          securityTokenError = 'The server returned an invalid Security link.';
+          securityTokenError = 'The server returned an invalid staff link.';
           return;
         }
         securityToken = data.token;
       })().catch(error => {
-        securityTokenError = 'Could not load the Security QR: ' + error.message;
+        securityTokenError = 'Could not load the staff QR code: ' + error.message;
       });
     }
     await securityTokenPromise;
@@ -2156,7 +2163,7 @@
       else {
         const svg = qrSvg(url);
         html += (svg ? '<div class="demo-qr" role="img" aria-label="Security Staff QR code">' + svg + '</div>' : '') +
-          '<p class="demo-muted">Scan on the phone. This private link grants Security Staff access.</p>';
+          '<p class="demo-muted">Scan on the phone. It opens the Security staff page: crowded spots only, no positions.</p>';
       }
     }
     return html + '</div>';

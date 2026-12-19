@@ -321,7 +321,8 @@ def create_app(evaluation_dir=None, attendee_dir=None):
         venue_task = asyncio.create_task(venue_producer(), name="locusconnect-venue")
         demo_task = asyncio.create_task(demo_producer(), name="locusconnect-live-demo")
         sim.sync(application.state.attendee)   # the live simulator runs from startup in Simulation mode
-        print(organizer_banner(application.state.attendee.organizer_token), flush=True)
+        print(organizer_banner(application.state.attendee.organizer_token,
+                               staff_token=application.state.attendee.staff_token), flush=True)
         try:
             yield
         finally:

@@ -105,7 +105,9 @@
       setClass(b, 'demo-alert-banner ' + (red ? 'is-red' : 'is-orange'));
       b.hidden = false;
       setHtml(b.querySelector('#dab-text'), '<strong>Crowded</strong> near <strong>' + esc(a.where || 'a booth') + '</strong> · ' +
-        a.density.toFixed(1) + ' people/m² · ' + (a.people | 0) + ' people · for ' + esc(dur(a.for_s)));
+        a.density.toFixed(1) + ' people/m² · ' + (a.people | 0) + ' people · for ' + esc(dur(a.for_s)) +
+        (a.staff ? ' · <strong>' + esc(a.staff.who) + '</strong> ' + (a.staff.state === 'there' ? 'is there' : 'is going')
+          : a.level === 'act' ? ' · <strong>send staff</strong>' : ''));
       const more = b.querySelector('#dab-more');
       more.hidden = alerts.length < 2;
       setText(more, '+' + (alerts.length - 1) + ' more');
