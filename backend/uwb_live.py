@@ -19,6 +19,7 @@ import itertools
 import json
 import math
 import os
+import re
 import socket
 import time
 from collections import deque
@@ -35,6 +36,13 @@ TIE_M = 0.15                     # two fits closer than this cannot be told apar
 MISS_WARN_M = 0.3
 SCALE_OK = (0.85, 1.18)
 FRESH_S = 3.0
+# The real kit pauses for seconds at a time and its readings jump (19 Dec 2026, 45 s of ID0132: 5 readings/s, gaps up to
+# 4.2 s, steps up to 1.4 m). So a tag glides to its newest reading and stays put in a gap instead of vanishing. On that
+# recording: jitter 30 -> 8 mm per frame, no more jumps, the same distance from the smoothed path.
+HOLD_S = 5.0
+GLIDE_S = 0.25                   # time constant
+GLIDE_MPS = 2.5                  # at most this fast
+LOSS_S = 15.0
 
 
 # ------------------------------------------------------------------ the fit
@@ -214,6 +222,9 @@ class LiveKit:
         self.labels: dict[str, str] = {}
         self.sender: str | None = None
         self.tags: dict[str, dict] = {}
+        self.glide: dict[str, tuple[float, float]] = {}    # where each tag is shown (room metres)
+        self._fed: float | None = None
+        self.seqs: deque[tuple[float, int]] = deque(maxlen=4000)      # every packet's number, to see what got lost
         self.times: deque[float] = deque(maxlen=2000)      # arrival of the tag packets, for the rate
         self.fit: dict | None = None
         self.why: str | None = None
@@ -256,7 +267,6 @@ class LiveKit:
         self._open()
         if self.sock is None:
             return
-        latest: dict[str, tuple[float, float]] = {}
         for _ in range(MAX_PACKETS):
             try:
                 raw, addr = self.sock.recvfrom(65535)
@@ -264,24 +274,46 @@ class LiveKit:
                 continue
             except OSError:              # nothing more waiting
                 break
-            self._packet(raw, addr[0], latest)
+            self._packet(raw, addr[0])
         self._refit()
-        if not latest:
+        t = time.monotonic()
+        dt = 0.0 if self._fed is None else min(0.5, t - self._fed)
+        self._fed = t
+        held = {k: (v["x"], v["y"]) for k, v in self.tags.items() if t - v["at"] <= HOLD_S}
+        self.glide = {k: p for k, p in self.glide.items() if k in held}
+        if not held:
             return
         if self.fit:
-            pos = [(k, *apply(self.fit["t"], *v)) for k, v in latest.items()]
+            goal = {k: apply(self.fit["t"], *v) for k, v in held.items()}
             source = SOURCE
         elif "uwb" in self.hub.venue.alignment:
-            pos, source = [(k, *v) for k, v in latest.items()], RAW_SOURCE
+            goal, source = held, RAW_SOURCE
         else:
             return                       # nobody knows where this is in the room
+        pos = []
+        for k, (gx, gy) in goal.items():
+            x, y = self.glide.get(k, (gx, gy))
+            d = math.hypot(gx - x, gy - y)
+            if d > 1e-9:
+                m = min(d * (1.0 - math.exp(-dt / GLIDE_S)), GLIDE_MPS * dt) / d
+                x, y = x + (gx - x) * m, y + (gy - y) * m
+            self.glide[k] = (x, y)
+            pos.append((k, x, y))
         from backend.attendee import IngestMessage
         ok = [{"tag": k, "x": round(x, 3), "y": round(y, 3)} for k, x, y in pos if _num(x, y)]
         if ok:
             self.hub.ingest(IngestMessage(source=source, kind="actual", positions=ok), now)
+            if source == SOURCE:         # smoothed here already: the hub's own filter would only add delay
+                st = self.hub._st
+                for p in ok:
+                    if p["tag"] not in st.dragging:
+                        st.display.reset(p["tag"], p["x"], p["y"], now)
 
-    def _packet(self, raw: bytes, sender: str, latest: dict) -> None:
+    def _packet(self, raw: bytes, sender: str) -> None:
         anchors, tag = read_packet(raw)
+        m = re.search(rb'"seq":\s*(\d{1,12})\b', raw)
+        if m:
+            self.seqs.append((time.monotonic(), int(m.group(1))))
         for i, label, x, y in anchors:
             if i in self.anchors or len(self.anchors) < MAX_ANCHORS:
                 self.anchors[i], self.labels[i], self.sender = (x, y), label, sender
@@ -297,7 +329,6 @@ class LiveKit:
         self.tags[name] = {"x": x, "y": y, "seq": seq, "at": t}
         self.times.append(t)
         self.sender = sender
-        latest[name] = (x, y)
 
     def _refit(self) -> None:
         corners = [(a[0], a[1]) for a in self.hub.venue.anchors[:4]]
@@ -361,6 +392,25 @@ class LiveKit:
         except OSError:
             pass                         # works until the next start
 
+    def lost(self) -> float | None:
+        """The share of the sender's packets that did not arrive in the last LOSS_S."""
+        t = time.monotonic()
+        n = [s for at, s in self.seqs if t - at <= LOSS_S]
+        if len(n) < 20 or any(b < a - 50 for a, b in zip(n, n[1:])):      # too few, or the sender was restarted
+            return None
+        return max(0.0, 1.0 - len(set(n)) / (max(n) - min(n) + 1))
+
+    def my_ip(self) -> str | None:
+        """This computer's address as the sender sees it (nothing is sent)."""
+        if not self.sender:
+            return None
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            try:
+                s.connect((self.sender, 9))
+                return s.getsockname()[0]
+            except OSError:
+                return None
+
     def status(self) -> dict:
         t, f = time.monotonic(), self.fit
         fresh = [x for x in self.times if t - x <= FRESH_S]
@@ -375,6 +425,7 @@ class LiveKit:
                 for k, v in sorted(self.tags.items()) if t - v["at"] <= 30]
         return {"enabled": self.port is not None, "port": self.port, "listening": self.sock is not None,
                 "error": self.error, "sender": self.sender, "receiving": bool(fresh),
+                "lost": (lambda v: None if v is None else round(v, 3))(self.lost()), "my_ip": self.my_ip(),
                 "hz": round(len(fresh) / FRESH_S, 1), "anchors": anchors, "tags": tags, "corners": list(CORNERS),
                 "why": self.why, "fit": f and {"scale": [round(s, 3) for s in f["scale"]], "miss_m": r2(f["miss"]),
                                                "ambiguous": f["ambiguous"], "off": f["off"], "placed": f["placed"],

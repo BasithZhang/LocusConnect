@@ -106,6 +106,17 @@ def test_stream_lands_in_real_time(monkeypatch, tmp_path):
     (tag,) = hub.snapshot(1.2)["tags"]
     assert tag["tag"] == "IDDC17" and tag["kind"] == "actual"
     assert (live.status()["tags"][0]["room"]) == pytest.approx([6.0, 2.5], abs=0.01)
+    live.tags["IDDC17"]["at"] -= 4.0                              # a pause of 4 s: the tag stays where it is
+    live.feed(5.2)
+    hub.tick(5.2)
+    assert hub.snapshot(5.2)["tags"][0]["x"] is not None
+    live.tags["IDDC17"].update(zip("xy", kit(3.0, 2.5, 90)), at=time.monotonic())     # 3 m away: it glides there
+    was = live.glide["IDDC17"]
+    live.feed(5.3)
+    assert 0 < math.dist(was, live.glide["IDDC17"]) <= ul.GLIDE_MPS * 0.5
+    live.tags["IDDC17"]["at"] -= 6.0                              # gone for longer: no longer sent on
+    live.feed(5.4)
+    assert "IDDC17" not in live.glide
     assert ul.LiveKit(hub, live.file).known == {"5c2f": "top-left"}           # kept for the next start
     for bad in (("nope", "top-left"), ("0132", "top-left"), ("0132", "middle")):     # 0132 there would swap the walls
         with pytest.raises(ValueError):

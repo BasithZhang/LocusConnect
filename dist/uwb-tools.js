@@ -382,7 +382,10 @@
     if (!k.receiving && !n) return ['wait', 'Waiting for the UWB kit on port ' + k.port + '. Start udp_transmitter.py on the other computer, on the same Wi-Fi.'];
     if (!k.fit) return ['wait', (k.receiving ? 'Receiving tags. ' : '') + (k.why || '') + ' The anchors come every 10 s.'];
     const f = k.fit, size = 'scale ' + f.scale.join(' × ');
-    const head = k.receiving ? live.length + (live.length === 1 ? ' tag' : ' tags') + ' live, ' + k.hz + ' readings/s · ' : 'No tag is sending · ';
+    const quiet = (k.tags || []).filter(t => t.age > 1.5 && t.age <= 30).map(t => t.tag + ' silent for ' + Math.round(t.age) + ' s');
+    const head = (k.receiving ? live.length + (live.length === 1 ? ' tag' : ' tags') + ' live, ' + k.hz + ' readings/s · ' : 'No tag is sending · ') +
+      (quiet.length ? quiet.join(', ') + ' · ' : '') +
+      (k.lost > 0.05 ? 'the Wi-Fi loses ' + Math.round(k.lost * 100) + ' %: on the other computer add --target ' + k.my_ip + ' · ' : '');
     if (f.placed) {
       return [f.swapped ? 'ask' : k.receiving ? 'ok' : 'wait', head + k.anchors.filter(a => a.room).length + ' anchors where you placed them.' +
         (f.swapped ? ' Two of them look swapped: going round the room, LEAPS has them in the other order.' : '') +
