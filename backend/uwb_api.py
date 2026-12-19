@@ -10,6 +10,8 @@ POST /api/demo/leaps/control           {"action": "play" | "stop" | "unload" | "
 GET  /api/demo/alignment               -> {layout, alignment, saved, presets, anchors, room}
 POST /api/demo/alignment               {"alignment": {dx, dy, rotation_deg, flip_x, flip_y, scale, preset?} | null}
                                         -> saved into the active layout's room.json "alignment" (null: identity)
+GET  /api/demo/uwb-live                -> the real kit's stream over Wi-Fi (backend/uwb_live.py): receiving?, tags, anchors, fit
+POST /api/demo/uwb-live                {"anchor": id, "corner": "top-left" | ...} -> which corner one anchor hangs in
 POST /api/demo/alignment/autofit       -> backend.alignment.auto_fit on the loaded recording (nothing is saved)
 
 The replay plays at the recorded timing: on every 10 Hz frame (DemoStream.frame) the frames that are due go through
@@ -25,8 +27,8 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 
 from backend import alignment as al
-from backend import leaps_csv
-from backend.attendee import DemoHub, IngestMessage
+from backend import leaps_csv, uwb_live
+from backend.attendee import DemoHub, IngestMessage, attendee_root
 from backend.attendee_api import ORGANIZER_ONLY, DemoStream, is_organizer
 
 SOURCE = "leaps"
@@ -113,6 +115,9 @@ def register_uwb(application: FastAPI, hub: DemoHub, stream: DemoStream) -> None
             hub.ingest(msg, now)
 
     stream.feeds.append(feed)
+    kit = uwb_live.LiveKit(hub, attendee_root() / "uwb-live.json", uwb_live.port_setting())
+    application.state.uwb_live = kit
+    stream.feeds.append(kit.feed)
 
     def to_realtime() -> None:
         if hub.mode != "realtime":
@@ -182,6 +187,23 @@ def register_uwb(application: FastAPI, hub: DemoHub, stream: DemoStream) -> None
         elif action == "stop":
             r.stop()
         return info(r)
+
+    @application.get("/api/demo/uwb-live")
+    async def uwb_live_status(request: Request):
+        gate(request)
+        return kit.status()
+
+    @application.post("/api/demo/uwb-live")
+    async def uwb_live_corner(request: Request):
+        gate(request)
+        data = await json_body(request)
+        if set(data) != {"anchor", "corner"} or not all(isinstance(v, str) for v in data.values()):
+            raise HTTPException(status_code=422, detail='Send {"anchor": id, "corner": "top-left"}.')
+        try:
+            kit.set_corner(data["anchor"], data["corner"])
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        return kit.status()
 
     def alignment_json() -> dict:
         v = hub.venue

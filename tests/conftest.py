@@ -16,6 +16,7 @@ def no_live_simulator(monkeypatch, tmp_path_factory):
     """Never spawn the real live crowd simulator from an app lifespan; tests that need a child set their own cmd.
     Attendee reports go to a temp folder, never data/: an app's shutdown now ends a live event and writes it."""
     monkeypatch.setenv("LOCUSCONNECT_SIM_CMD", "off")
+    monkeypatch.setenv("LOCUSCONNECT_UWB_PORT", "off")     # no real kit's packets in a test
     if not os.environ.get("LOCUSCONNECT_ATTENDEE_DIR"):
         monkeypatch.setenv("LOCUSCONNECT_ATTENDEE_DIR", str(tmp_path_factory.getbasetemp() / "attendee-default"))
     if not os.environ.get("LOCUSCONNECT_RECORDINGS_DIR"):   # Live demo recordings: never the repo's recordings/
@@ -30,8 +31,9 @@ LIVE_APPS: dict = {}   # base url -> the FastAPI app the module-scoped `server` 
 def server(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("parts-ui")
     saved = {k: os.environ.get(k) for k in ("LOCUSCONNECT_SIM_CMD", "LOCUSCONNECT_ATTENDEE_DIR",
-                                             "LOCUSCONNECT_RECORDINGS_DIR")}
+                                             "LOCUSCONNECT_RECORDINGS_DIR", "LOCUSCONNECT_UWB_PORT")}
     os.environ["LOCUSCONNECT_SIM_CMD"] = "off"
+    os.environ["LOCUSCONNECT_UWB_PORT"] = "off"
     os.environ["LOCUSCONNECT_RECORDINGS_DIR"] = str(tmp / "recordings")
     os.environ["LOCUSCONNECT_ATTENDEE_DIR"] = str(tmp / "attendee")
     with socket.socket() as s:

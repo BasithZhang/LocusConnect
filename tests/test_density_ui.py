@@ -41,7 +41,7 @@ def open_demo(server, page):
     control(server, action="reset")
     page.goto(f"{server}/#demo")
     page.locator("#demo-method").wait_for(state="attached", timeout=20000)
-    page.wait_for_function("document.querySelectorAll('#demo-method [data-method]').length === 5", timeout=10000)
+    page.wait_for_function("document.querySelectorAll('#demo-method [data-method]').length === 6", timeout=10000)
     page.click("#demo-tab-density")                       # the method buttons live in the side panel's Density tab
 
 
@@ -67,10 +67,10 @@ def _restore(server):
     control(server, action="reset")
 
 
-def test_method_buttons_list_five_methods_by_the_map(server, page):
+def test_method_buttons_list_the_methods_by_the_map(server, page):
     open_demo(server, page)
     assert page.locator("#demo-method [data-method]").all_text_contents() == [
-        "Grid", "DBSCAN", "KDE", "Voronoi", "k-NN"]
+        "DBSCAN + Grid", "Grid", "DBSCAN", "KDE", "Voronoi", "k-NN"]
     assert page.locator(PRESSED).get_attribute("data-method") == "combined"   # the default: DBSCAN + Grid
     assert page.locator("#demo-method").get_attribute("aria-label") == "Density method"
     assert page.locator("#demo-method .demo-label").text_content() == "Density"

@@ -324,6 +324,85 @@
     poll = setInterval(() => { if (open && !document.hidden) refresh(false).catch(() => {}); }, 1000);
   }
 
+  // ------------------------------------------------------------ the real kit, live from another computer (Real-time)
+  // One line under the controls: is the kit sending, do its anchors fit the room, which corner is which.
+  const CORNER = { 'top-left': 'top left', 'top-right': 'top right', 'bottom-right': 'bottom right', 'bottom-left': 'bottom left' };
+  let kitKey = '', kitBusy = false, kitHold = 0;
+  function kitBox() {
+    let el = $('uwb-live');
+    const bar = document.querySelector('#demo-root .demo-bar');
+    if (!el && bar) {
+      el = document.createElement('div');
+      el.id = 'uwb-live';
+      el.className = 'uwb-live';
+      el.setAttribute('role', 'status');
+      el.hidden = true;
+      bar.after(el);
+      el.addEventListener('change', async e => {
+        const s = e.target;
+        if (!s.matches('select')) return;
+        const anchor = $('uwb-live-anchor').value, corner = $('uwb-live-corner').value;
+        if (s.id === 'uwb-live-anchor') { syncCorner(); return; }
+        try { showKit(await req('POST', '/api/demo/uwb-live', { anchor, corner }), true); } catch (err) { showKit({ error: err.message }, true); kitHold = Date.now() + 6000; }
+      });
+    }
+    return el;
+  }
+  let kit = null;
+  function syncCorner() {
+    const a = kit && (kit.anchors || []).find(x => x.id === $('uwb-live-anchor').value);
+    $('uwb-live-corner').value = (a && a.corner) || '';
+  }
+  function kitText(k) {
+    const n = (k.anchors || []).length, live = (k.tags || []).filter(t => t.age <= 3);
+    if (k.error) return ['bad', k.error];
+    if (!k.receiving && !n) return ['wait', 'Waiting for the UWB kit on port ' + k.port + '. Start udp_transmitter.py on the other computer, on the same Wi-Fi.'];
+    if (!k.fit) return ['wait', (k.receiving ? 'Receiving tags. ' : '') + (k.why || '') + ' The anchors come every 10 s.'];
+    const stretched = 'Stretched to the room: the anchors, as measured by LEAPS, are not a room-sized rectangle (scale ' + k.fit.scale.join(' × ') + ', corners up to ' + k.fit.miss_m + ' m off), so positions are approximate. Check the anchor positions in LEAPS.';
+    if (k.fit.off) return ['ask', live.length + (live.length === 1 ? ' tag' : ' tags') + ' live, ' + k.hz + ' readings/s · ' + stretched + (k.fit.ambiguous ? ' Set where one anchor hangs.' : '')];
+    const fitted = (k.anchors || []).filter(a => a.corner).length + ' anchors in the corners, scale ' + k.fit.scale.join(' × ');
+    if (!k.receiving) return ['wait', 'The kit is connected but no tag is sending. ' + fitted + '.'];
+    return [k.fit.ambiguous ? 'ask' : 'ok', live.length + (live.length === 1 ? ' tag' : ' tags') + ' live, ' + k.hz + ' readings/s · ' + fitted + '.' +
+      (k.fit.ambiguous ? ' The room also fits turned round: set where one anchor hangs.' : '')];
+  }
+  function showKit(k, force) {
+    const el = kitBox();
+    if (!el) return;
+    const keep = kit;
+    kit = k.anchors ? k : Object.assign({}, keep, k);
+    const [cls, text] = kitText(kit);
+    const list = kit.fit ? kit.anchors : [];
+    const key = JSON.stringify([list.map(a => [a.id, a.corner]), !!kit.fit]);
+    if (key !== kitKey || force || !$('uwb-live-text')) {
+      kitKey = key;
+      const pick = $('uwb-live-anchor') ? $('uwb-live-anchor').value : '';
+      el.innerHTML = '<strong>UWB kit</strong><span id="uwb-live-text"></span>' + (!list.length ? '' :
+        '<span class="uwb-live-set"><label for="uwb-live-anchor">Anchor</label><select id="uwb-live-anchor">' + list.map(a => '<option value="' + esc(a.id) + '">' + esc(a.label) + '</option>').join('') +
+        '</select><label for="uwb-live-corner">hangs</label><select id="uwb-live-corner" title="Which corner of the map this anchor hangs in. One anchor is enough: the others follow."><option value="" disabled>not used</option>' +
+        Object.keys(CORNER).map(c => '<option value="' + c + '">' + CORNER[c] + '</option>').join('') + '</select></span>');
+      if (list.length) {
+        if (list.some(a => a.id === pick)) $('uwb-live-anchor').value = pick;
+        else { const f = list.find(a => a.corner); if (f) $('uwb-live-anchor').value = f.id; }
+        syncCorner();
+      }
+    }
+    el.dataset.state = cls;
+    if ($('uwb-live-text').textContent !== text) $('uwb-live-text').textContent = text;
+  }
+  async function pollKit() {
+    const el = kitBox(), s = D() && D().state && D().state.snapshot;
+    if (!el || kitBusy || document.hidden || Date.now() < kitHold) return;
+    if (!s || s.mode !== 'realtime') { el.hidden = true; return; }
+    kitBusy = true;
+    try {
+      const k = await req('GET', '/api/demo/uwb-live');
+      el.hidden = !k.enabled;
+      if (k.enabled) showKit(k);
+    } catch (_) { el.hidden = true; }
+    kitBusy = false;
+  }
+  setInterval(pollKit, 1000);
+
   function init() {
     const btn = $('demo-uwb');
     if (!btn) return false;

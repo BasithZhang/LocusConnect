@@ -1116,3 +1116,13 @@ html.demo-presenting .demo-alert-banner .dab-air{font-size:16px}
 .demo-map.is-big .dm-alert polygon{stroke-width:calc(3px / var(--zk, 1))}
 .demo-map.is-big .dm-alert-label{font-size:calc(15px / var(--zk, 1));stroke-width:calc(4px / var(--zk, 1))}
 .demo-map.is-big .dm-tag-label{font-size:calc(22px / var(--zk, 1));stroke-width:calc(5px / var(--zk, 1))}
+
+/* ---- the real UWB kit's line in Real-time (uwb-tools.js) ---- */
+.uwb-live{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:8px 0 0;padding:8px 12px;border:1px solid #D5E0EC;border-left:4px solid #8FA3BA;border-radius:9px;background:#F8FAFD;color:#33475F;font-size:12.5px;line-height:1.45}
+.uwb-live[hidden]{display:none}
+.uwb-live strong{color:var(--navy)}
+.uwb-live[data-state=ok]{border-left-color:#1E8E5A}
+.uwb-live[data-state=ask]{border-left-color:#D97706}
+.uwb-live[data-state=bad]{border-left-color:#C02626;color:#9B1C1C}
+.uwb-live-set{display:inline-flex;align-items:center;gap:6px;margin-left:auto}
+.uwb-live-set select{padding:4px 6px;border:1px solid #CBD8E8;border-radius:7px;background:#fff;color:var(--navy);font-size:12px}
