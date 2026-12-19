@@ -343,7 +343,7 @@
         if (!s.matches('select')) return;
         const anchor = $('uwb-live-anchor').value, corner = $('uwb-live-corner').value;
         if (s.id === 'uwb-live-anchor') { syncCorner(); return; }
-        try { showKit(await req('POST', '/api/demo/uwb-live', { anchor, corner }), true); } catch (err) { showKit({ error: err.message }, true); kitHold = Date.now() + 6000; }
+        try { const k = await req('POST', '/api/demo/uwb-live', { anchor, corner }); showKit(k, true); drawIds(k.anchors); } catch (err) { showKit({ error: err.message }, true); kitHold = Date.now() + 6000; }
       });
     }
     return el;
@@ -389,15 +389,38 @@
     el.dataset.state = cls;
     if ($('uwb-live-text').textContent !== text) $('uwb-live-text').textContent = text;
   }
+  // each anchor's id on the map, at the corner marker it was fitted to (the markers come in CORNER's order)
+  let idsKey = '';
+  function drawIds(list) {
+    const tags = $('demo-l-tags'), marks = document.querySelectorAll('#demo-map .dm-anchor');
+    if (!tags) return;
+    let g = $('uwb-live-ids');
+    if (!g) {
+      g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      g.id = 'uwb-live-ids';
+      g.setAttribute('pointer-events', 'none');
+      tags.before(g);
+    }
+    let h = '';
+    Object.keys(CORNER).forEach((c, i) => {
+      const a = (list || []).find(x => x.corner === c);
+      if (!a || !marks[i]) return;
+      const b = marks[i].getBBox(), left = c.endsWith('left'), top = c.startsWith('top');
+      h += '<text class="uwb-anchor-id" x="' + (left ? b.x : b.x + b.width) + '" y="' + (top ? b.y + b.height + 20 : b.y - 8) +
+        '" text-anchor="' + (left ? 'start' : 'end') + '">' + esc(a.label) + '</text>';
+    });
+    if (h !== idsKey || (h && !g.firstChild)) { idsKey = h; g.innerHTML = h; }
+  }
   async function pollKit() {
     const el = kitBox(), s = D() && D().state && D().state.snapshot;
     if (!el || kitBusy || document.hidden || Date.now() < kitHold) return;
-    if (!s || s.mode !== 'realtime') { el.hidden = true; return; }
+    if (!s || s.mode !== 'realtime') { el.hidden = true; drawIds([]); return; }
     kitBusy = true;
     try {
       const k = await req('GET', '/api/demo/uwb-live');
       el.hidden = !k.enabled;
       if (k.enabled) showKit(k);
+      drawIds(k.enabled && k.fit ? k.anchors : []);
     } catch (_) { el.hidden = true; }
     kitBusy = false;
   }

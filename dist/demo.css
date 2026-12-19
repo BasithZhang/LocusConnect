@@ -1126,3 +1126,4 @@ html.demo-presenting .demo-alert-banner .dab-air{font-size:16px}
 .uwb-live[data-state=bad]{border-left-color:#C02626;color:#9B1C1C}
 .uwb-live-set{display:inline-flex;align-items:center;gap:6px;margin-left:auto}
 .uwb-live-set select{padding:4px 6px;border:1px solid #CBD8E8;border-radius:7px;background:#fff;color:var(--navy);font-size:12px}
+.uwb-anchor-id{font-size:17px;font-weight:700;fill:var(--navy);stroke:#fff;stroke-width:4;paint-order:stroke}
