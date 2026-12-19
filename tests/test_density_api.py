@@ -48,3 +48,6 @@ def test_density_methods_route(client, monkeypatch, tmp_path):
     monkeypatch.setattr(app_module, "DENSITY_METHODS_JSON", path)
     r = client.get("/api/density-methods")
     assert r.status_code == 200 and r.json() == {"schema_version": 1}
+    monkeypatch.setattr(app_module, "DENSITY_METHODS_5_JSON", tmp_path / "missing.json")
+    assert client.get("/api/density-methods?level=5").status_code == 404          # each level has its own file
+    assert client.get("/api/density-methods?level=3").status_code == 422

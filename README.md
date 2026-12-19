@@ -463,6 +463,8 @@ Other crowd sizes, a chart and every score: Research lab → Density methods.
 Regenerate: `.venv/Scripts/python.exe scripts/density_compare.py`
 <!-- density-methods:end -->
 
+The same comparison at the Live demo's **5 people/m²**, with DBSCAN + Grid, larger layouts and how long crowding lasts: Research lab → Density methods (its **Alert level** buttons switch to the 2 people/m² one above). Data: `evaluation/density_methods_5.json`.
+
 **At the demo's own limit, 5 people/m².** The comparison above was run at 2 people/m². For 5 the methods were tuned again
 on two classroom seeds (31, 32) and checked on two others (41, 42), at 40, 60 and 75 people with UWB noise On, and on the NYCU
 festival with 300 people (one seed). The reference is the people in the 1 m² around each person, from the true positions.

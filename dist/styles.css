@@ -147,7 +147,7 @@ html.demo-presenting .howto{display:none}
 .lab-jump{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 18px}
 .lab-jump-label{font-size:10px;font-weight:650;letter-spacing:1px;text-transform:uppercase;color:#66788F;margin-right:6px}
 .lab-jump button{min-height:30px;padding:4px 12px;border:1px solid #D5E0EC;border-radius:999px;background:#fff;color:#2B4260;font-size:12px;font-weight:550;cursor:pointer}
-.lab-jump button:hover{background:#F0F5FB;border-color:#B9CBE0}
+.lab-jump button:hover{background:#F0F5FB;border-color:#B9CBE0}.dm-levels{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 10px}.dm-levels button{min-height:34px;padding:5px 14px;border:1px solid #D5E0EC;border-radius:8px;background:#fff;color:#2B4260;font-size:13px;font-weight:600;cursor:pointer}.dm-levels button[aria-pressed=true]{background:#12284A;border-color:#12284A;color:#fff}
 #page-experiments .panel,#page-experiments .latency-block,#page-density .panel{scroll-margin-top:16px}
 
 /* Live Monitor: compact KPI cards, so the floor plan starts higher */
@@ -259,7 +259,7 @@ html.demo-presenting .howto{display:none}
 #page-density .dm-table th.dm-off::before{background:#eb6834}
 #page-density .dm-name{font-weight:650;color:#29445F}
 #page-density .dm-kind{margin:3px 4px 0 0}
-#page-density .dm-sit th:not(:first-child),#page-density #dm-cost th:not(:first-child),#page-density #dm-tune th:nth-child(n+4){text-align:right}
+#page-density .dm-sit th:not(:first-child),#page-density #dm-cost th:not(:first-child),#page-density #dm-layouts th:not(:first-child),#page-density #dm-dur-alerts th:not(:first-child),#page-density #dm-dur-crowding th:not(:first-child),#page-density #dm-tune th:nth-child(n+4){text-align:right}
 #page-density .dm-sub{margin:16px 20px 8px;font-size:13px}
 #page-density .dm-verdicts{max-width:1180px;padding:14px 24px 18px 40px;font-size:12.5px;line-height:1.75}
 #page-density .dm-verdicts li+li{margin-top:4px}

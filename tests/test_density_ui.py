@@ -205,7 +205,7 @@ FIXTURE = {
 
 
 def open_density(server, page, status=200, body=None):
-    page.route("**/api/density-methods", lambda route: route.fulfill(
+    page.route("**/api/density-methods**", lambda route: route.fulfill(
         status=status, content_type="application/json",
         body=json.dumps(FIXTURE if body is None else body)))
     page.goto(f"{server}/#density")
@@ -232,6 +232,18 @@ def test_density_page_shows_on_and_off_side_by_side(server, page):
     before = page.locator("#dm-table tbody").inner_text()
     page.select_option("#dm-size", "20")
     page.wait_for_function("t => document.querySelector('#dm-table tbody').innerText !== t", arg=before, timeout=3000)
+
+
+def test_density_page_switches_between_the_alert_levels(server, page):
+    """The committed reports: 5 people/m2 (the Live demo's level) first, the first comparison at 2 one press away."""
+    page.goto(f"{server}/#density")
+    page.locator("#dm-layouts").wait_for(timeout=10000)
+    assert page.locator(".dm-levels [aria-pressed=true]").get_attribute("data-level") == "5"
+    assert page.locator('#dm-table tr[data-method="combined"]').count() == 1
+    assert page.locator("#dm-layouts tbody tr").count() == 8 and page.locator("#dm-dur-alerts tbody tr").count() == 4
+    page.click('.dm-levels [data-level="2"]')
+    page.locator('#dm-table tr[data-method="lab_grid"]').wait_for(timeout=10000)
+    assert page.locator("#dm-layouts").count() == 0 and "2 people/m²" in page.locator(".dm-summary").inner_text()
 
 
 def test_density_page_renders_nulls_as_dash(server, page):

@@ -11,7 +11,7 @@
   const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const num = v => typeof v === 'number' && Number.isFinite(v);
   const DASH_TITLE = 'Not defined on these runs (no alerts or no reference crowding).';
-  const ORDER = ['grid', 'dbscan', 'kde', 'voronoi', 'knn', 'lab_grid', 'grid_1m'];
+  const ORDER = ['combined', 'grid', 'dbscan', 'kde', 'voronoi', 'knn', 'lab_grid', 'grid_1m'];
   const SCORES = [
     ['time_f1', 'Time-F1 (main score)', 2], ['time_precision', 'Time precision', 2], ['time_recall', 'Time recall', 2],
     ['f1', 'Per-alert F1', 2], ['false_alerts_per_h', 'False alerts/h', 0], ['missed_per_h', 'Missed crowding/h', 0],
@@ -45,6 +45,8 @@
     ['dm-sit-title', 'By situation', 'Jump to where each method is good and bad.'],
     ['dm-cost-title', 'Calculation time', 'Jump to how long each method takes per analysis.'],
     ['dm-tune-title', 'Tuning', 'Jump to how each method\'s parameters were chosen.'],
+    ['dm-lay-title', 'Larger layouts', 'Jump to the results on the bigger NYCU layouts.'],
+    ['dm-dur-title', 'Over time', 'Jump to how long alerts last and how often they are real.'],
     ['dm-verdict-title', 'Verdicts', 'Jump to the one-line verdict per method.'],
     ['dm-notes-title', 'Notes', 'Jump to what to keep in mind when reading the numbers.'],
     ['dm-def-title', 'Definitions', 'Jump to the methods and the definition of each score.']
@@ -53,7 +55,8 @@
     JUMPS.filter(([id]) => html.includes('id="' + id + '"'))
       .map(([id, name, title]) => '<button type="button" data-jump="' + id + '" title="' + esc(title) + '">' + esc(name) + '</button>').join('') + '</nav>';
 
-  let data = null, loading = false, size = null;
+  let data = null, loading = false, size = null, level = '5';
+  const cache = {};
   const ownRef = m => { const r = data.results[m] && data.results[m][size]; return r && r.own_reference; };
   const pct = d => (d && num(d.mean)) ? Math.round(100 * d.mean) + ' %' : '—';
 
@@ -73,21 +76,34 @@
     if (data || loading) return;
     loading = true;
     try {
-      const r = await fetch('/api/density-methods');
+      let r = await fetch('/api/density-methods?level=' + level);
+      if (r.status === 404 && level === '5') { level = '2'; r = await fetch('/api/density-methods?level=2'); }   // only the first comparison
       if (r.status === 404) {
         empty('No comparison yet. Run <code>.venv/Scripts/python.exe scripts/density_compare.py</code> (about 30 to 60 minutes; add <code>--quick --out evaluation/density_methods.json</code> for a 2-minute check), then reload this page.');
         return;
       }
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      data = await r.json();
+      data = cache[level] = await r.json();
       const sizes = ((data.config && data.config.sizes) || []).map(String);
-      size = sizes.length ? sizes[sizes.length - 1] : null;
+      if (!sizes.includes(size)) size = sizes.length ? sizes[sizes.length - 1] : null;
       render();
     } catch (e) {
       empty('Could not load the comparison (' + esc(e.message) + '). Check that the server is running, then reload this page.');
     } finally {
       loading = false;
     }
+  }
+
+  const LEVELS = [['5', '5 people/m²', 'The Live demo\'s level: 5 or more people in 1 m².'], ['2', '2 people/m²', 'The first comparison, at a lower level and without DBSCAN + Grid.']];
+  const levelRow = () => '<div class="dm-levels" role="group" aria-label="Alert level"><span class="lab-jump-label">Alert level</span>' +
+    LEVELS.map(([v, name, title]) => '<button type="button" data-level="' + v + '" aria-pressed="' + (v === level) + '" title="' + esc(title) + '">' + esc(name) + '</button>').join('') + '</div>';
+  async function setLevel(v) {
+    if (v === level || loading) return;
+    level = v;
+    data = cache[v] || null;
+    if (data) render(); else await load();
+    const b = root.querySelector('[data-level="' + level + '"]');
+    if (b) b.focus();
   }
 
   function summary(cfg) {
@@ -293,9 +309,29 @@
     const t = data.tuning;
     if (!t || !t.methods) return '';
     return '<section class="panel dm-panel" aria-labelledby="dm-tune-title"><div class="panel-header"><div><h2 id="dm-tune-title">Tuning</h2><p>' + esc(t.summary || '') + '</p></div></div>' +
-      '<div class="table-scroll"><table class="test-table dm-table" id="dm-tune"><thead><tr><th scope="col">Method</th><th scope="col">Chosen</th><th scope="col">Before</th><th scope="col">Time-F1 chosen</th><th scope="col">Time-F1 before</th><th scope="col">Worst tried</th></tr></thead><tbody>' +
-      Object.entries(t.methods).map(([m, r]) => '<tr><td>' + esc(label(m)) + '</td><td class="dm-params">' + esc(params(r.chosen)) + '</td><td class="dm-params">' + esc(params(r.before)) + '</td><td class="num">' + (num(r.best) ? r.best.toFixed(2) : '—') + '</td><td class="num">' + (num(r.default) ? r.default.toFixed(2) : '—') + '</td><td class="num">' + (num(r.worst) ? r.worst.toFixed(2) : '—') + '</td></tr>').join('') +
+      '<div class="table-scroll"><table class="test-table dm-table" id="dm-tune"><thead><tr><th scope="col">Method</th><th scope="col">Chosen</th><th scope="col">Before</th><th scope="col">Time-F1 chosen</th><th scope="col">Time-F1 before</th><th scope="col">Best tried</th><th scope="col">Worst tried</th></tr></thead><tbody>' +
+      Object.entries(t.methods).map(([m, r]) => '<tr><td>' + esc(label(m)) + '</td><td class="dm-params">' + esc(params(r.chosen)) + '</td><td class="dm-params">' + esc(params(r.before)) + '</td><td class="num">' + (num(r.best) ? r.best.toFixed(2) : '—') + '</td><td class="num">' + (num(r.default) ? r.default.toFixed(2) : '—') + '</td><td class="num">' + (num(r.top) ? r.top.toFixed(2) : '—') + '</td><td class="num">' + (num(r.worst) ? r.worst.toFixed(2) : '—') + '</td></tr>').join('') +
       '</tbody></table></div></section>';
+  }
+  function layouts() {
+    const L = data.layouts;
+    if (!L || !L.rows) return '';
+    const ms4 = Object.keys(L.rows[0].methods);
+    return '<section class="panel dm-panel" aria-labelledby="dm-lay-title"><div class="panel-header"><div><h2 id="dm-lay-title">Larger layouts</h2><p>' + esc(L.summary) + '</p></div></div>' +
+      '<div class="table-scroll"><table class="test-table dm-table" id="dm-layouts"><thead><tr><th scope="col">Layout and people</th><th scope="col">Crowded time</th>' +
+      ms4.map(m => '<th scope="col">' + esc(label(m)) + '<br><span class="dm-kind">caught · false</span></th>').join('') + '<th scope="col" title="Share of crowding events with a DBSCAN + Grid alert within 2 s of their start.">' + esc(label(ms4[0])) + '<br><span class="dm-kind">alert within 2 s</span></th></tr></thead><tbody>' +
+      L.rows.map(r => '<tr><td>' + esc(r.layout) + ', ' + esc(r.people) + '</td><td class="num">' + pc(r.crowded) + '</td>' +
+        ms4.map(m => '<td class="num" title="time-F1 ' + r.methods[m].time_f1.toFixed(2) + '">' + pc(r.methods[m].caught) + ' · ' + pc(r.methods[m].false) + '</td>').join('') +
+        '<td class="num">' + pc(r.methods[ms4[0]].within_2s) + '</td></tr>').join('') + '</tbody></table></div></section>';
+  }
+  function durations() {
+    const D = data.durations;
+    if (!D || !D.alerts) return '';
+    const tbl = (id, head, rows) => '<div class="table-scroll"><table class="test-table dm-table" id="' + id + '"><thead><tr>' + head.map(h => '<th scope="col">' + esc(h) + '</th>').join('') + '</tr></thead><tbody>' +
+      rows.map(r => '<tr>' + r.map((v, i) => '<td' + (i ? ' class="num"' : '') + '>' + esc(i ? pc(v) : v) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>';
+    return '<section class="panel dm-panel" aria-labelledby="dm-dur-title"><div class="panel-header"><div><h2 id="dm-dur-title">Crowding over time</h2><p>' + esc(D.summary) + '</p></div></div>' +
+      '<h3 class="dm-sub">How much of an alert was truly crowded, by how long it lasted</h3>' + tbl('dm-dur-alerts', ['Alert lasted'].concat(D.groups), D.alerts) +
+      '<h3 class="dm-sub">How much of real crowding had an alert, by how long it lasted</h3>' + tbl('dm-dur-crowding', ['Crowding lasted'].concat(D.groups), D.crowding) + '</section>';
   }
   function recommend() {
     const r = data.recommendation;
@@ -313,7 +349,7 @@
     const best = data.best || {};
     const verdicts = Object.entries(data.verdicts || {});
     const allMethods = ORDER.concat(Object.keys(data.methods || {}).filter(m => !ORDER.includes(m))).filter(m => data.methods && data.methods[m]);
-    const chartPanel = '<section class="panel dm-panel" aria-labelledby="dm-chart-title"><div class="panel-header"><div><h2 id="dm-chart-title">Time-F1 per method</h2><p>Bars show the mean over seeds; whiskers show ± 1 sd. A dash means the score is not defined on these runs. Baselines with a fixed rule (Lab grid) are left out: they are not comparable at this alert level.</p></div></div>' +
+    const chartPanel = '<section class="panel dm-panel" aria-labelledby="dm-chart-title"><div class="panel-header"><div><h2 id="dm-chart-title">Time-F1 per method</h2><p>Bars show the mean over seeds; whiskers show ± 1 sd. A dash means the score is not defined on these runs.' + (methods.some(m => ownRef(m)) ? ' Baselines with a fixed rule (Lab grid) are left out: they are not comparable at this alert level.' : '') + '</p></div></div>' +
         '<figure class="dm-chart" id="dm-chart"></figure></section>';
     const rec = recommend();
     const html =
@@ -324,7 +360,7 @@
         (methods.length ? '<p class="dm-scroll-hint">' + SCORES.length + ' scores, each with UWB noise On and Off; the bold column is the main score. The method column stays in place when you scroll the table sideways.</p>' + table(methods)
           : '<p class="density-note">No results for this crowd size. Pick another size above.</p>') + '</section>' +
       (rec ? '<div class="dm-duo">' + chartPanel + rec + '</div>' : chartPanel) +
-      situations(methods) + compute() + tuning() +
+      situations(methods) + layouts() + durations() + compute() + tuning() +
       '<section class="panel dm-panel" aria-labelledby="dm-verdict-title"><div class="panel-header"><div><h2 id="dm-verdict-title">Verdicts</h2><p>At the largest crowd size, worded for these simulated runs only.</p></div></div>' +
         '<ul class="dm-verdicts" id="dm-verdicts">' + verdicts.map(([, v]) => '<li>' + esc(v) + '</li>').join('') +
         '<li class="dm-best"><strong>Highest time-F1 at the largest crowd size</strong> (the overall pick is under Recommendation): ' + esc(best.method ? label(best.method) : 'none') + (best.reason ? ' (' + esc(best.reason) + ')' : '') + '</li></ul></section>' +
@@ -333,7 +369,8 @@
       '<section class="panel dm-panel" aria-labelledby="dm-def-title"><div class="panel-header"><div><h2 id="dm-def-title">Methods and scores</h2></div></div>' +
         '<div class="config-copy dm-defs"><p>' + allMethods.map(m => '<strong>' + esc(label(m)) + '</strong> (' + esc(params(data.methods[m].params)) + ')').join(' · ') + '</p>' +
         '<dl class="dm-deflist">' + DEFINITIONS.map(([k, v]) => '<dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd>').join('') + '</dl></div></section>';
-    root.innerHTML = jumpRow(html) + html;
+    root.innerHTML = levelRow() + jumpRow(html) + html;
+    root.querySelectorAll('[data-level]').forEach(b => b.addEventListener('click', () => setLevel(b.dataset.level)));
     chart(document.getElementById('dm-chart'), methods.filter(m => !ownRef(m)));
     document.getElementById('dm-size').addEventListener('change', e => { size = e.target.value; render(); });
   }

@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -199,3 +200,24 @@ def test_lab_grid_with_no_crowding_at_its_own_level(m):
     own["off"] = {k: none for k in m.OWN_KEYS}
     assert "never reach 5 people/m²" in m.verdict("lab_grid", rep)
     assert any("says nothing about the rule" in n for n in m.notes(rep))
+
+
+def test_live_level_uses_the_live_reference_and_methods(m):
+    """At 5 people/m2: 5 people in a 1 m2 circle, DBSCAN + Grid takes part; 2 is as before."""
+    assert m.methods_at(2.0) == m.ALL_METHODS and m.ref_radius(2.0) == 1.0 and m.fixed_rule("lab_grid", 2.0)
+    assert m.methods_at(5.0)[0] == "combined" and not {"lab_grid", "grid_1m"} & set(m.methods_at(5.0))     # Grid is that rule
+    assert math.isclose(math.pi * m.ref_radius(5.0) ** 2, 1.0) and not m.fixed_rule("lab_grid", 5.0)
+    five = [(3.0 + 0.2 * i, 1.5) for i in range(5)]
+    run = {"frames": [{"t": k * 0.2, "truth": five, "on": five, "off": five} for k in range(50)]}
+    out = m.assess(run, 5.0)
+    assert out["reference_crowded_share"] > 0.7 and out["own_reference"] == {}
+    assert out["on"]["combined"]["time_recall"] == 1.0
+    assert m.assess(dict(run, frames=[dict(f, truth=five[:4], on=five[:4], off=five[:4]) for f in run["frames"]]), 5.0)["reference_episodes"] == 0
+
+
+def test_committed_live_level_report_is_complete(m):
+    rep = json.loads((ROOT / "evaluation" / "density_methods_5.json").read_text(encoding="utf-8"))
+    assert rep["config"]["threshold"] == 5 and rep["config"]["sizes"] == list(m.SIZES) and rep["config"]["seeds"] == m.SEEDS
+    assert set(rep["results"]) == set(m.methods_at(5.0)) == set(rep["verdicts"])
+    assert rep["notes"] == m.notes(rep) and rep["recommendation"] == m.recommendation(rep)
+    assert len(rep["layouts"]["rows"]) == 8 and len(rep["durations"]["alerts"]) == 4 and rep["tuning"]["methods"]

@@ -36,6 +36,7 @@ from . import venue_analysis as venue_analysis_module
 
 logger = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parent.parent
+DENSITY_METHODS_5_JSON = ROOT / "evaluation" / "density_methods_5.json"   # the same at the Live demo's 5 people/m2
 DENSITY_METHODS_JSON = ROOT / "evaluation" / "density_methods.json"   # scripts/density_compare.py; read per request
 STUDIO_PORT = 8765
 
@@ -455,9 +456,10 @@ def create_app(evaluation_dir=None, attendee_dir=None):
         return json.loads(path.read_text(encoding="utf-8"))
 
     @application.get("/api/density-methods")
-    async def density_methods():
-        """Crowd density methods compared on simulated runs, UWB noise On and Off (scripts/density_compare.py)."""
-        path = DENSITY_METHODS_JSON
+    async def density_methods(level: Literal["2", "5"] = "2"):
+        """Crowd density methods compared on simulated runs, UWB noise On and Off (scripts/density_compare.py), at an
+        alert level of 2 or 5 people/m2."""
+        path = DENSITY_METHODS_5_JSON if level == "5" else DENSITY_METHODS_JSON
         if not path.exists():
             raise HTTPException(status_code=404, detail="Run scripts/density_compare.py first.")
         return json.loads(path.read_text(encoding="utf-8"))
