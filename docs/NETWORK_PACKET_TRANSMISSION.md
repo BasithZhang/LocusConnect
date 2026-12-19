@@ -34,7 +34,7 @@ flowchart LR
 | **2. USB Bridge** | Gateway Board → `leaps_gateway` | USB via `usbipd-win` (WSL 2) | Passed into the privileged Docker container (`VID:PID 1915:e8e3`). |
 | **3. Gateway → Server** | `leaps_gateway` → `leaps_server` | TCP `:7777` | Binary protobuf/TLV backhaul frames containing node status, config, and locations. |
 | **4. Server → Broker** | `leaps_server` → `leaps_mosquitto` | MQTT 3.1.1 TCP `:1883` | Publishes JSON to `leaps/<network_id>/node/uplink/<kind>/<node_id>` (credentials: `leaps` / `leaps`). |
-| **5a. Wi-Fi Distribution** | `scripts/udp_transmitter.py` → Wi-Fi Clients | UDP `:9999` (Broadcast or Unicast) | Converts MQTT JSON into compact single-datagram JSON (`~180–220` bytes) and transmits to subnet broadcast (e.g. `192.168.51.255:9999`) or `--target <IP>`. |
+| **5a. Wi-Fi Distribution** | `scripts/udp_transmitter.py` → Wi-Fi Clients | UDP `:9999` (Broadcast or Unicast) | Subscribes to both `node/uplink/#` and `gateway/uplink/#`, forwards **full unmodified MQTT JSON** (`topic` + `payload`) for every node & gateway message, embeds cached full `config` + `status` in every `tag` packet, and periodically rebroadcasts cached configs/statuses every 10 s (all packets fit under 1500 B MTU). |
 | **5b. Local Dashboard** | `backend/leaps_stream.py` → Browser (`#leaps`) | HTTP SSE `/api/leaps/stream` | Serializes each event once to compact UTF-8 bytes and pushes to connected browsers; skipped entirely if no SSE clients are connected. |
 
 ---
@@ -45,6 +45,7 @@ Both `scripts/udp_transmitter.py` and `backend/leaps_stream.py` subscribe to:
 
 ```text
 leaps/+/node/uplink/#
+leaps/+/gateway/uplink/#
 ```
 
 Three uplink message types are processed:
@@ -70,30 +71,47 @@ Three uplink message types are processed:
 
 `scripts/udp_transmitter.py` normalizes the MQTT topics and transmits one compact UTF-8 JSON object per UDP datagram (no trailing newline, `separators=(',', ':')`):
 
-### Tag Packet (`"type": "tag"`)
+### Tag Location Packet (`"type": "tag"`)
+Includes extracted coordinates plus the full MQTT `payload` and cached full node `config` + `status` (disable embedding with `--no-embed-meta` if you want ~200-byte packets):
 ```json
-{"type":"tag","seq":42,"network_id":"0fff","tag_id":"dc17","label":"IDDC17","x":3.356,"y":4.881,"z":-1.215,"quality":11,"hz":10.5,"timestamp_us":1797673895118000,"sent_at":"18:14:55.118","temp":26,"batt":0}
+{
+  "type": "tag",
+  "seq": 42,
+  "scope": "node",
+  "kind": "location",
+  "network_id": "0fff",
+  "node_id": "dc17",
+  "tag_id": "dc17",
+  "label": "IDDC17",
+  "nodetype": "TAG",
+  "x": 3.356,
+  "y": 4.881,
+  "z": -1.215,
+  "quality": 11,
+  "hz": 10.5,
+  "timestamp_us": 1797673895118000,
+  "sent_at": "18:14:55.118",
+  "topic": "leaps/0fff/node/uplink/location/dc17",
+  "payload": {"location":{"x":3.356,"y":4.881,"z":-1.215,"quality":11},"timestamp":"1797673895118000"},
+  "config": {"label":"IDDC17","uwb_mode":"UWB_MODE_ACTIVE","ble":true,"leds":true,"fw_update":true,"tag":{"location_engine":true,"low_power":false,"stationary_detection":true,"update_rate_nominal":1,"update_rate_stationary":1,"reference_location":{"x":"NaN","y":"NaN","z":"NaN","quality":100}}},
+  "status": {"present":true,"downlink":true,"batt":0,"batt_state":0,"temp":26},
+  "temp": 26,
+  "batt": 0
+}
 ```
 
-| Field | Type | Description |
-| --- | --- | --- |
-| `type` | string | `"tag"` for position updates (`"anchors"` when `--include-anchors` is enabled). |
-| `seq` | int | Monotonic transmitter sequence number (useful for detecting dropped UDP packets). |
-| `network_id` | string | LEAPS PAN ID in hex (e.g. `"0fff"`). |
-| `tag_id` | string | Short hex node ID (e.g. `"dc17"`, `"0132"`). |
-| `label` | string | Node label from config (e.g. `"IDDC17"`). |
-| `x`, `y`, `z` | float | Coordinates in meters (rounded to 4 decimal places). |
-| `quality` | int \| null | LEAPS position quality indicator (`0–100`). |
-| `hz` | float | Rolling packet rate estimate for this tag. |
-| `timestamp_us` | int \| null | Source Unix timestamp in microseconds from LEAPS. |
-| `sent_at` | string | Local laptop transmit time (`HH:MM:SS.mmm`). |
-| `temp`, `batt` | number | Optional telemetry attached once a status packet is seen. |
-
-### Optional Anchor Packet (`"type": "anchors"`, `--include-anchors`)
-Sent every 10 seconds when enabled:
+### Full Node Config / Status / Gateway Packets
+Forwarded immediately when received on MQTT (and cached configs/statuses/gateway messages are rebroadcast one-per-packet every `--snapshot-interval` seconds, default `10`, seeded read-only from `leaps-center-web.db` if present unless `--no-db-seed` is set):
 ```json
-{"type":"anchors","network_id":"0fff","anchors":[{"id":"5c2f","label":"ID5C2F","initiator":false,"x":-7.674,"y":4.832,"z":0.0}],"sent_at":"18:15:00.000"}
+{"type":"config","seq":43,"scope":"node","kind":"config","network_id":"0fff","node_id":"47a5","label":"ID47A5","nodetype":"ANCHOR_GATEWAY","topic":"leaps/0fff/node/uplink/config/deca863a450047a5","sent_at":"18:15:00.000","payload":{"label":"ID47A5","uwb_mode":"UWB_MODE_ACTIVE","anchor":{"initiator":true,"location":{"x":3.106,"y":5.813,"z":0,"quality":100},"routing":"ROUTING_ON","bridge":false},"uwb_rf":{"chnl":9,"rf_cpl":0,"pcode":11},"uwb_net":{"net_id":4095},"mac":[...],"inet":{...}}}
 ```
+```json
+{"type":"status","seq":44,"scope":"node","kind":"status","network_id":"0fff","node_id":"dc17","label":"IDDC17","nodetype":"TAG","topic":"leaps/0fff/node/uplink/status/dc17","sent_at":"18:15:00.010","payload":{"present":true,"downlink":true,"batt":0,"batt_state":0,"temp":26}}
+```
+```json
+{"type":"gateway_status","seq":45,"scope":"gateway","kind":"status","network_id":"0fff","node_id":"deca863a450047a5","topic":"leaps/0fff/gateway/uplink/status/deca863a450047a5","sent_at":"18:15:00.020","payload":{"present":true,"uwb":"CONNECTED","srv":"CONNECTED","temp":30,"origins":[...],"profile":{...}}}
+```
+Any other uplink topic (e.g. `iot`, `stats`) is forwarded verbatim with its original `topic` and `payload` (or `raw` string for non-JSON messages).
 
 ---
 
@@ -142,10 +160,12 @@ sequenceDiagram
 scripts\start_wifi_tx.bat
 # or:
 python scripts\udp_transmitter.py
-# with periodic anchor coordinates:
-python scripts\udp_transmitter.py --include-anchors
 # unicast to a specific receiver IP:
 python scripts\udp_transmitter.py --target 192.168.51.XX --port 9999
+# ultra-compact location packets (without embedded config/status):
+python scripts\udp_transmitter.py --no-embed-meta
+# disable periodic full config/status rebroadcast:
+python scripts\udp_transmitter.py --snapshot-interval 0
 ```
 
 ### Receiver Device — Zero Dependencies
