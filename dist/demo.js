@@ -1044,7 +1044,7 @@
     const alerts = d.alerts || [];
     ul.innerHTML = alerts.length
       ? alerts.map(a => '<li class="is-alert">Crowded near <strong>' + esc(boothName(a.booth_id)) + '</strong> · ' + (a.people | 0) + ' people · ' + (fin(a.density) ? a.density.toFixed(1) : '—') + ' /m²</li>').join('')
-      : '<li class="demo-empty">No crowded spots. A spot alerts after 2\u00a0s at or above ' + esc(fmtNum(d.threshold)) + '\u00a0/m² (Alert at).</li>';
+      : '<li class="demo-empty">No crowded spots. A spot alerts after 1\u00a0s at or above ' + esc(fmtNum(d.threshold)) + '\u00a0/m² (Alert at).</li>';
     const badge = $('demo-safety-badge');            // the Safety card's status, readable at a glance
     const badgeText = alerts.length ? alerts.length + (alerts.length === 1 ? ' crowded spot' : ' crowded spots') : 'All clear';
     if (badge && badge.textContent !== badgeText) {
