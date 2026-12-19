@@ -11,7 +11,7 @@ import math
 from typing import Literal
 
 from backend.crowd_metrics import percentile
-from backend.demo_venue import nearest_booth, venue_snapshot
+from backend.demo_venue import nearest_booth
 from backend.density import LABELS
 from backend.event_stats import SPEED_BIN, EventStats
 
@@ -134,7 +134,7 @@ def _speed_stats(stats: EventStats) -> tuple[float | None, float | None]:
 
 
 def event_report(stats: EventStats, now: float, *, venue, event_id: str, mode: str, reviews: list[dict],
-                 photos: list[dict], talks=(), layout_name: str | None = None) -> dict:
+                 photos: list[dict], talks=()) -> dict:
     """`talks`: (start, end) of each Startup Alley talk on the event's clock, for the pitch listeners' outcome."""
     from backend.analysis import analyse   # analysis builds on this module's layout helpers
     started = stats.started
@@ -175,8 +175,8 @@ def event_report(stats: EventStats, now: float, *, venue, event_id: str, mode: s
     layout = _layout(stats)
     return {
         "schema": REPORT_SCHEMA,
-        "meta": {"event_id": event_id, "mode": mode, "venue": venue.name, "layout": layout_name, "started": started,
-                 "ended": stats.ended, "ended_by": stats.ended_by, "duration_s": round(duration, 1),
+        "meta": {"event_id": event_id, "mode": mode, "venue": venue.name, "started": started, "ended": stats.ended,
+                 "ended_by": stats.ended_by, "duration_s": round(duration, 1),
                  "noise_on_share": _r(noise_share, 3), "density_method": method, "threshold": stats.threshold},
         "attendance": {"curve": [[round(t, 1), n] for t, n in stats.curve], "peak": stats.peak,
                        "peak_t": stats.peak_t, "total_visitors": total,
@@ -192,7 +192,6 @@ def event_report(stats: EventStats, now: float, *, venue, event_id: str, mode: s
                    "above4_min": round(stats.above4_s / 60, 2), "alerts": [dict(a) for a in stats.alerts],
                    "clear_s_at_peak": round(stats.clear_s(stats.peak), 1)},
         "layout": layout,
-        "venue_map": venue_snapshot(venue),   # the geometry this event ran on: its report draws this, not today's layout
         "environment": {"curve": curve, "above_1000_min": round(stats.above_1000_s / 60, 2),
                         "above_1400_min": round(stats.above_1400_s / 60, 2), "peak_co2": round(max(co2s)),
                         "peak_temp": round(max(temps), 1), "assumptions": stats.air.assumptions()},

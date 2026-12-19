@@ -13,8 +13,8 @@
 
   function build() {
     if (btn) return true;
-    // on the run-controls line (dist/ffwd-analysis.js: speed and Stop & analyse), so the bar keeps one row at 1920
-    const row = document.querySelector('#page-demo .demo-runrow');
+    // in the Analysis tab's Recording card (demo.js), else on the run-controls line (dist/ffwd-analysis.js)
+    const row = document.getElementById('demo-rec-slot') || document.querySelector('#page-demo .demo-runrow');
     if (!row) return false;
     const box = document.createElement('span');
     box.className = 'demo-recbox';

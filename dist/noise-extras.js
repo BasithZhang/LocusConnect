@@ -29,37 +29,102 @@
   page.append(box);
 
   // ---------------------------------------------------------------- charts
+  // A line chart is drawn at its figure's own width (1 unit = 1 px, so the text stays readable) and redrawn when that
+  // width changes. A narrow figure (a phone) names the series in a legend above the plot instead of at the line ends.
   function lineChart(host, opt) {
     // opt: {title, sub, yLabel, yMin, yMax, zero, series:[{name, color, pts:[{x, y, ci}]}], marker:{x, label}, yFmt}
-    const W = 640, H = 270, L = 52, R = 92, T = 14, B = 40;
     const fig = document.createElement('figure');
     fig.className = 'noise-fig';
-    fig.innerHTML = '<figcaption><strong>' + esc(opt.title) + '</strong><span>' + esc(opt.sub || '') + '</span></figcaption>';
+    fig.innerHTML = '<figcaption><strong>' + esc(opt.title) + '</strong><span>' + esc(opt.sub || '') + '</span></figcaption>' +
+      '<div class="nz-legend" hidden>' + opt.series.map(s => '<span><i style="background:' + s.color + '"></i>' + esc(s.name) + '</span>').join('') + '</div>';
+    const legend = fig.querySelector('.nz-legend');
+    const tip = document.createElement('div');
+    tip.className = 'nz-tip'; tip.hidden = true;
+    fig.append(tip);
+    host.append(fig);
+    const width = () => {
+      const cs = getComputedStyle(fig);
+      const w = fig.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      return Math.round(Math.max(280, Math.min(900, w > 0 ? w : 640)));   // hidden page: a default, redrawn when shown
+    };
+    let svg = null;
+    const draw = W => {
+      const next = lineSvg(opt, W, tip);
+      if (svg) svg.replaceWith(next); else fig.insertBefore(next, tip);
+      svg = next;
+      legend.hidden = W >= NARROW;
+      return W;
+    };
+    let drawn = draw(width());
+    if (!window.ResizeObserver) return;
+    const watch = new ResizeObserver(() => {
+      if (!fig.isConnected) { watch.disconnect(); return; }       // render() replaced the charts
+      const w = width();
+      if (Math.abs(w - drawn) >= 8) drawn = draw(w);
+    });
+    watch.observe(fig);
+  }
+
+  // y axis: a given range in four steps; otherwise round tick values (1, 2, 2.5 or 5 x 10^k, 3 to 7 steps) that waste
+  // the least of the plot, so the labels read 0, 1, 2, 3 rather than 1.06, 2.13, 3.19
+  function yScale(opt, ys) {
+    const lo0 = opt.yMin !== undefined ? opt.yMin : Math.min(0, ...ys);
+    const hi0 = opt.yMax !== undefined ? opt.yMax : Math.max(lo0, ...ys);
+    if (opt.yMin !== undefined && opt.yMax !== undefined) return { lo: lo0, hi: hi0, step: (hi0 - lo0) / 4, n: 4, dec: 2 };
+    const span = hi0 - lo0 || 1;
+    let best = null;
+    for (let k = -3; k <= 5; k++) for (const f of [1, 2, 2.5, 5]) {
+      const step = f * 10 ** k;
+      const lo = opt.yMin !== undefined ? lo0 : Math.floor(lo0 / step + 1e-9) * step;
+      const hi = Math.ceil(hi0 / step - 1e-9) * step;
+      const n = Math.round((hi - lo) / step);
+      if (n < 3 || n > 7 || Math.abs(lo + n * step - hi) > step * 1e-6) continue;
+      const waste = (hi - lo) / span;
+      if (!best || waste < best.waste - 1e-9 || (Math.abs(waste - best.waste) < 1e-9 && n < best.n)) best = { lo, hi, step, n, waste };
+    }
+    if (!best) return { lo: lo0, hi: lo0 + span, step: span / 4, n: 4, dec: 2 };
+    best.dec = [0, 1, 2, 3].find(d => Math.abs(Math.round(best.step * 10 ** d) - best.step * 10 ** d) < 1e-6) ?? 3;
+    return best;
+  }
+
+  const NARROW = 440;          // below this width the series names move from the line ends to the legend
+  function lineSvg(opt, W, tip) {
+    const narrow = W < NARROW;
+    const H = 270, L = 52, R = narrow ? 16 : 92, T = 14, B = 40;
     const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': opt.title });
-    fig.append(svg);
     const xs = opt.series[0].pts.map(p => p.x), x0 = 0, x1 = Math.max(...xs);
     const ys = opt.series.flatMap(s => s.pts.map(p => p.y)).filter(Number.isFinite);
-    const yMin = opt.yMin !== undefined ? opt.yMin : Math.min(0, ...ys), yMax = opt.yMax !== undefined ? opt.yMax : Math.max(...ys) * 1.08 || 1;
+    const sc = yScale(opt, ys), yMin = sc.lo, yMax = sc.hi;
     const X = x => L + (x - x0) / (x1 - x0) * (W - L - R), Y = y => T + (1 - (y - yMin) / (yMax - yMin)) * (H - T - B);
-    const yf = opt.yFmt || (v => fmt(v, 2));
-    for (let i = 0; i <= 4; i++) {
-      const v = yMin + (yMax - yMin) * i / 4;
+    const yf = opt.yFmt || (v => fmt(v, 2));                        // values (tooltip)
+    const tf = opt.yFmt || (v => fmt(v, sc.dec));                   // tick labels
+    for (let i = 0; i <= sc.n; i++) {
+      const v = yMin + sc.step * i;
       el('line', { x1: L, x2: W - R, y1: Y(v), y2: Y(v), class: 'nz-grid' }, svg);
-      el('text', { x: L - 6, y: Y(v) + 4, 'text-anchor': 'end', class: 'nz-tick' }, svg, yf(v));
+      el('text', { x: L - 6, y: Y(v) + 4, 'text-anchor': 'end', class: 'nz-tick' }, svg, tf(v));
     }
     if (opt.zero && yMin < 0 && yMax > 0) el('line', { x1: L, x2: W - R, y1: Y(0), y2: Y(0), class: 'nz-zero' }, svg);
-    for (const x of xs) el('text', { x: X(x), y: H - B + 16, 'text-anchor': 'middle', class: 'nz-tick' }, svg, x);
-    el('text', { x: (L + W - R) / 2, y: H - 6, 'text-anchor': 'middle', class: 'nz-axis' }, svg, opt.xLabel || 'noise σ (m) per axis — 0 = exact positions');
+    // x labels: skip one that would touch its neighbour (the last value always shows); every point is still drawn
+    const half = x => String(x).length * 3.2 + 2;                  // half a label at 11 px, plus a gap
+    const fits = (a, b) => X(a) + half(a) <= X(b) - half(b);
+    const shown = [];
+    xs.forEach((x, k) => {
+      if (!shown.length || fits(shown[shown.length - 1], x)) shown.push(x);
+      else if (k === xs.length - 1) { if (shown.length > 1) shown.pop(); shown.push(x); }
+    });
+    for (const x of shown) el('text', { x: X(x), y: H - B + 16, 'text-anchor': 'middle', class: 'nz-tick' }, svg, x);
+    el('text', { x: narrow ? W / 2 : (L + W - R) / 2, y: H - 6, 'text-anchor': 'middle', class: 'nz-axis' }, svg, opt.xLabel || 'noise σ (m) per axis — 0 = exact positions');
     if (opt.hline && opt.hline.y >= yMin && opt.hline.y <= yMax) {
       el('line', { x1: L, x2: W - R, y1: Y(opt.hline.y), y2: Y(opt.hline.y), class: 'nz-marker' }, svg);
       el('text', { x: L + 4, y: Y(opt.hline.y) - 4, class: 'nz-marker-label' }, svg, opt.hline.label);
     }
     el('text', { x: 12, y: (T + H - B) / 2, 'text-anchor': 'middle', class: 'nz-axis', transform: `rotate(-90 12 ${(T + H - B) / 2})` }, svg, opt.yLabel);
     if (opt.marker && Number.isFinite(opt.marker.x) && opt.marker.x <= x1) {
-      el('line', { x1: X(opt.marker.x), x2: X(opt.marker.x), y1: T, y2: H - B, class: 'nz-marker' }, svg);
-      el('text', { x: X(opt.marker.x) + 4, y: T + 10, class: 'nz-marker-label' }, svg, opt.marker.label);
+      const mx = X(opt.marker.x), right = mx > (L + W - R) / 2 && narrow;      // on a phone, a label past the middle goes left
+      el('line', { x1: mx, x2: mx, y1: T, y2: H - B, class: 'nz-marker' }, svg);
+      el('text', { x: right ? mx - 4 : mx + 4, y: T + 10, 'text-anchor': right ? 'end' : 'start', class: 'nz-marker-label' }, svg, opt.marker.label);
     }
-    // lines, markers, end labels (direct labels; ≤ 5 series also have a legend)
+    // lines, markers, end labels (direct labels at the line ends; on a phone the legend above names them)
     const ends = [];
     opt.series.forEach(s => {
       const pts = s.pts.filter(p => Number.isFinite(p.y));
@@ -68,16 +133,16 @@
       pts.forEach(p => el('circle', { cx: X(p.x), cy: Y(p.y), r: 4, fill: s.color, class: 'nz-dot' }, svg));
       ends.push({ y: Y(pts[pts.length - 1].y), name: s.name, color: s.color });
     });
-    ends.sort((a, b) => a.y - b.y);
-    for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 13) ends[i].y = ends[i - 1].y + 13;   // no collisions
-    ends.forEach(e => {
-      el('circle', { cx: W - R + 10, cy: e.y - 4, r: 4, fill: e.color }, svg);
-      el('text', { x: W - R + 18, y: e.y, class: 'nz-end' }, svg, e.name);
-    });
-    // hover: crosshair + tooltip listing every series at the nearest sigma
+    if (!narrow) {
+      ends.sort((a, b) => a.y - b.y);
+      for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 13) ends[i].y = ends[i - 1].y + 13;   // no collisions
+      ends.forEach(e => {
+        el('circle', { cx: W - R + 10, cy: e.y - 4, r: 4, fill: e.color }, svg);
+        el('text', { x: W - R + 18, y: e.y, class: 'nz-end' }, svg, e.name);
+      });
+    }
+    // hover: crosshair + tooltip listing every series at the nearest x
     const hair = el('line', { x1: 0, x2: 0, y1: T, y2: H - B, class: 'nz-hair', visibility: 'hidden' }, svg);
-    const tip = document.createElement('div');
-    tip.className = 'nz-tip'; tip.hidden = true; fig.append(tip);
     const hit = el('rect', { x: L, y: T, width: W - L - R, height: H - T - B, fill: 'transparent' }, svg);
     hit.addEventListener('mousemove', ev => {
       const r = svg.getBoundingClientRect(), sx = (ev.clientX - r.left) / r.width * W;
@@ -89,10 +154,10 @@
       }).join('');
       tip.hidden = false;
       const left = X(xs[i]) / W * r.width;
-      tip.style.left = Math.min(r.width - 190, Math.max(0, left + 12)) + 'px';
+      tip.style.left = Math.max(0, Math.min(r.width - 190, left + 12)) + 'px';
     });
     hit.addEventListener('mouseleave', () => { tip.hidden = true; hair.setAttribute('visibility', 'hidden'); });
-    host.append(fig);
+    return svg;
   }
 
   function heatmap(host, opt) {

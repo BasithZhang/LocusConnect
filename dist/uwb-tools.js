@@ -61,36 +61,42 @@
     panel.dataset.built = '1';
     let hintOff = false;
     try { hintOff = localStorage.getItem(HINT_KEY) === '1'; } catch (_) { /* no storage */ }
+    // three cards in the side panel's UWB data tab, in the order of the work: the recording, lining it up, fit and save
+    const head = (D() && D().ui && D().ui.head) || ((icon, title) => '<h3 class="ov-head"><span class="ov-title">' + title + '</span></h3>');
+    const sw = (id, text, tip, on) => '<label class="demo-truth ov-switch uwb-switch" title="' + tip + '"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '><span>' + text + '</span></label>';
     panel.innerHTML =
-      '<p class="lp-what"><strong>UWB data</strong> · play a real LEAPS recording and line the kit up with the room. ' +
-        '<span class="demo-muted">Organizer only. The alignment is saved with the layout in use.</span></p>' +
       (hintOff ? '' : '<aside class="howto lp-hint" id="uwb-hint" aria-label="How to use UWB data"><span class="howto-text"><strong>How to use</strong> ' + esc(HINT) + '</span>' +
         '<button type="button" class="howto-hide" id="uwb-hint-hide" title="Hide this hint">Hide</button></aside>') +
-      '<div class="lp-bar" role="toolbar" aria-label="LEAPS recording">' +
-        '<label class="lp-field" title="A LEAPS / Qorvo tag stream saved as CSV (seq, received_at, tag_id, x, y, z, ..., device_timestamp_us). At most 2 MB."><span class="demo-label">Load a LEAPS recording</span>' +
-          '<input type="file" id="uwb-file" accept=".csv,text/csv"></label>' +
-        '<label class="lp-field" title="Start again from the beginning when the recording ends."><input type="checkbox" id="uwb-loop" checked> Loop</label>' +
-        '<button type="button" class="button demo-small" id="uwb-play" title="Play the loaded recording from the start (switches to Real-time).">Play</button>' +
-        '<button type="button" class="button demo-small" id="uwb-stop" title="Stop the replay. The tag fades out like a tag that stopped sending.">Stop</button>' +
-        '<span class="demo-muted" id="uwb-rec">No recording loaded.</span>' +
-      '</div>' +
-      '<div class="lp-bar" role="toolbar" aria-label="Alignment">' +
-        '<label class="lp-field" title="Where the kit\'s origin (0, 0) is in the room. The anchors were put in the room\'s corners."><span class="demo-label">Origin</span><select id="uwb-preset"></select></label>' +
-        '<button type="button" class="button demo-small" id="uwb-rot-l" title="Turn the kit\'s frame 90° anticlockwise.">↺ 90°</button>' +
-        '<button type="button" class="button demo-small" id="uwb-rot-r" title="Turn the kit\'s frame 90° clockwise.">↻ 90°</button>' +
-        '<label class="lp-field" title="Fine turn of the kit\'s frame, in degrees."><span class="demo-label">Turn</span><input type="range" id="uwb-rot" min="-180" max="180" step="1" value="0"><span id="uwb-rot-val">0°</span></label>' +
-        '<label class="lp-field" title="Mirror the kit\'s x axis."><input type="checkbox" id="uwb-flipx"> Flip x</label>' +
-        '<label class="lp-field" title="Mirror the kit\'s y axis (a kit with y pointing up, on a map with y pointing down)."><input type="checkbox" id="uwb-flipy"> Flip y</label>' +
-        '<label class="lp-field" title="Metres of the kit per metre of the room. Leave at 1 unless the track is clearly too big or too small."><span class="demo-label">Scale</span><input type="number" id="uwb-scale" min="0.5" max="2" step="0.01" value="1"></label>' +
-        '<span class="demo-muted" id="uwb-shift" title="Drag the purple track on the map to shift it.">Shift 0, 0 m</span>' +
-        '<span class="lp-sep" aria-hidden="true"></span>' +
-        '<button type="button" class="button demo-small" id="uwb-autofit" title="Try every origin, 90° turn and flip (and shifts up to 1.5 m) and keep the one that puts the most points where people can be. Scale stays 1 unless nothing fits.">Auto-fit</button>' +
-        '<button type="button" class="button demo-small primary" id="uwb-save" title="Save this alignment with the layout in use; live UWB data (and the replay) use it from now on.">Save</button>' +
-        '<button type="button" class="button demo-small" id="uwb-reset" title="Back to no alignment: the kit\'s x, y are used as room metres.">Reset</button>' +
-        '<button type="button" class="button demo-small" id="uwb-done" title="Close this panel (the replay keeps playing).">Done</button>' +
-      '</div>' +
-      '<div class="lp-bar" id="uwb-cands" aria-live="polite"></div>' +
-      '<p class="uwb-status" id="uwb-status" role="status" aria-live="polite"></p>';
+      '<div class="demo-side-block ov-card uwb-card">' + head('uwb', 'LEAPS recording') +
+        '<label class="uwb-file" title="A LEAPS / Qorvo tag stream saved as CSV (seq, received_at, tag_id, x, y, z, ..., device_timestamp_us). At most 2 MB.">' +
+          '<span class="demo-label">Load a LEAPS recording</span><input type="file" id="uwb-file" accept=".csv,text/csv"></label>' +
+        '<p class="uwb-rec" id="uwb-rec">No recording loaded.</p>' +
+        '<div class="uwb-row">' +
+          '<button type="button" class="button demo-small" id="uwb-play" title="Play the loaded recording from the start (switches to Real-time).">▶ Play</button>' +
+          '<button type="button" class="button demo-small" id="uwb-stop" title="Stop the replay. The tag fades out like a tag that stopped sending.">■ Stop</button>' +
+          sw('uwb-loop', 'Loop', 'Start again from the beginning when the recording ends.', true) +
+        '</div></div>' +
+      '<div class="demo-side-block ov-card uwb-card">' + head('align', 'Line up with the room') +
+        '<label class="uwb-field" title="Where the kit\'s origin (0, 0) is in the room. The anchors were put in the room\'s corners."><span class="demo-label">Origin</span><select id="uwb-preset"></select></label>' +
+        '<div class="uwb-field"><span class="demo-label">Turn</span><div class="uwb-turn">' +
+          '<button type="button" class="button demo-small" id="uwb-rot-l" title="Turn the kit\'s frame 90° anticlockwise.">↺ 90°</button>' +
+          '<label class="uwb-range" title="Fine turn of the kit\'s frame, in degrees."><input type="range" id="uwb-rot" min="-180" max="180" step="1" value="0" aria-label="Fine turn"><span id="uwb-rot-val">0°</span></label>' +
+          '<button type="button" class="button demo-small" id="uwb-rot-r" title="Turn the kit\'s frame 90° clockwise.">↻ 90°</button>' +
+        '</div></div>' +
+        '<div class="uwb-flips">' + sw('uwb-flipx', 'Flip x', 'Mirror the kit\'s x axis.') +
+          sw('uwb-flipy', 'Flip y', 'Mirror the kit\'s y axis (a kit with y pointing up, on a map with y pointing down).') + '</div>' +
+        '<div class="uwb-row uwb-scale-row">' +
+          '<label class="uwb-inline" title="Metres of the kit per metre of the room. Leave at 1 unless the track is clearly too big or too small."><span class="demo-label">Scale</span><input type="number" id="uwb-scale" min="0.5" max="2" step="0.01" value="1"></label>' +
+          '<span class="uwb-shift" id="uwb-shift" title="Drag the purple track on the map to shift it.">Shift 0, 0 m</span></div>' +
+        '<p class="ov-note">Drag the purple track on the map to shift it into place.</p></div>' +
+      '<div class="demo-side-block ov-card uwb-card">' + head('fit', 'Fit and save') +
+        '<p class="uwb-status" id="uwb-status" role="status" aria-live="polite"></p>' +
+        '<div class="uwb-actions">' +
+          '<button type="button" class="button demo-small" id="uwb-autofit" title="Try every origin, 90° turn and flip (and shifts up to 1.5 m) and keep the one that puts the most points where people can be. Scale stays 1 unless nothing fits.">Auto-fit</button>' +
+          '<button type="button" class="button demo-small primary" id="uwb-save" title="Save this alignment with the layout in use; live UWB data (and the replay) use it from now on.">Save</button>' +
+          '<button type="button" class="button demo-small" id="uwb-reset" title="Back to no alignment: the kit\'s x, y are used as room metres.">Clear</button>' +
+          '<button type="button" class="button demo-small" id="uwb-done" title="Close the UWB tools (the replay keeps playing).">Done</button></div>' +
+        '<div class="lp-bar uwb-cands" id="uwb-cands" aria-live="polite"></div></div>';
     $('uwb-hint-hide') && $('uwb-hint-hide').addEventListener('click', () => {
       try { localStorage.setItem(HINT_KEY, '1'); } catch (_) { /* session only */ }
       $('uwb-hint').remove();

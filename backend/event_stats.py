@@ -38,13 +38,6 @@ GROUP_SEED_S = 3.0     # moving together this long first, then standing together
 DWELL_BINS = (0, 30, 60, 120, 240)
 SPEED_BIN = 0.2
 LAYOUT_CELL = 0.5   # metres: the layout occupancy grid
-LAYOUT_CELLS_MAX = 40000
-
-
-def layout_cell(width: float, depth: float) -> float:
-    """The occupancy grid's cell: LAYOUT_CELL in a room; 1 m on a big venue (a 180 m festival ground: 22 000 cells
-    instead of 89 000, so the report's dwell map stays light)."""
-    return LAYOUT_CELL if width * depth / LAYOUT_CELL ** 2 <= LAYOUT_CELLS_MAX else 1.0
 BLOCK_M = 2.0       # booth strips this close can block each other's crowds
 CLEAR_FLOW = 1.3    # people per metre of door per second
 FRESH_S = 1.0       # the hub's FRESH_S: a tag counts as present while its last fix is at most this old
@@ -185,9 +178,9 @@ class EventStats:
         self._density_last: float | None = None
         self.noise_on_s = 0.0
         self.room = Room.from_venue(venue)
-        self.layout_cell = layout_cell(venue.width, venue.depth)
-        self.rows = max(1, math.ceil(venue.depth / self.layout_cell - 1e-9))
-        self.cols = max(1, math.ceil(venue.width / self.layout_cell - 1e-9))
+        self.layout_cell = LAYOUT_CELL
+        self.rows = max(1, math.ceil(venue.depth / LAYOUT_CELL - 1e-9))
+        self.cols = max(1, math.ceil(venue.width / LAYOUT_CELL - 1e-9))
         self.occ: list[list[float]] = [[0.0] * self.cols for _ in range(self.rows)]
         self.spd: list[list[float]] = [[0.0] * self.cols for _ in range(self.rows)]
         self.block_s: dict[tuple[str, str], float] = {}

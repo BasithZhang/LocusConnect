@@ -24,14 +24,14 @@ import os
 import re
 from collections import deque
 from copy import deepcopy
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
-from backend.demo_venue import BARRIER_M, DOOR_ROLES, VENUES_DIR, WALLS, complement_rects, room_doors, room_stage
+from backend.demo_venue import BARRIER_M, DOOR_ROLES, VENUES_DIR, WALLS, room_doors, room_stage
 
 NAME_RE = re.compile(r"^[a-z0-9_-]{1,40}$")
 BOOTH_ID_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
-READ_ONLY = frozenset({"classroom_9x7", "nycu_festival"})
+READ_ONLY = frozenset({"classroom_9x7"})
 DEFAULT_LAYOUT = "classroom_9x7"
 MAX_BOOTHS = 16
 MAX_LAYOUTS = 40
@@ -48,8 +48,6 @@ MAX_OBSTACLES = 12
 OBSTACLE_MIN = 0.2
 TABLE_MIN, AREA_MIN = 0.3, 0.4
 GRID_M = 0.1
-BIG_GRID_M = 0.3          # the reachability grid on a big venue (a 180 m ground: 0.1 m would be 2 million cells)
-BIG_AREA_M2 = 2000
 EPS = 1e-6
 
 
@@ -96,13 +94,9 @@ class PlanDoor:
     a: float
     b: float
     role: str = "both"
-    at: float | None = None        # a door on an inner edge of a polygon venue: where its wall line runs
 
     def to_json(self) -> dict:
-        out = {"wall": self.wall, "span": [self.a, self.b], "role": self.role}
-        if self.at is not None:
-            out["at"] = self.at
-        return out
+        return {"wall": self.wall, "span": [self.a, self.b], "role": self.role}
 
 
 def _door(v, what: str) -> PlanDoor:
@@ -117,8 +111,7 @@ def _door(v, what: str) -> PlanDoor:
     if not isinstance(span, (list, tuple)) or len(span) != 2:
         raise ValueError(f"{what}: span must be [a, b]")
     a, b = _num(span[0], what), _num(span[1], what)
-    at = v.get("at")
-    return PlanDoor(wall, min(a, b), max(a, b), role, None if at is None else _num(at, what))
+    return PlanDoor(wall, min(a, b), max(a, b), role)
 
 
 def _points(v, what: str) -> tuple[tuple[float, float], ...]:
@@ -152,9 +145,6 @@ class Plan:
     barriers: tuple[tuple[tuple[float, float], ...], ...] = ()
     closed: tuple[tuple[float, float, float, float], ...] = ()
     obstacles: tuple[tuple[float, float, float, float], ...] = ()
-    # a polygon venue (room.json "walkable"): the box outside the outline, as rectangles; its gates are fixed
-    outside: tuple[tuple[float, float, float, float], ...] = ()
-    fixed_doors: bool = False
 
     @property
     def door(self) -> tuple[float, float]:
@@ -162,8 +152,7 @@ class Plan:
         return (self.doors[0].a, self.doors[0].b)
 
     @staticmethod
-    def from_payload(p: dict, width: float, depth: float, max_booths: int = MAX_BOOTHS,
-                     max_doors: int = MAX_DOORS) -> "Plan":
+    def from_payload(p: dict, width: float, depth: float) -> "Plan":
         """Shape-check a browser payload ({doors | door, stage, booths: [{id, name, table, area}], barriers, closed,
         obstacles}; the old key "door" [x0, x1] is one top-wall door with role "both", the old key "desk" is read
         as "stage"); ValueError if malformed."""
@@ -171,8 +160,8 @@ class Plan:
             raise ValueError("layout must be an object")
         if p.get("doors") is not None:
             raw_doors = p["doors"]
-            if not isinstance(raw_doors, list) or not 1 <= len(raw_doors) <= max_doors:
-                raise ValueError(f"a layout has 1 to {max_doors} doors")
+            if not isinstance(raw_doors, list) or not 1 <= len(raw_doors) <= MAX_DOORS:
+                raise ValueError(f"a layout has 1 to {MAX_DOORS} doors")
             doors = tuple(_door(d, f"door {i + 1}") for i, d in enumerate(raw_doors))
         else:
             door = p.get("door")
@@ -182,8 +171,8 @@ class Plan:
         raw_stage = p["stage"] if p.get("stage") is not None else p.get("desk")      # "desk": layouts from before the rename
         stage = None if raw_stage is None else _rect(raw_stage, "stage")
         raw = p.get("booths")
-        if not isinstance(raw, list) or not 1 <= len(raw) <= max_booths:
-            raise ValueError(f"a layout has 1 to {max_booths} booths")
+        if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_BOOTHS:
+            raise ValueError(f"a layout has 1 to {MAX_BOOTHS} booths")
         booths, seen = [], set()
         for b in raw:
             if not isinstance(b, dict):
@@ -264,8 +253,6 @@ def _label(plan: Plan, i) -> str:
         return plan.booths[i].name
     if i in (-1, "stage"):
         return "the stage"
-    if str(i).startswith("outside:"):
-        return "the edge of the festival ground"
     kind, k = str(i).split(":")
     return f"closed area {int(k) + 1}" if kind == "closed" else f"obstacle {int(k) + 1}"
 
@@ -281,10 +268,6 @@ def wall_length(wall: str, w: float, d: float) -> float:
 def door_zone(door: PlanDoor, w: float, d: float, depth: float = DOOR_CLEAR_M) -> tuple[float, float, float, float]:
     """The rectangle in front of a door, `depth` metres into the room."""
     a, b = door.a, door.b
-    if door.at is not None:          # a gate on an inner edge: the room lies on the same side as for that wall
-        c = door.at
-        return {"top": (a, c, b, c + depth), "bottom": (a, c - depth, b, c),
-                "left": (c, a, c + depth, b), "right": (c - depth, a, c, b)}[door.wall]
     return {"top": (a, 0.0, b, depth), "bottom": (a, d - depth, b, d),
             "left": (0.0, a, depth, b), "right": (w - depth, a, w, b)}[door.wall]
 
@@ -330,7 +313,6 @@ def solids_of(plan: Plan) -> list[tuple]:
         out.append(("stage", plan.stage))
     out += [(f"closed:{k}", r) for k, r in enumerate(plan.closed)]
     out += [(f"obstacle:{k}", r) for k, r in enumerate(plan.obstacles)]
-    out += [(f"outside:{k}", r) for k, r in enumerate(plan.outside)]
     return out
 
 
@@ -344,8 +326,6 @@ def check(plan: Plan) -> dict:
                 errors.append(f"{b.name}: the {what} must be at least {least:g} m on each side.")
             elif not _inside_room(r, w, d):
                 errors.append(f"{b.name}: the {what} must stay inside the room.")
-            elif any(_overlap(r, o) for o in plan.outside):
-                errors.append(f"{b.name}: the {what} must stay on the festival ground (the white area).")
     if plan.stage is not None:
         r = plan.stage
         if r[2] - r[0] < TABLE_MIN - EPS or r[3] - r[1] < TABLE_MIN - EPS or not _inside_room(r, w, d):
@@ -365,8 +345,6 @@ def check(plan: Plan) -> dict:
     # doors
     for i, dr in enumerate(plan.doors):
         L = wall_length(dr.wall, w, d)
-        if plan.fixed_doors:
-            continue                    # the venue's own gates (6 m wide, on inner edges): not edited, not checked
         if not (-EPS <= dr.a < dr.b <= L + EPS) or not DOOR_WIDTH[0] - EPS <= dr.b - dr.a <= DOOR_WIDTH[1] + EPS:
             errors.append(f"{door_name(plan, i)} must lie on the {dr.wall} wall (0 to {L:g} m) and be "
                           f"{DOOR_WIDTH[0]:g} to {DOOR_WIDTH[1]:g} m wide.")
@@ -389,11 +367,6 @@ def check(plan: Plan) -> dict:
             (i, a), (j, b) = things[x], things[y]
             if i == j:
                 continue                                    # a booth's own table and area may overlap (the island)
-            if str(i).startswith("outside:") or str(j).startswith("outside:"):
-                if isinstance(i, int) or isinstance(j, int):
-                    continue                                # a booth off the ground: said once above
-                if str(i).startswith("outside:") and str(j).startswith("outside:"):
-                    continue
             if _overlap(a, b):
                 key = tuple(sorted((str(i), str(j))))
                 if key not in said:
@@ -472,29 +445,23 @@ def check(plan: Plan) -> dict:
     return {"ok": not errors, "errors": errors, "warnings": warnings, "narrow": narrow, "unreachable": unreachable}
 
 
-def grid_m(plan: Plan) -> float:
-    """The reachability grid: GRID_M (0.1 m) in a room, BIG_GRID_M on a big venue."""
-    return GRID_M if plan.width * plan.depth <= BIG_AREA_M2 else BIG_GRID_M
-
-
 def _components(plan: Plan, solids, barriers) -> tuple[list[list[int]], int, int]:
     """Connected walkable cells of a 0.1 m grid for a body (half of BODY_M clear of walls, solids and barriers):
     comp[ix][iy] = component id, -1 where blocked."""
     w, d, half = plan.width, plan.depth, BODY_M / 2
-    G = grid_m(plan)
-    nx, ny = int(round(w / G)), int(round(d / G))
+    nx, ny = int(round(w / GRID_M)), int(round(d / GRID_M))
     hb = (half + BARRIER_M / 2) ** 2
     segs = [s for pts in barriers for s in _segments(pts)]
     grid = [[False] * ny for _ in range(nx)]
     for ix in range(nx):
-        x = (ix + 0.5) * G
+        x = (ix + 0.5) * GRID_M
         if x < half - EPS or x > w - half + EPS:
             continue
         near = [r for r in solids if r[0] - half < x < r[2] + half]
         nsegs = [s for s in segs if min(s[0][0], s[1][0]) - half - BARRIER_M < x < max(s[0][0], s[1][0]) + half + BARRIER_M]
         col = grid[ix]
         for iy in range(ny):
-            y = (iy + 0.5) * G
+            y = (iy + 0.5) * GRID_M
             if y < half - EPS or y > d - half + EPS:
                 continue
             ok = True
@@ -526,14 +493,13 @@ def _components(plan: Plan, solids, barriers) -> tuple[list[list[int]], int, int
 
 
 def _door_comps(plan: Plan, comp, nx, ny) -> list[set[int]]:
-    G = grid_m(plan)
     out = []
     for dr in plan.doors:
         z = door_zone(dr, plan.width, plan.depth)
         ids = set()
-        for ix in range(max(0, int(z[0] / G) - 1), min(nx, int(z[2] / G) + 1)):
-            for iy in range(max(0, int(z[1] / G) - 1), min(ny, int(z[3] / G) + 1)):
-                x, y = (ix + 0.5) * G, (iy + 0.5) * G
+        for ix in range(max(0, int(z[0] / GRID_M) - 1), min(nx, int(z[2] / GRID_M) + 1)):
+            for iy in range(max(0, int(z[1] / GRID_M) - 1), min(ny, int(z[3] / GRID_M) + 1)):
+                x, y = (ix + 0.5) * GRID_M, (iy + 0.5) * GRID_M
                 if z[0] <= x <= z[2] and z[1] <= y <= z[3] and comp[ix][iy] >= 0:
                     ids.add(comp[ix][iy])
         out.append(ids)
@@ -541,14 +507,13 @@ def _door_comps(plan: Plan, comp, nx, ny) -> list[set[int]]:
 
 
 def _booth_comps(plan: Plan, comp, nx, ny) -> dict[str, set[int]]:
-    G = grid_m(plan)
     out = {}
     for b in plan.booths:
         a, t = b.area, b.table
         ids = set()
-        for ix in range(max(0, int(a[0] / G) - 1), min(nx, int(a[2] / G) + 1)):
-            for iy in range(max(0, int(a[1] / G) - 1), min(ny, int(a[3] / G) + 1)):
-                x, y = (ix + 0.5) * G, (iy + 0.5) * G
+        for ix in range(max(0, int(a[0] / GRID_M) - 1), min(nx, int(a[2] / GRID_M) + 1)):
+            for iy in range(max(0, int(a[1] / GRID_M) - 1), min(ny, int(a[3] / GRID_M) + 1)):
+                x, y = (ix + 0.5) * GRID_M, (iy + 0.5) * GRID_M
                 if (a[0] <= x <= a[2] and a[1] <= y <= a[3] and not (t[0] < x < t[2] and t[1] < y < t[3])
                         and comp[ix][iy] >= 0):
                     ids.add(comp[ix][iy])
@@ -573,7 +538,7 @@ def reachability(plan: Plan) -> dict:
     no_ext = [bid for bid, c in booths.items() if not (c & ext)]
     sealed: list[str] = []
     if (no_ent or no_ext) and (plan.barriers or plan.closed or plan.obstacles):
-        base = [b.table for b in plan.booths] + ([plan.stage] if plan.stage is not None else []) + list(plan.outside)
+        base = [b.table for b in plan.booths] + ([plan.stage] if plan.stage is not None else [])
         comp0, _, _ = _components(plan, base, ())
         d0 = _door_comps(plan, comp0, nx, ny)
         b0 = _booth_comps(plan, comp0, nx, ny)
@@ -592,23 +557,6 @@ def new_booth_content(name: str) -> dict:
     return {"name": name, "category": "other", "category_label": "Other",
             "description": "A booth added in the layout planner. Edit booths.json to describe it.",
             "demos": [], "offer": "", "team": "", "highlights": [], "tags": []}
-
-
-def _outside(room: dict) -> list[tuple[float, float, float, float]]:
-    w = room.get("walkable")
-    if not w:
-        return []
-    return [(r.x0, r.y0, r.x1, r.y1) for r in complement_rects(w["outer"], w.get("holes") or [], float(room["width"]),
-                                                                  float(room["depth"]))]
-
-
-def _polygon_json(room: dict) -> dict:
-    """What the planner draws for a polygon venue: the outline, the box outside it, buildings and the credit."""
-    out = {"edit": "booths" if room.get("walkable") else str(room.get("edit", "full"))}
-    if room.get("walkable"):
-        out.update(walkable=room["walkable"], outside=[list(r) for r in _outside(room)],
-                   buildings=room.get("buildings") or [], attribution=str(room.get("attribution") or ""))
-    return out
 
 
 def _read_json(path: Path) -> dict:
@@ -679,21 +627,12 @@ class LayoutStore:
                 "closed": [list(r) for r in room.get("closed") or []],
                 "obstacles": [list(r) for r in room.get("obstacles") or []],
                 "anchors": room.get("anchors", []),
-                **_polygon_json(room),
                 "booths": [{"id": k, "name": b["name"], "table": list(b["table"]), "area": list(b["area"])}
                            for k, b in booths.get("booths", {}).items()]}
 
     def plan(self, payload: dict) -> tuple[Plan, dict, dict]:
         base = self.valid_name(payload.get("base") if isinstance(payload, dict) else None)
         room, booths = self.raw(base)
-        if room.get("edit") == "booths" or room.get("walkable"):
-            # a polygon venue: the outline and the gates come from the layout it started from; only booths, the
-            # stage, barriers, closed areas and obstacles are edited (more booths allowed: it is a big ground)
-            payload = dict(payload, doors=room_doors(room))
-            plan = Plan.from_payload(payload, room["width"], room["depth"],
-                                     max(MAX_BOOTHS, len(booths.get("booths", {})) + 8),
-                                     max(MAX_DOORS, len(payload["doors"])))
-            return replace(plan, outside=tuple(_outside(room)), fixed_doors=True), room, booths
         return Plan.from_payload(payload, room["width"], room["depth"]), room, booths
 
     def check(self, payload: dict) -> dict:

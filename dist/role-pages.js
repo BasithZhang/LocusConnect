@@ -22,17 +22,39 @@
 
   function absolute(path) { return location.origin + path; }
 
-  function qrBlock(el, path, what) {
+  // /api/demo/lan, once LocusDemo.lan() has answered: {lan, ips, port}, or null if it could not be read.
+  let lanState = null;
+  async function loadLanState() {
+    if (window.LocusDemo && window.LocusDemo.lan) lanState = await window.LocusDemo.lan();
+  }
+  const NO_WIFI = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.6a10 10 0 0 1 4-2.4M14.8 10.1a10 10 0 0 1 4.2 2.5' +
+    'M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.3" r=".9"/><path d="m3.5 3.5 17 17"/></svg>';
+  const WIFI = '<span class="role-nb">Wi-Fi</span>';          // never "Wi-" at the end of a line
+
+  // The QR code that opens `path` on a phone on the same Wi-Fi. When phones cannot reach this server it says how to let
+  // them in (README, "LAN option") and links the page on this computer instead.
+  // o: {opens: one sentence, what scanning opens; local: the text of the link on this computer}
+  function qrBlock(el, path, o) {
     const demo = window.LocusDemo;
     const url = demo && demo.lanUrl ? demo.lanUrl(path) : null;
-    if (!url) {
-      el.innerHTML = '<p class="demo-qr-note">QR code: start the server with <code>LOCUSCONNECT_HOST=0.0.0.0</code> so a phone on the same Wi-Fi can open ' +
-        esc(what) + '. On this computer: <a href="' + esc(path) + '" target="_blank" rel="noopener" title="Open it in a new tab.">' + esc(absolute(path)) + '</a></p>';
-      return;
+    const local = '<p class="role-qr-local">On this computer: <a href="' + esc(path) + '" target="_blank" rel="noopener" ' +
+      'title="Open it in a new tab on this computer.">' + esc(o.local) + '</a></p>';
+    if (url) {
+      const svg = demo.qrSvg(url);
+      el.innerHTML = (svg ? '<div class="demo-qr" role="img" aria-label="QR code for ' + esc(url) + '">' + svg + '</div>' : '') +
+        '<p class="role-qr-text">Scan it with a phone on the same ' + WIFI + '. ' + esc(o.opens) + '</p>' +
+        '<p class="role-qr-url"><a href="' + esc(url) + '" target="_blank" rel="noopener" title="The address the QR code opens.">' + esc(url) + '</a></p>';
+    } else if (lanState && lanState.lan) {
+      el.innerHTML = '<p class="role-qr-title">' + NO_WIFI + '<span>This computer\'s ' + WIFI + ' address was not found</span></p>' +
+        '<p class="role-qr-text">Phones may connect, but the QR code needs that address. On the phone, open ' +
+        '<code>http://&lt;this PC\'s Wi-Fi IP&gt;:' + esc(lanState.port) + esc(path) + '</code>.</p>' + local;
+    } else {
+      el.innerHTML = '<p class="role-qr-title">' + NO_WIFI + '<span>Phones can\'t open it yet</span></p>' +
+        '<p class="role-qr-text">The server only answers this computer. To let a phone on the same ' + WIFI + ' in:</p>' +
+        '<ol class="role-qr-steps"><li>In <code>start_windows.bat</code>, remove <code>rem</code> before <code>set LOCUSCONNECT_HOST=0.0.0.0</code>, ' +
+        'or set that variable yourself.</li><li>Restart the server and reload this page. The QR code appears here.</li></ol>' +
+        '<p class="role-qr-note">There is no login, so do this only on a ' + WIFI + ' you trust.</p>' + local;
     }
-    const svg = demo.qrSvg(url);
-    el.innerHTML = (svg ? '<div class="demo-qr" role="img" aria-label="QR code for ' + esc(url) + '">' + svg + '</div>' : '') +
-      '<p class="demo-muted"><a href="' + esc(url) + '" target="_blank" rel="noopener" title="The address the QR code opens.">' + esc(url) + '</a></p>';
   }
 
   async function copy(text, feedbackId) {
@@ -62,8 +84,8 @@
     const path = exPath();
     const frame = $('ex-frame');
     if (frame.getAttribute('src') !== path) frame.setAttribute('src', path);
-    if (window.LocusDemo && window.LocusDemo.lan) await window.LocusDemo.lan();
-    qrBlock($('ex-qr'), path, 'this booth\'s exhibitor app');
+    await loadLanState();
+    qrBlock($('ex-qr'), path, { opens: 'It opens this booth\'s exhibitor app, with its private code.', local: 'Open the exhibitor app' });
   }
   function wireExhibitor() {
     $('ex-booth').addEventListener('change', e => { exBooth = e.target.value; renderExhibitor(); });
@@ -81,32 +103,77 @@
   let people = { present: [], left: [] };
   let noiseSwitch = null;
   function atPath() { return '/phone.html' + (atPerson ? '?tag=' + encodeURIComponent(atPerson) : ''); }
+  // A long Simulation leaves thousands of summaries behind: the list keeps the latest ones (the simulator numbers its
+  // visitors in order) and the "Previewing" card gives the full count. Ids sort as people read them: A2 before A10.
+  const LEFT_LISTED = 30;
+  const byId = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
   function renderPeople() {
     const sel = $('at-person');
-    const key = JSON.stringify(people) + '|' + atPerson;
-    if (sel.dataset.key === key) return;
-    sel.dataset.key = key;
-    const opt = (t, left) => '<option value="' + esc(t) + '"' + (left ? ' data-left="1"' : '') + (t === atPerson ? ' selected' : '') + '>' +
-      esc(t) + (left ? ' (left, summary ready)' : '') + '</option>';
-    let html = '<option value=""' + (atPerson ? '' : ' selected') + '>Nobody (the phone shows its picker)</option>';
-    html += '<optgroup label="In the room">' + people.present.map(t => opt(t, false)).join('') + '</optgroup>';
-    html += '<optgroup label="Left · summary ready">' + people.left.map(t => opt(t, true)).join('') + '</optgroup>';
-    if (atPerson && !people.present.includes(atPerson) && !people.left.includes(atPerson)) html += opt(atPerson, false);
-    sel.innerHTML = html;
     $('at-empty').hidden = people.present.length + people.left.length > 0;
+    renderWho();
+    const present = [...people.present].sort(byId);
+    const leftAll = [...people.left].sort(byId);
+    const left = leftAll.slice(-LEFT_LISTED);
+    const key = JSON.stringify([present, left, leftAll.length]) + '|' + atPerson;
+    if (sel.dataset.key === key) return;
+    if (document.activeElement === sel) { sel.dataset.stale = '1'; return; }   // never rebuild the list while it is in use
+    sel.dataset.key = key;
+    delete sel.dataset.stale;
+    const opt = (t, gone) => '<option value="' + esc(t) + '"' + (gone ? ' data-left="1"' : '') + (t === atPerson ? ' selected' : '') + '>' +
+      esc(t) + (gone ? ' (left, summary ready)' : '') + '</option>';
+    let html = '<option value=""' + (atPerson ? '' : ' selected') + '>Nobody (shows \u201cWho are you?\u201d)</option>';
+    html += '<optgroup label="In the room">' + present.map(t => opt(t, false)).join('') + '</optgroup>';
+    html += '<optgroup label="Left \u00b7 summary ready' + (leftAll.length > left.length ? ' (latest ' + left.length + ' of ' + leftAll.length + ')' : '') + '">' +
+      left.map(t => opt(t, true)).join('') + '</optgroup>';
+    if (atPerson && !present.includes(atPerson) && !left.includes(atPerson)) html += opt(atPerson, people.left.includes(atPerson));
+    sel.innerHTML = html;
+  }
+  // The "Previewing" card: who the phone below belongs to, what it shows for them, and how many people there are.
+  const WHO = {
+    none: [null, '', 'The phone shows \u201cWho are you?\u201d, the first screen a visitor sees. Choose a person above to see their phone.'],
+    in: ['In the room', 'is-in', 'Their phone follows only this tag: where they are, the booths near them, their visits and the room.'],
+    left: ['Left \u00b7 summary ready', 'is-left', 'They have left the room. Their phone shows their summary: time in the room, distance walked and the booths they visited.'],
+    away: ['Not sending', 'is-away', 'This tag is not sending positions right now. Its phone shows it again as soon as it does.'],
+  };
+  let whoKey = '';
+  function renderWho() {
+    const state = !atPerson ? 'none' : people.present.includes(atPerson) ? 'in' : people.left.includes(atPerson) ? 'left' : 'away';
+    const k = state + '|' + atPerson + '|' + people.present.length + '|' + people.left.length;
+    if (k === whoKey) return;                    // polled every 2 s: write only what changed
+    whoKey = k;
+    const [pill, cls, text] = WHO[state];
+    $('at-who').className = 'panel at-card at-who' + (cls ? ' ' + cls : '');
+    $('at-who-name').textContent = atPerson || 'Nobody chosen';
+    const p = $('at-who-state');
+    p.hidden = !pill;
+    p.className = 'at-pill' + (cls ? ' ' + cls : '');
+    p.textContent = pill || '';
+    $('at-who-text').textContent = text;
+    const n = people.present.length, l = people.left.length;
+    const count = $('at-count');
+    count.hidden = !(n + l);
+    count.textContent = n + (n === 1 ? ' person' : ' people') + ' in the room' + (l ? ' \u00b7 ' + l + ' left' : '');
+  }
+  function renderAtQr() {
+    qrBlock($('at-qr'), atPath(), {
+      opens: atPerson ? 'It opens ' + atPerson + '\u2019s phone.' : 'It opens \u201cWho are you?\u201d, so each visitor enters their own tag.',
+      local: 'Open the phone page',
+    });
   }
   async function pollPeople() {
     try {
       const r = await fetch('/api/attendee/people');
       if (r.ok) people = await r.json();
       if (people.listed === false) {
-        // Real-time: the public list is empty by design. This page runs on the organizer's computer, so it takes the
-        // people in the room from its own /ws/demo snapshot and the summaries from the organizer's events list.
+        // The public list is empty by design (attendees never see each other, in any mode). This page runs on the
+        // organizer's computer, so it takes the people in the room from its own /ws/demo snapshot and the summaries
+        // from the organizer's events list. renderPeople() sorts them.
         const snap = window.LocusDemo && window.LocusDemo.state.snapshot;
         const e = await fetch(tokened('/api/demo/events'));
         const cur = e.ok ? (await e.json()).current : null;
-        const left = cur ? (cur.people_reports || []).map(p => p.tag).sort() : [];
-        const present = snap && snap.tags ? [...new Set(snap.tags.map(t => t.tag))].filter(t => !left.includes(t)).sort() : [];
+        const left = cur ? (cur.people_reports || []).map(p => p.tag) : [];
+        const gone = new Set(left);
+        const present = snap && snap.tags ? [...new Set(snap.tags.map(t => t.tag))].filter(t => !gone.has(t)) : [];
         people = { mode: people.mode, listed: false, present, left };
       }
     } catch (_) { /* keep the last list */ }
@@ -120,11 +187,12 @@
   async function renderAttendee() {
     setFrame();
     await pollPeople();
-    if (window.LocusDemo && window.LocusDemo.lan) await window.LocusDemo.lan();
-    qrBlock($('at-qr'), atPath(), 'the attendee phone page');
+    await loadLanState();
+    renderAtQr();
   }
   function wireAttendee() {
-    $('at-person').addEventListener('change', e => { atPerson = e.target.value; setFrame(); qrBlock($('at-qr'), atPath(), 'the attendee phone page'); });
+    $('at-person').addEventListener('change', e => { atPerson = e.target.value; setFrame(); renderWho(); renderAtQr(); });
+    $('at-person').addEventListener('blur', () => { if ($('at-person').dataset.stale) renderPeople(); });
     $('at-open').addEventListener('click', () => window.open(atPath(), '_blank', 'noopener'));
     $('at-copy').addEventListener('click', () => copy((window.LocusDemo && window.LocusDemo.lanUrl(atPath())) || absolute(atPath()), 'at-feedback'));
     if (window.LocusNoise && window.LocusDemo) {
@@ -134,7 +202,9 @@
           try { await window.LocusDemo.control('noise', { on }); return true; } catch (_) { return false; }
         },
       });
-      $('at-feedback').before(noiseSwitch.el);
+      const room = $('at-room');                 // a room-wide setting: kept apart from this person's links
+      room.prepend(noiseSwitch.el);
+      room.hidden = false;
     }
   }
 

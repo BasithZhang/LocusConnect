@@ -37,6 +37,22 @@
     ['Cost', 'Milliseconds the fog node spends per frame on the method (median and 95th percentile).']
   ];
 
+  // "On this page" row: the sections render() made, in page order (buttons, because the hash picks the page)
+  const JUMPS = [
+    ['dm-table-title', 'Scores', 'Jump to every score of every method at this crowd size.'],
+    ['dm-chart-title', 'Time-F1 chart', 'Jump to the chart of the main score per method.'],
+    ['dm-rec-title', 'Recommendation', 'Jump to the method recommended for each need.'],
+    ['dm-sit-title', 'By situation', 'Jump to where each method is good and bad.'],
+    ['dm-cost-title', 'Calculation time', 'Jump to how long each method takes per analysis.'],
+    ['dm-tune-title', 'Tuning', 'Jump to how each method\'s parameters were chosen.'],
+    ['dm-verdict-title', 'Verdicts', 'Jump to the one-line verdict per method.'],
+    ['dm-notes-title', 'Notes', 'Jump to what to keep in mind when reading the numbers.'],
+    ['dm-def-title', 'Definitions', 'Jump to the methods and the definition of each score.']
+  ];
+  const jumpRow = html => '<nav class="lab-jump" aria-label="On this page"><span class="lab-jump-label">On this page</span>' +
+    JUMPS.filter(([id]) => html.includes('id="' + id + '"'))
+      .map(([id, name, title]) => '<button type="button" data-jump="' + id + '" title="' + esc(title) + '">' + esc(name) + '</button>').join('') + '</nav>';
+
   let data = null, loading = false, size = null;
   const ownRef = m => { const r = data.results[m] && data.results[m][size]; return r && r.own_reference; };
   const pct = d => (d && num(d.mean)) ? Math.round(100 * d.mean) + ' %' : '—';
@@ -124,11 +140,59 @@
     return e;
   }
 
-  // grouped bars: F1 per method, UWB noise On and Off, sd whiskers; one axis from 0 to 1
+  // grouped bars: F1 per method, UWB noise On and Off, sd whiskers; one axis from 0 to 1. Drawn at the figure's
+  // own width (1 unit = 1 px, so the text stays readable): columns when there is room, one row per method on a phone.
   function chart(host, methods) {
-    const W = 760, H = 280, L = 44, R = 12, T = 34, B = 46;
+    const width = () => {
+      const cs = getComputedStyle(host);
+      const w = host.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      return Math.round(Math.max(280, Math.min(900, w > 0 ? w : 760)));   // hidden page: a default, redrawn when shown
+    };
+    const draw = w => {
+      host.textContent = '';
+      (w >= 560 ? columns : rows)(host, methods, w);
+      return w;
+    };
+    let drawn = draw(width());
+    if (!window.ResizeObserver) return;
+    const watch = new ResizeObserver(() => {
+      if (!host.isConnected) { watch.disconnect(); return; }      // render() replaced the panel
+      const w = width();
+      if (Math.abs(w - drawn) >= 8) drawn = draw(w);
+    });
+    watch.observe(host);
+  }
+
+  function chartSvg(host, W, H) {
     const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Time-F1 per density method at ' + size + ' people, UWB noise On and Off' });
     host.append(svg);
+    return svg;
+  }
+
+  function chartLegend(svg, x0, step) {
+    const legend = el('g', { class: 'dm-legend' }, svg);
+    [['UWB noise On', ON], ['UWB noise Off', OFF]].forEach(([name, color], i) => {
+      el('rect', { x: x0 + i * step, y: 8, width: 12, height: 12, rx: 3, fill: color }, legend);
+      el('text', { x: x0 + i * step + 18, y: 18, class: 'nz-tick dm-legend-text' }, legend, name);
+    });
+  }
+
+  // one bar: its hover title, a rounded data end, the ± 1 sd whisker; d is null when the score is not defined
+  function chartBar(svg, m, cond, color, d, draw) {
+    const g = el('g', { class: 'dm-bar' }, svg);
+    const name = label(m) + ', UWB noise ' + (cond === 'on' ? 'On' : 'Off') + ': time-F1 ';
+    if (!d || !num(d.mean)) {
+      el('title', {}, g, name + '— (' + DASH_TITLE + ')');
+      draw(g, null);
+      return;
+    }
+    el('title', {}, g, name + d.mean.toFixed(2) + (num(d.sd) ? ' ± ' + d.sd.toFixed(2) : '') + ' (' + (d.n ?? 0) + ' seeds)');
+    draw(g, d);
+  }
+
+  function columns(host, methods, W) {
+    const H = 280, L = 44, R = 12, T = 34, B = 46;
+    const svg = chartSvg(host, W, H);
     const Y = v => T + (1 - v) * (H - T - B);
     for (let i = 0; i <= 4; i++) {
       const v = i / 4;
@@ -136,37 +200,59 @@
       el('text', { x: L - 6, y: Y(v) + 4, 'text-anchor': 'end', class: 'nz-tick' }, svg, v.toFixed(2));
     }
     el('text', { x: 12, y: (T + H - B) / 2, 'text-anchor': 'middle', class: 'nz-axis', transform: `rotate(-90 12 ${(T + H - B) / 2})` }, svg, 'Time-F1');
-    const legend = el('g', { class: 'dm-legend' }, svg);
-    [['UWB noise On', ON], ['UWB noise Off', OFF]].forEach(([name, color], i) => {
-      el('rect', { x: L + i * 150, y: 8, width: 12, height: 12, rx: 3, fill: color }, legend);
-      el('text', { x: L + i * 150 + 18, y: 18, class: 'nz-tick dm-legend-text' }, legend, name);
-    });
+    chartLegend(svg, L, 150);
     const slot = (W - L - R) / Math.max(1, methods.length);
     const bw = Math.min(26, slot / 3);
     methods.forEach((m, i) => {
       const r = data.results[m][size];
       const cx = L + slot * (i + 0.5);
       [['on', ON, -1], ['off', OFF, 1]].forEach(([cond, color, side]) => {
-        const d = r[cond] && r[cond].time_f1;
         const x = cx + side * (bw / 2 + 1) - bw / 2;
-        const g = el('g', { class: 'dm-bar' }, svg);
-        const name = label(m) + ', UWB noise ' + (cond === 'on' ? 'On' : 'Off') + ': time-F1 ';
-        if (!d || !num(d.mean)) {
-          el('title', {}, g, name + '— (' + DASH_TITLE + ')');
-          el('text', { x: x + bw / 2, y: Y(0) - 4, 'text-anchor': 'middle', class: 'nz-tick' }, g, '—');
-          return;
-        }
-        el('title', {}, g, name + d.mean.toFixed(2) + (num(d.sd) ? ' ± ' + d.sd.toFixed(2) : '') + ' (' + (d.n ?? 0) + ' seeds)');
-        const top = Y(Math.max(0, Math.min(1, d.mean)));
-        const h = Math.max(0, Y(0) - top);
-        el('path', { d: h > 4 ? `M${x} ${Y(0)}V${top + 4}Q${x} ${top} ${x + 4} ${top}H${x + bw - 4}Q${x + bw} ${top} ${x + bw} ${top + 4}V${Y(0)}Z` : `M${x} ${Y(0)}V${top}H${x + bw}V${Y(0)}Z`, fill: color }, g);
-        if (num(d.sd) && d.sd > 0) {
-          const y0 = Y(Math.max(0, d.mean - d.sd)), y1 = Y(Math.min(1, d.mean + d.sd)), xm = x + bw / 2;
-          el('path', { d: `M${xm} ${y0}V${y1}M${xm - 4} ${y0}H${xm + 4}M${xm - 4} ${y1}H${xm + 4}`, class: 'dm-whisker' }, g);
-        }
-        el('rect', { x: x - 2, y: T, width: bw + 4, height: H - T - B, fill: 'transparent' }, g);   // a bigger hover target
+        chartBar(svg, m, cond, color, r[cond] && r[cond].time_f1, (g, d) => {
+          if (!d) { el('text', { x: x + bw / 2, y: Y(0) - 4, 'text-anchor': 'middle', class: 'nz-tick' }, g, '—'); return; }
+          const top = Y(Math.max(0, Math.min(1, d.mean)));
+          const h = Math.max(0, Y(0) - top);
+          el('path', { d: h > 4 ? `M${x} ${Y(0)}V${top + 4}Q${x} ${top} ${x + 4} ${top}H${x + bw - 4}Q${x + bw} ${top} ${x + bw} ${top + 4}V${Y(0)}Z` : `M${x} ${Y(0)}V${top}H${x + bw}V${Y(0)}Z`, fill: color }, g);
+          if (num(d.sd) && d.sd > 0) {
+            const y0 = Y(Math.max(0, d.mean - d.sd)), y1 = Y(Math.min(1, d.mean + d.sd)), xm = x + bw / 2;
+            el('path', { d: `M${xm} ${y0}V${y1}M${xm - 4} ${y0}H${xm + 4}M${xm - 4} ${y1}H${xm + 4}`, class: 'dm-whisker' }, g);
+          }
+          el('rect', { x: x - 2, y: T, width: bw + 4, height: H - T - B, fill: 'transparent' }, g);   // a bigger hover target
+        });
       });
       el('text', { x: cx, y: H - B + 18, 'text-anchor': 'middle', class: 'nz-tick' }, svg, label(m));
+    });
+  }
+
+  // a phone: one row per method (On above Off), the axis on top, the method names on the left
+  function rows(host, methods, W) {
+    const LW = 74, R = 14, T = 48, RH = 36, bh = 12;
+    const H = T + methods.length * RH + 30;
+    const svg = chartSvg(host, W, H);
+    const X = v => LW + v * (W - LW - R);
+    for (let i = 0; i <= 4; i++) {
+      const v = i / 4;
+      el('line', { x1: X(v), x2: X(v), y1: T - 4, y2: T + methods.length * RH, class: 'nz-grid' }, svg);
+      el('text', { x: X(v), y: T - 10, 'text-anchor': 'middle', class: 'nz-tick' }, svg, v.toFixed(2));
+    }
+    el('text', { x: X(0.5), y: H - 8, 'text-anchor': 'middle', class: 'nz-axis' }, svg, 'Time-F1');
+    chartLegend(svg, 0, 124);
+    methods.forEach((m, i) => {
+      const r = data.results[m][size], top = T + i * RH;
+      el('text', { x: LW - 10, y: top + RH / 2, 'text-anchor': 'end', 'dominant-baseline': 'central', class: 'nz-tick' }, svg, label(m));
+      [['on', ON, 0], ['off', OFF, 1]].forEach(([cond, color, k]) => {
+        const y = top + 5 + k * (bh + 2), x0 = X(0);
+        chartBar(svg, m, cond, color, r[cond] && r[cond].time_f1, (g, d) => {
+          if (!d) { el('text', { x: x0 + 4, y: y + bh / 2, 'dominant-baseline': 'central', class: 'nz-tick' }, g, '—'); return; }
+          const xe = X(Math.max(0, Math.min(1, d.mean))), len = xe - x0;
+          el('path', { d: len > 4 ? `M${x0} ${y}H${xe - 4}Q${xe} ${y} ${xe} ${y + 4}V${y + bh - 4}Q${xe} ${y + bh} ${xe - 4} ${y + bh}H${x0}Z` : `M${x0} ${y}H${xe}V${y + bh}H${x0}Z`, fill: color }, g);
+          if (num(d.sd) && d.sd > 0) {
+            const xa = X(Math.max(0, d.mean - d.sd)), xb = X(Math.min(1, d.mean + d.sd)), ym = y + bh / 2;
+            el('path', { d: `M${xa} ${ym}H${xb}M${xa} ${ym - 4}V${ym + 4}M${xb} ${ym - 4}V${ym + 4}`, class: 'dm-whisker' }, g);
+          }
+          el('rect', { x: x0, y: y - 1, width: W - R - x0, height: bh + 2, fill: 'transparent' }, g);   // a bigger hover target
+        });
+      });
     });
   }
 
@@ -227,15 +313,18 @@
     const best = data.best || {};
     const verdicts = Object.entries(data.verdicts || {});
     const allMethods = ORDER.concat(Object.keys(data.methods || {}).filter(m => !ORDER.includes(m))).filter(m => data.methods && data.methods[m]);
-    root.innerHTML =
+    const chartPanel = '<section class="panel dm-panel" aria-labelledby="dm-chart-title"><div class="panel-header"><div><h2 id="dm-chart-title">Time-F1 per method</h2><p>Bars show the mean over seeds; whiskers show ± 1 sd. A dash means the score is not defined on these runs. Baselines with a fixed rule (Lab grid) are left out: they are not comparable at this alert level.</p></div></div>' +
+        '<figure class="dm-chart" id="dm-chart"></figure></section>';
+    const rec = recommend();
+    const html =
       '<section class="panel dm-panel" aria-labelledby="dm-table-title"><div class="panel-header"><div><h2 id="dm-table-title">Scores at <span id="dm-size-label">' + esc(size) + '</span> people</h2>' +
         '<p class="dm-summary">' + esc(summary(cfg)) + ' Values are mean ± sd over seeds.</p></div>' +
         '<label class="dm-size" for="dm-size">Crowd size <select id="dm-size" title="Show the scores for this many simulated people.">' +
         sizes.map(s => '<option value="' + esc(s) + '"' + (s === size ? ' selected' : '') + '>' + esc(s) + '</option>').join('') + '</select></label></div>' +
-        (methods.length ? table(methods) : '<p class="density-note">No results for this crowd size. Pick another size above.</p>') + '</section>' +
-      '<section class="panel dm-panel" aria-labelledby="dm-chart-title"><div class="panel-header"><div><h2 id="dm-chart-title">Time-F1 per method</h2><p>Bars show the mean over seeds; whiskers show ± 1 sd. A dash means the score is not defined on these runs. Baselines with a fixed rule (Lab grid) are left out: they are not comparable at this alert level.</p></div></div>' +
-        '<figure class="dm-chart" id="dm-chart"></figure></section>' +
-      recommend() + situations(methods) + compute() + tuning() +
+        (methods.length ? '<p class="dm-scroll-hint">' + SCORES.length + ' scores, each with UWB noise On and Off; the bold column is the main score. The method column stays in place when you scroll the table sideways.</p>' + table(methods)
+          : '<p class="density-note">No results for this crowd size. Pick another size above.</p>') + '</section>' +
+      (rec ? '<div class="dm-duo">' + chartPanel + rec + '</div>' : chartPanel) +
+      situations(methods) + compute() + tuning() +
       '<section class="panel dm-panel" aria-labelledby="dm-verdict-title"><div class="panel-header"><div><h2 id="dm-verdict-title">Verdicts</h2><p>At the largest crowd size, worded for these simulated runs only.</p></div></div>' +
         '<ul class="dm-verdicts" id="dm-verdicts">' + verdicts.map(([, v]) => '<li>' + esc(v) + '</li>').join('') +
         '<li class="dm-best"><strong>Highest time-F1 at the largest crowd size</strong> (the overall pick is under Recommendation): ' + esc(best.method ? label(best.method) : 'none') + (best.reason ? ' (' + esc(best.reason) + ')' : '') + '</li></ul></section>' +
@@ -243,7 +332,8 @@
         '<ul class="dm-verdicts" id="dm-notes">' + data.notes.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul></section>' : '') +
       '<section class="panel dm-panel" aria-labelledby="dm-def-title"><div class="panel-header"><div><h2 id="dm-def-title">Methods and scores</h2></div></div>' +
         '<div class="config-copy dm-defs"><p>' + allMethods.map(m => '<strong>' + esc(label(m)) + '</strong> (' + esc(params(data.methods[m].params)) + ')').join(' · ') + '</p>' +
-        DEFINITIONS.map(([k, v]) => '<p><strong>' + esc(k) + ':</strong> ' + esc(v) + '</p>').join('') + '</div></section>';
+        '<dl class="dm-deflist">' + DEFINITIONS.map(([k, v]) => '<dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd>').join('') + '</dl></div></section>';
+    root.innerHTML = jumpRow(html) + html;
     chart(document.getElementById('dm-chart'), methods.filter(m => !ownRef(m)));
     document.getElementById('dm-size').addEventListener('change', e => { size = e.target.value; render(); });
   }

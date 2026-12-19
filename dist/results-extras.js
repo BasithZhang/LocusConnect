@@ -24,9 +24,28 @@
     'Alert timing is measured by the controlled evaluation above.</p>';
   page.append(box);
 
+  // No table to show: say why and what to do next, in place of the empty table
+  function noResults(badge, text) {
+    document.getElementById('scenario-results-badge').textContent = badge;
+    box.querySelectorAll('.scenario-results-scroll, .scenario-results-note').forEach(e => e.remove());
+    const note = document.createElement('p');
+    note.className = 'results-empty';
+    note.setAttribute('role', 'status');
+    note.textContent = text;
+    document.getElementById('scenario-results-summary').replaceWith(note);
+  }
   async function load() {
     try {
-      const rows = await (await fetch('/api/scenario-results')).json();
+      // every JuPedSim row is computed from data/jupedsim: without it the server cannot build the table
+      const st = await LocusParts.dataStatus();
+      if (st && st.jupedsim_replays === 0) {
+        noResults('Needs data/jupedsim', 'This table needs data/jupedsim, which was not found: its JuPedSim rows are computed from those runs. ' +
+          'Put the group\'s data/ folder in the repo root (see README, Data), then reload this page.');
+        return;
+      }
+      const res = await fetch('/api/scenario-results');
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const rows = await res.json();
       document.getElementById('scenario-results-body').innerHTML = rows.map(r => {
         const ok = r.missed_cells.length === 0 && r.false_alert_cells.length === 0;
         return '<tr><td>' + esc(r.room) + '</td><td>' + esc(r.positions) + '</td><td><strong>' + esc(r.movement) + '</strong></td><td>' +
@@ -41,8 +60,8 @@
         '<span><strong>' + rows.length + '</strong> scenarios</span>' +
         '<span><strong>' + (okOf(scripted) ? 'all' : 'not all') + '</strong> scripted congested cells alerted, no false alerts</span>' +
         '<span><strong>' + jps.filter(r => r.alerted_cells.length).length + ' / ' + jps.filter(r => r.congested_cells.length).length + '</strong> congested JuPedSim + UWB runs alerted</span>';
-    } catch (_) {
-      document.getElementById('scenario-results-badge').textContent = 'Unavailable';
+    } catch (e) {
+      noResults('Unavailable', 'Could not load the scenario results (' + (e && e.message ? e.message : 'no answer') + '). Check that the server is running, then reload this page.');
     }
   }
   load();

@@ -8,7 +8,7 @@ from backend.reports import (PRIVATE_KEYS, REPORT_SCHEMA, booth_report, event_re
 from report_fixtures import JPEG, TAGS, make_store, run_event
 
 EVENT_KEYS = {"schema", "meta", "attendance", "crowd", "booths", "safety", "layout", "environment", "assumptions",
-              "analysis", "venue_map"}
+              "analysis"}
 
 
 @pytest.fixture(scope="module")

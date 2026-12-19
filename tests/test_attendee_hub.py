@@ -308,7 +308,7 @@ def test_invalid_message_rejected():
         {"source": "s", "kind": "actual", "positions": [{**ok, "x": math.nan}]},
         {"source": "s", "kind": "actual", "positions": [{**ok, "y": math.inf}]},
         {"source": "s", "kind": "actual", "positions": [{**ok, "x": "1.0"}]},
-        {"source": "s", "kind": "actual", "positions": [{**ok, "x": 501.0}]},
+        {"source": "s", "kind": "actual", "positions": [{**ok, "x": 51.0}]},
         {"source": "s", "kind": "actual", "positions": [ok] * 501},
         {"source": "s", "kind": "ghost", "positions": [ok]},
         {"source": "", "kind": "actual", "positions": [ok]},

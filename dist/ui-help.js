@@ -27,7 +27,7 @@
   };
 
   const HINTS = {
-    demo: 'Pick a mode, then walk into a booth. Choose a density Method and an Alert at level beside the heatmap; a crowded spot gets a red outline and a Live feed item. In Simulation, Speed fast-forwards the crowd (×2 to ×10) and Stop & analyse ends the run and shows its bottlenecks and layout suggestions. Press End event to build the event, booth and personal reports; Reset also ends the event and keeps them.',
+    demo: 'Pick a mode, then walk into a booth. Choose a density Method and an Alert at level in the Density tab; a crowded spot gets a red outline and a Live feed item. In Simulation, Speed fast-forwards the crowd (×2 to ×10) and Stop & analyse ends the run and shows its bottlenecks and layout suggestions. Press End event to build the event, booth and personal reports; Reset also ends the event and keeps them.',
     exhibitor: 'Pick a booth to preview its exhibitor app, then give the exhibitor its QR code; each booth has its own private code.',
     attendee: 'Pick a person to preview their phone. The UWB noise switch here changes the whole room, as on the Organizer page.',
     phone: 'Pick who you are. The map shows only you; Room tells you how busy and how fresh the room is, and where crowds are.',
@@ -329,6 +329,17 @@
     const bar = document.querySelector('.topbar');
     if (bar) new MutationObserver(onChange).observe(bar, { childList: true, subtree: true });
   }
+
+  // "On this page" rows (.lab-jump) on the long report pages: a button scrolls to its section. Buttons, not links:
+  // the address hash picks the page. data-jump-fallback names a section to use while the first is not built yet.
+  document.addEventListener('click', e => {
+    const button = e.target.closest && e.target.closest('[data-jump]');
+    if (!button) return;
+    const target = document.getElementById(button.dataset.jump) || document.getElementById(button.dataset.jumpFallback || '');
+    if (!target) return;
+    const smooth = !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+    (target.closest('.panel, .latency-block') || target).scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' });
+  });
 
   window.LocusHelp = { GLOSSARY, HINTS, TOOLTIPS, annotate, showHints, applyTooltips, untitledControls, hint };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

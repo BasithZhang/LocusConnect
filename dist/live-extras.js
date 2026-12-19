@@ -80,7 +80,9 @@
       if (history.length > 400) history.shift();
     }
     const svg = $('density-chart'); svg.replaceChildren();
-    const W = 260, H = 120, L = 26, R = 6, T = 8, B = 18;
+    // drawn at its own width (1 unit = 1 px), so the text keeps its size in the side panel and at full width on a tablet
+    const W = Math.round(svg.getBoundingClientRect().width) || 260, H = 120, L = 26, R = 6, T = 8, B = 18;
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
     const t1 = Math.max(WINDOW_S, s.elapsed), t0 = t1 - WINDOW_S;
     const shown = history.filter(h => h.t >= t0);
     const need = s.cell_need || s.threshold;
@@ -89,7 +91,10 @@
     el('line', { x1: L, y1: H - B, x2: W - R, y2: H - B, class: 'axis' }, svg);
     el('line', { x1: L, y1: T, x2: L, y2: H - B, class: 'axis' }, svg);
     for (const v of [0, Math.round(ymax / 2), ymax]) { const tx = el('text', { x: L - 4, y: Y(v) + 3, 'text-anchor': 'end' }, svg); tx.textContent = v; }
-    for (const v of [t0, (t0 + t1) / 2, t1]) { const tx = el('text', { x: X(v), y: H - 5, 'text-anchor': 'middle' }, svg); tx.textContent = Math.round(v) + ' s'; }
+    // the first and last time labels hug the plot's edges, so "60 s" is never cut off at the right
+    [[t0, 'start'], [(t0 + t1) / 2, 'middle'], [t1, 'end']].forEach(([v, anchor]) => {
+      const tx = el('text', { x: X(v), y: H - 5, 'text-anchor': anchor }, svg); tx.textContent = Math.round(v) + ' s';
+    });
     el('line', { x1: L, y1: Y(need), x2: W - R, y2: Y(need), class: 'thr' }, svg);
     if (shown.length >= 2) {
       // step line: counts are whole people
@@ -201,5 +206,7 @@
     try { drawWalls(last); drawDoors(last); drawAnchors(last); drawTruth(last); drawChart(last); } catch (_) { /* extras must never break the monitor */ }
   });
   $('show-truth').addEventListener('change', () => { if (last) drawTruth(last); });
+  // redraw the chart when its width changes (window resized, page shown again)
+  if (window.ResizeObserver) new ResizeObserver(() => { if (last) try { drawChart(last); } catch (_) { /* never break the monitor */ } }).observe($('density-chart'));
 
 })();

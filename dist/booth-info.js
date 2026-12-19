@@ -38,6 +38,8 @@
     return t === undefined ? null : { at: hhmm(t * 60), inMin: Math.max(1, Math.round((t * 60 - d) / 60)) };
   }
   const talkLine = t => '<strong>' + esc(t.startup) + '</strong> — ' + esc(t.title) + ' <span class="lb-speaker">(' + esc(t.speaker) + ')</span>';
+  // a countdown people read at a glance: "in 25 min", "in 2 h", "in 8 h 2 min"
+  const inText = m => m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '');
 
   // mount(host, booth): fills `host` with the booth details (and, for a booth with a schedule, the talk panel).
   // update(clock) refreshes the live parts; the language picker and the caption box are kept between updates.
@@ -84,7 +86,7 @@
         ((booth.demos || []).length
           ? '<p class="lb-demo" title="The booth\'s next scheduled demo, on the event clock.">Next demo: ' +
             (d === null ? esc(booth.demos.join(', '))
-              : nd ? '<strong>' + esc(nd.at) + '</strong> · in ' + nd.inMin + ' min' : 'none left today') + '</p>' : '');
+              : nd ? '<strong>' + esc(nd.at) + '</strong> · in ' + inText(nd.inMin) : 'none left today') + '</p>' : '');
     }
     function update(clock) {
       last = clock;
@@ -97,7 +99,7 @@
         return;
       }
       const { now, next } = nowNext(booth.schedule, d);
-      const clockNote = (clock.source === 'sim' ? 'Event clock ' + hhmm(d) + ' (the simulation plays the day faster)' : 'Time ' + hhmm(d));
+      const clockNote = (clock.source === 'sim' ? 'Event clock ' + hhmm(d) + ' (the simulation plays the day faster)' : 'It is ' + hhmm(d) + ' now');
       const nk = (now ? now.start : '-') + '|' + (next ? next.start : '-') + '|' + clockNote.slice(0, 20);
       if (nk !== nowKey) {
         nowKey = nk;

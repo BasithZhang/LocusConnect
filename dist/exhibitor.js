@@ -34,9 +34,6 @@
       tile('ex-dwell', 'Average dwell time', 'Average time a visitor stayed in front of your booth.') +
       tile('ex-rating', 'Rating', 'Average stars from visitors\' reviews, with the number of reviews.') +
     '</section>' +
-    '<section class="ex-panel ex-venue" aria-labelledby="ex-venue-h"><h2 id="ex-venue-h">Venue map</h2>' +
-      '<p class="ex-purpose" id="ex-venue-sub">The layout in use now, with your booth marked.</p>' +
-      '<svg class="ph-map ex-map" id="ex-map" role="img" aria-label="Venue map with your booth marked"></svg></section>' +
     '<section class="ex-panel ex-card" aria-labelledby="ex-card-h"><h2 id="ex-card-h">Your booth card</h2>' +
       '<p class="ex-purpose" id="ex-card-note">What visitors read about your booth on their phones.</p><div id="ex-binfo"></div></section>' +
     '<div class="ex-cols">' +
@@ -55,37 +52,13 @@
 
   // ------------------------------------------------------------ booth card (details, talks and demo captions)
   let binfo = null, venueBooth = null;
-  // The venue (the layout in use) is loaded once, and again whenever the frames carry another layout counter.
-  let venue = null, venueTry = 0, venueLoading = false;
-  function drawMap() {
-    const MM = window.LocusMiniMap, map = $('ex-map');
-    if (!MM || !venue || !map) return;
-    const m = MM.metrics(venue);
-    const mine = (venue.booths || []).find(b => b.id === booth);
-    const c = mine ? [(mine.table[0] + mine.table[2]) / 2, (mine.table[1] + mine.table[3]) / 2] : [m.W / 2, m.D / 2];
-    map.setAttribute('viewBox', (m.big ? MM.windowBox(m, c[0], c[1], 2 * MM.WIN_M) : MM.wholeBox(m)).join(' '));
-    map.innerHTML = MM.floor(venue, m) + MM.booths(venue, m, { here: booth });
-    $('ex-venue-sub').textContent = (venue.name || 'Venue') + (mine ? ': your booth is marked' : '') + '.';
-  }
-  async function loadVenue() {
-    if (venueLoading || Date.now() - venueTry < 1500) return;
-    venueLoading = true; venueTry = Date.now();
-    try {
-      const r = await fetch('/api/demo/venue', { cache: 'no-store' });
-      if (r.ok) {
-        venue = await r.json();
-        venueBooth = (venue.booths || []).find(b => b.id === booth) || null;
-        drawMap();
-        if (venueBooth && window.LocusBooth) {
-          $('ex-binfo').innerHTML = '';
-          binfo = window.LocusBooth.mount($('ex-binfo'), venueBooth, { clock: lastFrame && lastFrame.clock });
-          $('ex-card-note').textContent = venueBooth.description + ' Visitors read this on their phones.';
-        }
-      }
-    } catch (_) { /* the live numbers still work without the card; the next frame tries again */ }
-    venueLoading = false;
-  }
-  loadVenue();
+  fetch('/api/demo/venue').then(r => r.ok ? r.json() : null).then(v => {
+    venueBooth = v && (v.booths || []).find(b => b.id === booth) || null;
+    if (venueBooth && window.LocusBooth) {
+      binfo = window.LocusBooth.mount($('ex-binfo'), venueBooth, { clock: lastFrame && lastFrame.clock });
+      $('ex-card-note').textContent = venueBooth.description + ' Visitors read this on their phones.';
+    }
+  }).catch(() => { /* the live numbers still work without the card */ });
 
   // ------------------------------------------------------------ render
   const firstSeen = new Map();   // review id -> when this page first showed it
@@ -94,7 +67,6 @@
   function render(f) {
     if (!f || f.role !== 'exhibitor') return;
     lastFrame = f;
-    if (f.layout && (!venue || venue.rev !== f.layout.rev)) loadVenue();     // another layout is in use: redraw
     if (binfo) binfo.update(f.clock || null);
     const name = (f.booth && f.booth.name) || booth;
     setText('ex-name', name);

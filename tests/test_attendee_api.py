@@ -101,7 +101,7 @@ def test_ingest_http_rejects_bad_input_and_hub_unchanged(client, app, clock):
         {"source": "s", "kind": "simulated", "positions": [{"tag": f"T{i}", "x": 1.0, "y": 1.0} for i in range(10_000)]},
         {"source": "s", "kind": "ghost", "positions": [ok]},
         {"source": "s", "kind": "simulated", "positions": [{**ok, "x": "1.0"}]},
-        {"source": "s", "kind": "simulated", "positions": [{**ok, "x": 501.0}]},
+        {"source": "s", "kind": "simulated", "positions": [{**ok, "x": 51.0}]},
     ]
     for body in bad:
         r = client.post("/api/positions/ingest", json=body)

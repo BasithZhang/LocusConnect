@@ -1,6 +1,6 @@
 // Fast-forward and Stop & analyse on #demo (Simulation only, organizer). Speed x1/x2/x5/x10 runs the simulated
 // crowd faster than real time; every stat, dwell, alert and the talk clock follow the simulated time
-// (backend/sim_clock.py). The chip shows the speed this computer actually reaches. Stop & analyse ends the run like
+// (backend/sim_clock.py). A chip says when the speed is not yet, or not quite, what was asked. Stop & analyse ends the run like
 // End event and opens the analysis: suggestions, bottlenecks, a dwell heatmap, blocking booths, stuck spots,
 // crowded time and what each kind of visitor got (backend/analysis.py). demo.js owns the bar and the socket.
 (() => {
@@ -30,26 +30,26 @@
   function build() {
     if (built || !$('demo-end-event') || !$('demo-analysis-tab')) return;
     built = true;
-    // The run controls live in the side panel's Analysis tab (demo.js builds it), so the bar keeps one row.
+    // The run controls live in the side panel's Analysis tab (demo.js builds its run card), so the bar keeps one row.
     const row = document.createElement('div');
     row.className = 'demo-runrow';
-    ($('demo-analysis-tab') || $('demo-srclist')).append(row);
+    ($('demo-run-slot') || $('demo-analysis-tab') || $('demo-srclist')).append(row);
     const wrap = document.createElement('span');
     wrap.className = 'demo-ffwd';
     wrap.id = 'demo-ffwd';
     wrap.innerHTML = '<span class="demo-label" title="Simulation only: fast-forward the crowd, then stop the run and see what to change in the layout.">Simulation run</span>';
-    // The speed buttons sit in the map's tool row, so they are always in sight (Stop & analyse stays in this tab).
+    // The speed buttons sit in the map's header, so they are always in sight (Stop & analyse stays in this tab); the
+    // chip beside them speaks only when the speed is not what was asked for.
     const speedBox = document.createElement('span');
-    speedBox.className = 'demo-ffwd demo-speedbox';
+    speedBox.className = 'demo-speedbox';
     speedBox.id = 'demo-speedbox';
-    speedBox.innerHTML = '<div class="demo-seg demo-seg-sm" role="group" aria-label="Simulation speed" id="demo-speed" title="Fast-forward: run the simulated crowd 1, 2, 5 or 10 times faster than real time. Visits, dwell, alerts, air and the talk clock all follow the simulated time.">' +
-        '<span class="demo-label">Speed</span>' +
+    speedBox.innerHTML = '<span class="mh-label" aria-hidden="true">Speed</span>' +
+      '<div class="demo-seg mh-seg" role="group" aria-label="Simulation speed" id="demo-speed" title="Fast-forward: run the simulated crowd 1, 2, 5 or 10 times faster than real time. Visits, dwell, alerts, air and the talk clock all follow the simulated time.">' +
         SPEEDS.map(n => '<button type="button" data-speed="' + n + '" aria-pressed="' + (n === 1) + '" title="' +
           (n === 1 ? 'Real time: one simulated second per second.' : 'Run the Simulation ' + n + ' times faster than real time.') + '">×' + n + '</button>').join('') +
       '</div>' +
       '<span class="demo-chip" id="demo-speed-chip" hidden title=""></span>';
-    const tools = document.querySelector('#page-demo .demo-map-tools');
-    (tools || wrap).append(speedBox);
+    ($('demo-speed-slot') || document.querySelector('#page-demo .demo-map-tools') || wrap).append(speedBox);
     row.append(wrap);
     const stop = document.createElement('button');
     stop.type = 'button';
@@ -105,33 +105,49 @@
     $('demo-speedbox').hidden = !simMode;
     const stop = $('demo-stop-analyse');
     stop.disabled = false;
-    stop.textContent = ended ? 'Analysis' : 'Stop & analyse';
+    stop.textContent = ended ? 'Open the analysis' : 'Stop & analyse';
     const see = $('demo-see-analysis');
     if (see) see.hidden = !simMode;
     const sp = s.speed || { requested: 1, achieved: null };
     const req = Date.now() < pendingUntil ? pendingSpeed : sp.requested;
     pressSpeed(req);
     const chip = $('demo-speed-chip');
+    // Short words, the speed first (a narrow header cuts the end of the chip, never the number), as it sits in the map's
+    // header; the whole story is in its tooltip. When the simulator keeps up there is nothing to add: the blue speed
+    // button already says it.
     let text = '', cls = 'demo-chip is-ok', tip = '';
     if (simMode && sp.requested > 1) {
       const a = sp.achieved;
       if (!fin(a)) {
-        text = '×' + sp.requested + ' requested · waiting for the simulator';
+        text = '×' + sp.requested + ' starting…';
         cls = 'demo-chip is-idle';
-        tip = 'The fast-forward starts once the simulator sends its clock. Without a running simulator the Simulation stays at ×1.';
-      } else if (a >= sp.requested * 0.9) {
-        text = 'Running at ×' + sp.requested;
-        tip = 'The simulator keeps up: ' + a.toFixed(1) + ' simulated seconds per second.';
-      } else {
-        text = '×' + sp.requested + ' requested, ×' + (a >= 10 ? Math.round(a) : a.toFixed(1)) + ' achieved';
+        tip = 'Fast-forward ×' + sp.requested + ' starts once the simulator sends its clock. Without a running simulator the Simulation stays at ×1.';
+      } else if (a < sp.requested * 0.9) {
+        const got = a >= 10 ? Math.round(a) : a.toFixed(1);
+        text = '×' + got + ' only';
         cls = 'demo-chip is-warn';
-        tip = 'This computer cannot step the crowd ' + sp.requested + ' times faster, so the whole Simulation (stats, dwell, alerts, talks) runs at the achieved speed instead. Fewer people run faster.';
+        tip = '×' + sp.requested + ' was asked, but this computer cannot step the crowd that fast, so the whole Simulation (stats, dwell, alerts, talks) runs at ×' + got + ' instead. Fewer people run faster.';
       }
     }
     chip.hidden = !text;
     if (chip.textContent !== text) chip.textContent = text;
     chip.className = cls;
     chip.title = tip;
+    // the Analysis tab's run card: its state at a glance, and the steps only where they apply (Simulation)
+    const badge = $('demo-run-badge');
+    if (badge) {
+      const speed = Number(sp.requested) > 1 ? ' · ×' + sp.requested : '';
+      const bt = !simMode ? '' : ended ? 'Ended' : 'Running' + speed;
+      if (badge.textContent !== bt) badge.textContent = bt;
+      badge.className = 'ov-badge ' + (ended ? 'is-idle' : 'is-ok');
+      badge.hidden = !bt;
+      badge.title = ended ? 'This run has ended. Analysis opens it again; Reset starts a new run.' : bt ? 'The simulated crowd is running' + (speed ? ' ' + sp.requested + ' times faster than real time' : ' in real time') + '.' : '';
+    }
+    const steps = $('demo-run-steps'), rt = $('demo-run-rt');
+    if (steps) steps.hidden = !simMode;
+    if (rt) rt.hidden = simMode;
+    stop.title = ended ? 'Open the analysis of this run again: bottlenecks, stuck spots and layout suggestions.'
+      : 'End this Simulation run (like End event: the reports are built) and open its analysis: bottlenecks, where people stood, stuck spots, crowded time and layout suggestions.';
   }
 
   // ------------------------------------------------------------ Stop & analyse and the analysis view
@@ -166,7 +182,7 @@
   function mapSvg(data) {
     const v = demo.venue, an = data.analysis;
     if (!v) return '';
-    const W = v.room.width, D = v.room.depth, S = 60 * Math.min(1, 12 / Math.max(W, D));   // a big venue: smaller scale
+    const S = 60, W = v.room.width, D = v.room.depth;
     const out = ['<svg class="an-map" viewBox="-10 -10 ' + (W * S + 20) + ' ' + (D * S + 20) + '" role="img" aria-label="Room map: where people stood, bottlenecks and stuck spots">',
       '<rect x="0" y="0" width="' + W * S + '" height="' + D * S + '" class="an-floor"/>'];
     const g = an.dwell.grid, c = an.dwell.cell;
@@ -183,7 +199,7 @@
       out.push('<rect x="' + a[0] * S + '" y="' + a[1] * S + '" width="' + (a[2] - a[0]) * S + '" height="' + (a[3] - a[1]) * S + '" class="an-area"/>' +
         '<text x="' + (a[0] + a[2]) / 2 * S + '" y="' + (a[1] + a[3]) / 2 * S + '" class="an-label">' + esc(b.name) + '</text>');
     });
-    if (window.LocusLayoutDraw) out.push(LocusLayoutDraw.marks(v, W, D, m => Math.round(m * S * 10) / 10, { prefix: 'an', labels: false, k: 60 / S }));
+    if (window.LocusLayoutDraw) out.push(LocusLayoutDraw.marks(v, W, D, m => Math.round(m * S * 10) / 10, { prefix: 'an', labels: false }));
     an.stuck.spots.forEach(p => {
       const x = p.at[0] * S, y = p.at[1] * S;
       out.push('<path d="M' + x + ' ' + (y - 9) + 'L' + (x + 9) + ' ' + y + 'L' + x + ' ' + (y + 9) + 'L' + (x - 9) + ' ' + y + 'Z" class="an-stuck"><title>Stuck spot: ' + esc(p.near) + '</title></path>');
@@ -228,11 +244,9 @@
         ? '<li><strong>' + esc(b.near) + '</strong> · door jam · ' + b.width_m.toFixed(1) + ' m wide · jammed ' + pct(b.busy_share) + ' of the time (' + dur(b.jam_s) +
           ') · up to ' + b.queue_max + ' people queuing</li>'
         : '<li><strong>' + esc(b.near.charAt(0).toUpperCase() + b.near.slice(1)) + '</strong> · ' +
-          (b.stuck ? b.stuck + ' times stuck (20 s or more, longest ' + dur(b.longest_s) + ') · ' : '') +
-          (b.lost_min !== undefined ? b.lost_min + ' person-min standing · ' : '') +
           b.width_m.toFixed(1) + ' m wide · busy ' + pct(b.busy_share) + ' of the time · ' + b.density + ' people per m² while in use · ' +
           b.speed_mps + ' m/s' + (b.planner_narrow ? ' · <span class="an-flag" title="Edit layout shows this aisle as a red band: narrower than 0.9 m.">narrow in Edit layout</span>' : '') + '</li>').join('') + '</ol>'
-      : '<p class="demo-muted">No bottleneck: no door jammed and nobody stood still again and again in an aisle.</p>';
+      : '<p class="demo-muted">No bottleneck: the busy aisles kept moving.</p>';
     const doors = (an.doors || []).length
       ? '<table class="demo-table an-table an-doors"><thead><tr><th title="Each door of the layout, numbered as in Edit layout.">Door</th><th title="Entrance, exit, or in and out.">Role</th>' +
         '<th title="People who came in by this door.">In</th><th title="People who left by this door.">Out</th>' +
@@ -264,7 +278,6 @@
           '<div class="an-actions"><a class="button demo-small" id="an-report" target="_blank" rel="noopener" href="' + esc(demo.withToken(data.report)) + '" title="Open the full event report in a new tab, with this analysis, to download or print.">Open full report</a>' +
           '<button type="button" class="button demo-small" data-an-close id="an-close" title="Close the analysis and go back to the live map (Esc).">Close</button></div></header>' +
         (hintOff ? '' : '<aside class="howto" id="an-hint" aria-label="How to read the analysis"><span class="howto-text"><strong>How to read this</strong> ' + esc(HINT) + '</span><button type="button" class="howto-hide" id="an-hint-hide" title="Hide this hint">Hide</button></aside>') +
-        (an.summary ? '<p class="an-summary" id="an-summary"><strong>' + esc(an.summary) + '</strong></p>' : '') +
         '<section class="an-sec an-suggest"><h3>Suggestions</h3><ul class="an-list">' + an.suggestions.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></section>' +
         '<section class="an-sec an-sugg" id="an-sugg" aria-live="polite"></section>' +
         '<div class="an-grid"><div class="an-mapcol">' + mapSvg(data) +

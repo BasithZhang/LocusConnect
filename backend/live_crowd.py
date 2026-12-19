@@ -169,7 +169,7 @@ class LiveCrowd:
         self.gait_rng = random.Random(None if seed is None else seed * 7919 + 13)   # gait only (sway, stride)
         self.dt = dt
         self.time = 0.0
-        self.timetable = timetable_of(venue, venue.pitch_booth)   # booths.json "schedule": the talks of the day
+        self.timetable = timetable_of(venue, cr.PITCH_BOOTH)   # booths.json "schedule": the talks of the day
         self._acc = 0.0
         self._booths: dict[str, Booth] = {b.id: b for b in venue.booths}
         room = box(0.0, 0.0, venue.width, venue.depth)
@@ -565,7 +565,7 @@ class LiveCrowd:
         if self._size > room and self.time >= self._wave_end:
             return 0  # after the wave a group that fits the target waits outside until there is room for all of it
         size, self._size, self._next_door = min(self._size, room), None, None
-        intent = cr.intention(self.rng, pitch=self.venue.pitch_booth in self._booths)  # no Startup Alley: no pitch
+        intent = cr.intention(self.rng, pitch=cr.PITCH_BOOTH in self._booths)  # no Startup Alley: no pitch
         p = self._new_person(self._choose_booths(intent))
         p.intent, p.door = intent, door
         try:
@@ -607,8 +607,8 @@ class LiveCrowd:
         """The booths an arrival plans to visit, by its intention (popularity x a random interest picks which)."""
         weights = {b.id: max(b.popularity, 0.0) * self.rng.random() for b in self._booths.values()}
         plan = []
-        if intent == "pitch" and self.venue.pitch_booth in self._booths:
-            plan.append(self.venue.pitch_booth)  # the talk first, then maybe one more booth
+        if intent == "pitch" and cr.PITCH_BOOTH in self._booths:
+            plan.append(cr.PITCH_BOOTH)  # the talk first, then maybe one more booth
             k = 1 + (1 if self.rng.random() < cr.PITCH_EXTRA_PROB else 0)
         else:
             k = self.rng.randint(*cr.INTENTIONS[intent]["booths"])
@@ -891,14 +891,14 @@ class LiveCrowd:
 
     def _dwell(self, p: _Person) -> float:
         """How long p's unit stands at its booth: the talk for a pitch listener at Startup Alley, else by intention."""
-        if p.intent == "pitch" and p.booth == self.venue.pitch_booth:
+        if p.intent == "pitch" and p.booth == cr.PITCH_BOOTH:
             end = self._talk_end()
             if end is not None:
                 return max(cr.DWELL_MIN, end - self.time)
         return cr.intent_dwell(self.rng, p.intent)
 
     def _stay_end(self, p: _Person) -> float:
-        if p.intent == "pitch" and p.booth == self.venue.pitch_booth:
+        if p.intent == "pitch" and p.booth == cr.PITCH_BOOTH:
             end = self._talk_end()   # stays until the end of the talk (the next one if this one is nearly over)
             if end is not None:
                 return end
