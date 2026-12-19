@@ -48,6 +48,21 @@ def test_an_old_anchor_entry_is_left_out_and_bad_sets_are_refused():
     assert ul.fit(anchors(0, 1.5), ROOM, {"5c2f": "top-left"})["off"]
 
 
+def test_placed_anchors_land_exactly_and_a_swap_is_noticed():
+    real = {"47a5": (3.106, 5.813), "59b9": (3.403, -3.896), "5c2f": (-0.43, 2.154), "191f": (8.15, 1.13)}   # our kit
+    for places in ({"47a5": (0.2, 0.2), "191f": (8.8, 0.2), "59b9": (8.8, 6.8), "5c2f": (0.2, 6.8)},
+                   {"47a5": (1.0, 0.5), "191f": (7.0, 0.0), "59b9": (8.0, 6.0), "5c2f": (2.0, 7.0)}):
+        f = ul.fit_placed(real, places)
+        assert not f["swapped"]
+        for i, p in places.items():
+            assert ul.apply(f["t"], *real[i]) == pytest.approx(p, abs=1e-6)
+    swap = {**places, "47a5": places["191f"], "191f": places["47a5"]}
+    assert ul.fit_placed(real, {k: swap[k] for k in ("47a5", "191f", "59b9")})["swapped"]
+    for bad in ({"47a5": (0, 0), "191f": (1, 0)}, {"47a5": (0, 0), "191f": (1, 0), "59b9": (2, 0)}):
+        with pytest.raises(ValueError):
+            ul.fit_placed(real, bad)
+
+
 def test_packets_old_and_new():
     cfg = {"type": "config", "node_id": "47a5", "label": "ID47A5",
            "payload": {"anchor": {"location": {"x": 3.106, "y": 5.813, "z": 0}}}}
@@ -96,6 +111,16 @@ def test_stream_lands_in_real_time(monkeypatch, tmp_path):
         with pytest.raises(ValueError):
             live.set_corner(*bad)
     assert not live.status()["fit"]["off"]
+    put = {"5c2f": [1.0, 1.0], "0132": [8.0, 1.0], "47a5": [8.0, 6.0], "1a2b": [1.0, 6.0]}
+    for bad in ({**put, "5c2f": [-1, 1]}, {**put, "5c2f": ["a", 1]}, {**put, "zz": [1, 1]}, {"5c2f": [1, 1]}):
+        with pytest.raises(ValueError):
+            live.set_places(bad)
+    live.set_places(put)
+    assert {a["id"]: a["room"] for a in live.status()["anchors"]} == put and live.status()["fit"]["placed"]
+    again = ul.LiveKit(hub, live.file)
+    assert {k: list(v) for k, v in again.places[hub.layout].items()} == put                  # kept
+    live.set_places(None)
+    assert not live.status()["fit"]["placed"]
     live.close()
     out.close()
 

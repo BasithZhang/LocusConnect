@@ -325,103 +325,180 @@
   }
 
   // ------------------------------------------------------------ the real kit, live from another computer (Real-time)
-  // One line under the controls: is the kit sending, do its anchors fit the room, which corner is which.
+  // A line under the controls: is the kit sending, do its anchors fit the room. "Place anchors": drag each anchor on
+  // the map, or type where it is, in metres from the map's top-left corner.
   const CORNER = { 'top-left': 'top left', 'top-right': 'top right', 'bottom-right': 'bottom right', 'bottom-left': 'bottom left' };
-  let kitKey = '', kitBusy = false, kitHold = 0;
+  const URL_KIT = '/api/demo/uwb-live';
+  let kit = null, kitKey = '', kitBusy = false, note = null, placing = null, grab = null, idsKey = '';
+  const SVGNS = 'http://www.w3.org/2000/svg';
+
   function kitBox() {
     let el = $('uwb-live');
     const bar = document.querySelector('#demo-root .demo-bar');
-    if (!el && bar) {
-      el = document.createElement('div');
-      el.id = 'uwb-live';
-      el.className = 'uwb-live';
-      el.setAttribute('role', 'status');
-      el.hidden = true;
-      bar.after(el);
-      el.addEventListener('change', async e => {
-        const s = e.target;
-        if (!s.matches('select')) return;
-        const anchor = $('uwb-live-anchor').value, corner = $('uwb-live-corner').value;
-        if (s.id === 'uwb-live-anchor') { syncCorner(); return; }
-        try { const k = await req('POST', '/api/demo/uwb-live', { anchor, corner }); showKit(k, true); drawIds(k.anchors); } catch (err) { showKit({ error: err.message }, true); kitHold = Date.now() + 6000; }
-      });
-    }
+    if (el || !bar) return el;
+    el = document.createElement('div');
+    el.id = 'uwb-live';
+    el.className = 'uwb-live';
+    el.hidden = true;
+    bar.after(el);
+    el.addEventListener('change', e => {
+      const t = e.target;
+      if (t.id === 'uwb-live-anchor') syncCorner();
+      else if (t.id === 'uwb-live-corner') send({ anchor: $('uwb-live-anchor').value, corner: t.value });
+      else if (t.dataset.place) typed();
+    });
+    el.addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.id === 'uwb-live-place') { placing = {}; kit.anchors.forEach(a => { if (a.room) placing[a.id] = a.room.slice(); }); render(); }
+      else if (b.id === 'uwb-live-done') { placing = null; note = null; render(); }
+      else if (b.id === 'uwb-live-auto') { placing = null; send({ places: null }); }
+    });
     return el;
   }
-  let kit = null;
+  async function send(body) {
+    try { kit = await req('POST', URL_KIT, body); note = null; } catch (err) { note = { text: err.message, until: Date.now() + 8000 }; }
+    if (placing && !note) (kit.anchors || []).forEach(a => { if (a.room) placing[a.id] = a.room.slice(); });
+    render();
+  }
+  function typed() {            // the x, y boxes: an anchor with an empty box is left out
+    const out = {};
+    for (const a of kit.anchors) {
+      const v = ['x', 'y'].map(k => { const el = document.querySelector('[data-place="' + a.id + '"][data-axis="' + k + '"]'); return el && el.value !== '' ? Number(el.value) : NaN; });
+      if (v.every(Number.isFinite)) out[a.id] = v;
+    }
+    placing = out;
+    if (Object.keys(out).length < 3) { note = { text: 'Place at least three anchors.', until: Date.now() + 8000 }; render(); return; }
+    send({ places: out });
+  }
   function syncCorner() {
     const a = kit && (kit.anchors || []).find(x => x.id === $('uwb-live-anchor').value);
     $('uwb-live-corner').value = (a && a.corner) || '';
   }
   function kitText(k) {
     const n = (k.anchors || []).length, live = (k.tags || []).filter(t => t.age <= 3);
+    if (note && Date.now() < note.until) return ['bad', note.text];
     if (k.error) return ['bad', k.error];
     if (!k.receiving && !n) return ['wait', 'Waiting for the UWB kit on port ' + k.port + '. Start udp_transmitter.py on the other computer, on the same Wi-Fi.'];
     if (!k.fit) return ['wait', (k.receiving ? 'Receiving tags. ' : '') + (k.why || '') + ' The anchors come every 10 s.'];
-    const stretched = 'Stretched to the room: the anchors, as measured by LEAPS, are not a room-sized rectangle (scale ' + k.fit.scale.join(' × ') + ', corners up to ' + k.fit.miss_m + ' m off), so positions are approximate. Check the anchor positions in LEAPS.';
-    if (k.fit.off) return ['ask', live.length + (live.length === 1 ? ' tag' : ' tags') + ' live, ' + k.hz + ' readings/s · ' + stretched + (k.fit.ambiguous ? ' Set where one anchor hangs.' : '')];
-    const fitted = (k.anchors || []).filter(a => a.corner).length + ' anchors in the corners, scale ' + k.fit.scale.join(' × ');
-    if (!k.receiving) return ['wait', 'The kit is connected but no tag is sending. ' + fitted + '.'];
-    return [k.fit.ambiguous ? 'ask' : 'ok', live.length + (live.length === 1 ? ' tag' : ' tags') + ' live, ' + k.hz + ' readings/s · ' + fitted + '.' +
-      (k.fit.ambiguous ? ' The room also fits turned round: set where one anchor hangs.' : '')];
+    const f = k.fit, size = 'scale ' + f.scale.join(' × ');
+    const head = k.receiving ? live.length + (live.length === 1 ? ' tag' : ' tags') + ' live, ' + k.hz + ' readings/s · ' : 'No tag is sending · ';
+    if (f.placed) {
+      return [f.swapped ? 'ask' : k.receiving ? 'ok' : 'wait', head + k.anchors.filter(a => a.room).length + ' anchors where you placed them.' +
+        (f.swapped ? ' Two of them look swapped: going round the room, LEAPS has them in the other order.' : '') +
+        (f.differs_m > 0.3 ? ' LEAPS measured the distances between them ' + f.differs_m + ' m differently on average.' : '')];
+    }
+    if (f.off) return ['ask', head + 'the anchors are stretched to the room\'s corners (' + size + '), but LEAPS did not measure a room-sized rectangle. If they are not in the corners, press Place anchors.'];
+    return [f.ambiguous ? 'ask' : k.receiving ? 'ok' : 'wait', head + k.anchors.filter(a => a.corner).length + ' anchors in the corners, ' + size + '.' +
+      (f.ambiguous ? ' The room also fits turned round: set where one anchor hangs.' : '')];
   }
-  function showKit(k, force) {
+  function render() {
     const el = kitBox();
-    if (!el) return;
-    const keep = kit;
-    kit = k.anchors ? k : Object.assign({}, keep, k);
+    if (!el || !kit) return;
     const [cls, text] = kitText(kit);
-    const list = kit.fit ? kit.anchors : [];
-    const key = JSON.stringify([list.map(a => [a.id, a.corner]), !!kit.fit]);
-    if (key !== kitKey || force || !$('uwb-live-text')) {
+    const list = kit.fit ? kit.anchors : [], placed = !!(kit.fit && kit.fit.placed);
+    const key = JSON.stringify([list.map(a => [a.id, a.corner]), placed, placing]);
+    if (key !== kitKey || !$('uwb-live-text')) {
       kitKey = key;
       const pick = $('uwb-live-anchor') ? $('uwb-live-anchor').value : '';
-      el.innerHTML = '<strong>UWB kit</strong><span id="uwb-live-text"></span>' + (!list.length ? '' :
-        '<span class="uwb-live-set"><label for="uwb-live-anchor">Anchor</label><select id="uwb-live-anchor">' + list.map(a => '<option value="' + esc(a.id) + '">' + esc(a.label) + '</option>').join('') +
-        '</select><label for="uwb-live-corner">hangs</label><select id="uwb-live-corner" title="Which corner of the map this anchor hangs in. One anchor is enough: the others follow."><option value="" disabled>not used</option>' +
-        Object.keys(CORNER).map(c => '<option value="' + c + '">' + CORNER[c] + '</option>').join('') + '</select></span>');
-      if (list.length) {
+      const foc = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset : null;
+      const box = (a, k, i) => '<label>' + k + ' <input type="number" step="0.1" min="0" data-place="' + esc(a.id) + '" data-axis="' + k + '" value="' +
+        (placing[a.id] ? r2(placing[a.id][i]) : '') + '" aria-label="' + esc(a.label) + ' ' + k + ' in metres"></label>';
+      el.innerHTML = '<strong>UWB kit</strong><span id="uwb-live-text" role="status"></span>' + (!list.length ? '' : placing ?
+        '<div class="uwb-live-place"><span>Drag each anchor on the map, or type its place in metres from the map\'s top-left corner:</span>' +
+          list.map(a => '<span class="uwb-live-row"><b>' + esc(a.label) + '</b>' + box(a, 'x', 0) + box(a, 'y', 1) + '</span>').join('') +
+          '<span class="uwb-live-row"><button type="button" class="button demo-small primary" id="uwb-live-done">Done</button>' +
+          '<button type="button" class="button demo-small" id="uwb-live-auto" title="Forget these places and put the anchors in the room\'s corners again.">Back to corners</button></span></div>' :
+        '<span class="uwb-live-set">' + (placed ? '' : '<label for="uwb-live-anchor">Anchor</label><select id="uwb-live-anchor">' + list.map(a => '<option value="' + esc(a.id) + '">' + esc(a.label) + '</option>').join('') +
+          '</select><label for="uwb-live-corner">hangs</label><select id="uwb-live-corner" title="Which corner of the map this anchor hangs in. One anchor is enough: the others follow."><option value="" disabled>not used</option>' +
+          Object.keys(CORNER).map(c => '<option value="' + c + '">' + CORNER[c] + '</option>').join('') + '</select>') +
+          '<button type="button" class="button demo-small" id="uwb-live-place" title="Say where each anchor really is: drag it on the map or type its x and y.">Place anchors</button></span>');
+      if (list.length && !placing && !placed) {
         if (list.some(a => a.id === pick)) $('uwb-live-anchor').value = pick;
         else { const f = list.find(a => a.corner); if (f) $('uwb-live-anchor').value = f.id; }
         syncCorner();
       }
+      if (foc && foc.place) { const f = el.querySelector('[data-place="' + foc.place + '"][data-axis="' + foc.axis + '"]'); if (f) f.focus(); }
     }
     el.dataset.state = cls;
     if ($('uwb-live-text').textContent !== text) $('uwb-live-text').textContent = text;
+    drawIds(list);
   }
-  // each anchor's id on the map, at the corner marker it was fitted to (the markers come in CORNER's order)
-  let idsKey = '';
+
+  // the anchors on the map at their places, with their ids; draggable while placing
+  function pxPerM() {
+    const v = D().venue, m = document.querySelectorAll('#demo-map .dm-anchor');
+    if (!v || m.length < 3 || (v.anchors || []).length < 3) return S;
+    const mid = e => { const b = e.getBBox(); return b.x + b.width / 2; };
+    const d = v.anchors[1][0] - v.anchors[0][0];
+    return Math.abs(d) > 0.1 ? (mid(m[1]) - mid(m[0])) / d : S;
+  }
   function drawIds(list) {
-    const tags = $('demo-l-tags'), marks = document.querySelectorAll('#demo-map .dm-anchor');
-    if (!tags) return;
+    const svg = $('demo-map'), top = $('demo-l-align');
+    if (!svg || !top) return;
     let g = $('uwb-live-ids');
     if (!g) {
-      g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      g = document.createElementNS(SVGNS, 'g');
       g.id = 'uwb-live-ids';
-      g.setAttribute('pointer-events', 'none');
-      tags.before(g);
+      top.after(g);
+      wirePlace(svg);
     }
+    const v = D().venue, k = pxPerM();
     let h = '';
-    Object.keys(CORNER).forEach((c, i) => {
-      const a = (list || []).find(x => x.corner === c);
-      if (!a || !marks[i]) return;
-      const b = marks[i].getBBox(), left = c.endsWith('left'), top = c.startsWith('top');
-      h += '<text class="uwb-anchor-id" x="' + (left ? b.x : b.x + b.width) + '" y="' + (top ? b.y + b.height + 20 : b.y - 8) +
-        '" text-anchor="' + (left ? 'start' : 'end') + '">' + esc(a.label) + '</text>';
-    });
+    for (const a of list || []) {
+      const p = (placing && placing[a.id]) || (!placing && a.room);
+      if (!p || !v) continue;
+      const x = p[0] * k, y = p[1] * k, left = p[0] < v.room.width / 2, up = p[1] < v.room.depth / 2;
+      h += '<g class="uwb-anchor' + (placing ? ' is-placing' : '') + '" data-anchor="' + esc(a.id) + '"><title>' + esc(a.label) + ' at ' + r2(p[0]) + ', ' + r2(p[1]) + ' m' + (placing ? ': drag to where it is' : '') + '</title>' +
+        (placing ? '<circle cx="' + x + '" cy="' + y + '" r="24"/>' : '') +
+        '<path class="dm-kit-anchor" d="M' + x + ' ' + (y - 11) + 'L' + (x + 10) + ' ' + (y + 7) + 'L' + (x - 10) + ' ' + (y + 7) + 'Z"/>' +
+        '<text class="uwb-anchor-id" x="' + (left ? x - 10 : x + 10) + '" y="' + (up ? y + (placing ? 42 : 27) : y - (placing ? 30 : 18)) + '" text-anchor="' + (left ? 'start' : 'end') + '">' + esc(a.label) + '</text></g>';
+    }
+    svg.classList.toggle('has-kit', !!h);
     if (h !== idsKey || (h && !g.firstChild)) { idsKey = h; g.innerHTML = h; }
   }
+  function wirePlace(svg) {
+    const at = e => {
+      const ctm = svg.getScreenCTM(), v = D().venue;
+      if (!ctm || !v) return null;
+      const pt = svg.createSVGPoint();
+      pt.x = e.clientX; pt.y = e.clientY;
+      const m = pt.matrixTransform(ctm.inverse()), k = pxPerM();
+      return [Math.max(0, Math.min(v.room.width, m.x / k)), Math.max(0, Math.min(v.room.depth, m.y / k))].map(r2);
+    };
+    svg.addEventListener('pointerdown', e => {
+      const t = placing && e.button <= 0 && e.target.closest('[data-anchor]');
+      if (!t) return;
+      grab = t.dataset.anchor;
+      svg.setPointerCapture && svg.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
+    svg.addEventListener('pointermove', e => {
+      const p = grab && placing && at(e);
+      if (!p) return;
+      e.stopPropagation();
+      placing[grab] = p;
+      ['x', 'y'].forEach((k, i) => { const el = document.querySelector('[data-place="' + grab + '"][data-axis="' + k + '"]'); if (el) el.value = p[i]; });
+      drawIds(kit.anchors);
+    }, true);
+    const end = () => { if (!grab) return; grab = null; if (placing) send({ places: Object.assign({}, placing) }); };
+    svg.addEventListener('pointerup', end, true);
+    svg.addEventListener('pointercancel', end, true);
+  }
+
   async function pollKit() {
     const el = kitBox(), s = D() && D().state && D().state.snapshot;
-    if (!el || kitBusy || document.hidden || Date.now() < kitHold) return;
-    if (!s || s.mode !== 'realtime') { el.hidden = true; drawIds([]); return; }
+    if (!el || kitBusy || grab || document.hidden) return;
+    if (!s || s.mode !== 'realtime') { el.hidden = true; placing = null; drawIds([]); return; }
     kitBusy = true;
     try {
-      const k = await req('GET', '/api/demo/uwb-live');
-      el.hidden = !k.enabled;
-      if (k.enabled) showKit(k);
-      drawIds(k.enabled && k.fit ? k.anchors : []);
-    } catch (_) { el.hidden = true; }
+      const k = await req('GET', URL_KIT);
+      if (!grab) {
+        el.hidden = !k.enabled;
+        if (k.enabled) { kit = k; render(); } else drawIds([]);
+      }
+    } catch (_) { el.hidden = true; drawIds([]); }
     kitBusy = false;
   }
   setInterval(pollKit, 1000);

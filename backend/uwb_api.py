@@ -12,6 +12,7 @@ POST /api/demo/alignment               {"alignment": {dx, dy, rotation_deg, flip
                                         -> saved into the active layout's room.json "alignment" (null: identity)
 GET  /api/demo/uwb-live                -> the real kit's stream over Wi-Fi (backend/uwb_live.py): receiving?, tags, anchors, fit
 POST /api/demo/uwb-live                {"anchor": id, "corner": "top-left" | ...} -> which corner one anchor hangs in
+                                       {"places": {id: [x, y], ...} | null} -> where each anchor is (m); null: the corners
 POST /api/demo/alignment/autofit       -> backend.alignment.auto_fit on the loaded recording (nothing is saved)
 
 The replay plays at the recorded timing: on every 10 Hz frame (DemoStream.frame) the frames that are due go through
@@ -197,6 +198,12 @@ def register_uwb(application: FastAPI, hub: DemoHub, stream: DemoStream) -> None
     async def uwb_live_corner(request: Request):
         gate(request)
         data = await json_body(request)
+        if set(data) == {"places"} and (data["places"] is None or isinstance(data["places"], dict)):
+            try:
+                kit.set_places(data["places"])
+            except ValueError as error:
+                raise HTTPException(status_code=422, detail=str(error)) from error
+            return kit.status()
         if set(data) != {"anchor", "corner"} or not all(isinstance(v, str) for v in data.values()):
             raise HTTPException(status_code=422, detail='Send {"anchor": id, "corner": "top-left"}.')
         try:

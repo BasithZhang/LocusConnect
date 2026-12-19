@@ -7,7 +7,8 @@ Read here: {"type": "tag", "tag_id", "label", "x", "y", "seq"}, and the anchors,
 
 The kit's own coordinates are fitted to the room: its four anchors go onto the layout's four corner anchors (room.json
 "anchors"), which turns, mirrors (the kit's y runs up, the room's down), moves and scales the stream along both walls.
-A rectangle fits two ways, half a turn apart: the organizer names one anchor's corner once (kept in uwb-live.json).
+A rectangle fits two ways, half a turn apart: the organizer names one anchor's corner once. Or the organizer places every
+anchor where it really is (metres from the map's top-left corner; per layout). Both are kept in uwb-live.json.
 
 LiveKit.feed runs before every hub tick, reads what arrived (never blocks) and hands it to hub.ingest. The port is open
 in Real-time only. LOCUSCONNECT_UWB_PORT changes it; "off" turns this input off.
@@ -62,7 +63,44 @@ def _affine(src, dst):
 
 
 def apply(t, x: float, y: float) -> tuple[float, float]:
-    return t[0][0] * x + t[0][1] * y + t[0][2], t[1][0] * x + t[1][1] * y + t[1][2]
+    w = t[2][0] * x + t[2][1] * y + 1.0 if len(t) > 2 else 1.0
+    w = w if w > 0.2 else 0.2         # far outside the anchors a bent map runs away: hold it
+    return (t[0][0] * x + t[0][1] * y + t[0][2]) / w, (t[1][0] * x + t[1][1] * y + t[1][2]) / w
+
+
+def _convex(q) -> bool:
+    """Is q, in some order of its 4 points, not a triangle with a point inside? (src and dst are then checked as given)"""
+    turns = [(q[(i + 1) % 4][0] - q[i][0]) * (q[(i + 2) % 4][1] - q[(i + 1) % 4][1])
+             - (q[(i + 1) % 4][1] - q[i][1]) * (q[(i + 2) % 4][0] - q[(i + 1) % 4][0]) for i in range(4)]
+    return all(v > 1e-6 for v in turns) or all(v < -1e-6 for v in turns)
+
+
+def _exact(src, dst, flat):
+    """The map that puts all 4 anchors exactly on their places (a plane seen at a slant: straight lines stay straight),
+    so a tag at an anchor shows at that anchor. `flat`, the affine fit, when 4 points cannot give one."""
+    if len(src) != 4:
+        return flat
+    mid = [sum(p[k] for p in src) / 4 for k in (0, 1)]
+    order = sorted(range(4), key=lambda i: math.atan2(src[i][1] - mid[1], src[i][0] - mid[0]))
+    s, d = [src[i] for i in order], [dst[i] for i in order]
+    if not _convex(s) or not _convex(d):
+        return flat
+    rows = []
+    for (x, y), (u, v) in zip(s, d):
+        rows.append([x, y, 1, 0, 0, 0, -u * x, -u * y, u])
+        rows.append([0, 0, 0, x, y, 1, -v * x, -v * y, v])
+    for i in range(8):
+        p = max(range(i, 8), key=lambda r: abs(rows[r][i]))
+        if abs(rows[p][i]) < 1e-9:
+            return flat
+        rows[i], rows[p] = rows[p], rows[i]
+        for r in range(8):
+            if r != i:
+                f = rows[r][i] / rows[i][i]
+                rows[r] = [a - f * b for a, b in zip(rows[r], rows[i])]
+    h = [rows[i][8] / rows[i][i] for i in range(8)]
+    t = (tuple(h[0:3]), tuple(h[3:6]), (h[6], h[7]))
+    return t if all(t[2][0] * x + t[2][1] * y + 1 > 0.2 for x, y in s) else flat
 
 
 def _shape_error(src, dst) -> float:
@@ -101,12 +139,34 @@ def fit(anchors: dict, corners, known: dict | None = None) -> dict:
     top = min(f["shape"] + f["miss"] for f in found)
     near = [f for f in found if f["shape"] + f["miss"] <= top + TIE_M]
     best = min(near, key=lambda f: min(f["turn"], 360 - f["turn"]))       # cannot tell: the smaller turn
-    (a, b, _), (d, e, _) = best["t"]
-    det = abs(a * e - b * d)
-    sx, sy = det / math.hypot(d, e), det / math.hypot(a, b)      # room metres per kit metre along width and depth
+    sx, sy = _scales(best["t"])
+    at = {i: corners[CORNERS.index(c)] for i, c in best["corner"].items()}
+    best["t"] = _exact([anchors[i] for i in at], list(at.values()), best["t"])
     off = best["miss"] > MISS_WARN_M or not all(SCALE_OK[0] <= s <= SCALE_OK[1] for s in (sx, sy))
     return {**best, "ambiguous": len({tuple(sorted(f["corner"].items())) for f in near}) > 1,
-            "scale": (sx, sy), "off": off}
+            "scale": (sx, sy), "off": off, "at": at, "placed": False}
+
+
+def _scales(t) -> tuple[float, float]:
+    """Room metres per kit metre along the room's width and depth."""
+    a, b, d, e = t[0][0], t[0][1], t[1][0], t[1][1]
+    det = abs(a * e - b * d)
+    return det / math.hypot(d, e), det / math.hypot(a, b)
+
+
+def fit_placed(anchors: dict, places: dict) -> dict:
+    """The map that puts each anchor where the organizer says it is. `places` {id: (x, y) in the room}, at least 3."""
+    ids = sorted(i for i in places if i in anchors)
+    if len(ids) < 3:
+        raise ValueError(f"{len(ids)} of the {len(places)} placed anchors received.")
+    src, dst = [anchors[i] for i in ids], [tuple(places[i]) for i in ids]
+    t = _affine(src, dst)
+    if t is None or abs(t[0][0] * t[1][1] - t[0][1] * t[1][0]) < 1e-6:
+        raise ValueError("The anchors are in one line: place at least three that are not.")
+    swapped = t[0][0] * t[1][1] - t[0][1] * t[1][0] > 0      # the order round the room runs the other way
+    return {"t": _exact(src, dst, t), "corner": {}, "miss": max(math.dist(apply(t, *s), d) for s, d in zip(src, dst)),
+            "shape": _shape_error(src, dst), "scale": _scales(t), "ambiguous": False, "off": False, "swapped": swapped,
+            "at": dict(zip(ids, dst)), "placed": True}
 
 
 # ------------------------------------------------------------------ the input
@@ -159,10 +219,13 @@ class LiveKit:
         self.why: str | None = None
         self._key = None
         self.known: dict[str, str] = {}
+        self.places: dict[str, dict[str, tuple[float, float]]] = {}      # layout -> anchor id -> where it is (m)
         try:
             d = json.loads(file.read_text(encoding="utf-8"))
-            self.known = {str(k): v for k, v in d["corner"].items() if v in CORNERS}
-        except (OSError, ValueError, KeyError, AttributeError, TypeError):
+            self.known = {str(k): v for k, v in d.get("corner", {}).items() if v in CORNERS}
+            self.places = {str(n): {str(i): (float(x), float(y)) for i, (x, y) in p.items()}
+                           for n, p in d.get("places", {}).items()}
+        except (OSError, ValueError, AttributeError, TypeError):
             pass
 
     # -------------------------------------------------------- the port
@@ -238,11 +301,16 @@ class LiveKit:
 
     def _refit(self) -> None:
         corners = [(a[0], a[1]) for a in self.hub.venue.anchors[:4]]
-        key = (tuple(sorted(self.anchors.items())), tuple(corners), tuple(sorted(self.known.items())))
+        places = self.places.get(self.hub.layout)
+        key = (tuple(sorted(self.anchors.items())), tuple(corners), tuple(sorted(self.known.items())),
+               tuple(sorted(places.items())) if places else None)
         if key == self._key:
             return
         self._key = key
         try:
+            if places:
+                self.fit, self.why = fit_placed(self.anchors, places), None
+                return
             if len(corners) < 4:
                 raise ValueError("This layout has no four corner anchors.")
             f = fit(self.anchors, corners, self.known)
@@ -264,10 +332,32 @@ class LiveKit:
             raise ValueError("That anchor cannot hang there: the long and short walls would be swapped. "
                              "Try the corner diagonally across from the one shown, or check the anchor.")
         self.known = {anchor: corner}    # one anchor settles it; an older choice could contradict it
+        self.places.pop(self.hub.layout, None)
         self._refit()
+        self._save()
+
+    def set_places(self, places: dict | None) -> None:
+        """Where each anchor is in this layout's room (None: back to the corners, found automatically)."""
+        if places is None:
+            self.places.pop(self.hub.layout, None)
+        else:
+            v, out = self.hub.venue, {}
+            for i, p in places.items():
+                if i not in self.anchors:
+                    raise ValueError(f"There is no anchor {i} in the stream.")
+                if not (isinstance(p, (list, tuple)) and len(p) == 2 and _num(*p)
+                        and 0 <= p[0] <= v.width and 0 <= p[1] <= v.depth):
+                    raise ValueError(f"{self.labels[i]}: x must be from 0 to {v.width:g} m and y from 0 to {v.depth:g} m.")
+                out[i] = (round(float(p[0]), 3), round(float(p[1]), 3))
+            fit_placed(self.anchors, out)          # or ValueError
+            self.places[self.hub.layout] = out
+        self._refit()
+        self._save()
+
+    def _save(self) -> None:
         try:
             self.file.parent.mkdir(parents=True, exist_ok=True)
-            self.file.write_text(json.dumps({"corner": self.known}), encoding="utf-8")
+            self.file.write_text(json.dumps({"corner": self.known, "places": self.places}), encoding="utf-8")
         except OSError:
             pass                         # works until the next start
 
@@ -277,7 +367,7 @@ class LiveKit:
         r2 = lambda v: round(v, 2)  # noqa: E731
         anchors = []
         for i, (x, y) in sorted(self.anchors.items()):
-            at = apply(f["t"], x, y) if f and i in f["corner"] else None
+            at = f["at"].get(i) if f else None
             anchors.append({"id": i, "label": self.labels[i], "kit": [r2(x), r2(y)],
                             "corner": f["corner"].get(i) if f else None, "room": at and [r2(at[0]), r2(at[1])]})
         tags = [{"tag": k, "kit": [r2(v["x"]), r2(v["y"])], "age": r2(t - v["at"]),
@@ -287,4 +377,5 @@ class LiveKit:
                 "error": self.error, "sender": self.sender, "receiving": bool(fresh),
                 "hz": round(len(fresh) / FRESH_S, 1), "anchors": anchors, "tags": tags, "corners": list(CORNERS),
                 "why": self.why, "fit": f and {"scale": [round(s, 3) for s in f["scale"]], "miss_m": r2(f["miss"]),
-                                               "ambiguous": f["ambiguous"], "off": f["off"]}}
+                                               "ambiguous": f["ambiguous"], "off": f["off"], "placed": f["placed"],
+                                               "swapped": f.get("swapped", False), "differs_m": r2(f["shape"])}}
