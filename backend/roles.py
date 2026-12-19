@@ -194,3 +194,28 @@ def exhibitor_frame(snap: dict, booth_id: str, items: list[dict], report_url: st
         "reviews": [{"id": r["id"], "stars": r["stars"], "text": r["text"], "t": r["t"]} for r in reviews[:MAX_REVIEWS]],
         "photos": [{"id": p["id"], "url": f"/api/demo/photo/{p['id']}", "t": p["t"]} for p in photos[:MAX_PHOTOS]],
     }
+
+
+def security_frame(snap: dict) -> dict:
+    """A security view with only aggregate hotspot locations and crowd measurements."""
+    density = snap.get("density") or {}
+    alerts = [{
+        "id": alert.get("id"),
+        "x": alert.get("x"),
+        "y": alert.get("y"),
+        "people": alert.get("people"),
+        "density": alert.get("density"),
+        "booth_id": alert.get("booth_id"),
+        "since": alert.get("since"),
+    } for alert in density.get("alerts", [])]
+    return {
+        "role": "security",
+        "mode": snap.get("mode"),
+        "clock": snap.get("clock"),
+        "density": {
+            "method": density.get("method"),
+            "threshold": density.get("threshold"),
+            "alerts": alerts,
+        },
+        "booth_names": dict(snap.get("booth_names") or {}),
+    }

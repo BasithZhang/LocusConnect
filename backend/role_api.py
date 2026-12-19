@@ -51,6 +51,8 @@ def organizer_banner(token: str, argv: list[str] | None = None, env: dict | None
     lines = [f"Organizer (this computer, no token needed): http://127.0.0.1:{port}/#demo"]
     remote = "<this computer's Wi-Fi IP>" if host in ("0.0.0.0", "::") else host
     lines.append(f"Organizer from another device: http://{remote}:{port}/?token={token}#demo")
+    lines.append(f"Security staff (this computer): http://127.0.0.1:{port}/security.html")
+    lines.append(f"Security staff from another device: http://{remote}:{port}/security.html?token={token}")
     if host in ("127.0.0.1", "localhost", "::1"):
         lines.append("  (the server listens on this computer only; set LOCUSCONNECT_HOST=0.0.0.0 for other devices)")
     return "\n".join(lines)

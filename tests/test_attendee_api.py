@@ -379,6 +379,19 @@ def test_lan_lookup_failure_gives_empty_ips(client, monkeypatch):
     assert client.get("/api/demo/lan").json() == {"host": "0.0.0.0", "port": 8000, "lan": True, "ips": []}
 
 
+def test_security_link_is_available_only_to_the_organizer(app):
+    token = app.state.attendee.organizer_token
+    with TestClient(app, client=("127.0.0.1", 50000)) as local:
+        response = local.get("/api/demo/security-link")
+        assert response.status_code == 200
+        assert response.json() == {"token": token}
+    with TestClient(app, client=("192.0.2.1", 50001)) as remote:
+        assert remote.get("/api/demo/security-link").status_code == 403
+        response = remote.get("/api/demo/security-link", params={"token": token})
+        assert response.status_code == 200
+        assert response.json() == {"token": token}
+
+
 def test_alignment_applied_through_the_api(app, client, clock):
     """room.json `alignment` shifts the positions of that source only, on the way in through POST /api/positions/ingest."""
     hub = app.state.attendee

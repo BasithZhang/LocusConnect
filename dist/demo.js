@@ -416,8 +416,8 @@
         '<span class="demo-test" id="demo-test"><button type="button" class="button demo-small" id="demo-add-test" >Add test tag</button>' +
           '<span class="demo-test-list" id="demo-test-list" aria-label="Test tags"></span></span>' +
         '<span class="demo-bar-end">' +
-          '<span class="demo-plink"><button type="button" class="button demo-small" id="demo-phone-link" aria-expanded="false" aria-controls="demo-qr-pop">Phone link</button>' +
-            '<div class="demo-qr-pop" id="demo-qr-pop" role="dialog" aria-label="Open the phone view on a phone" hidden></div></span>' +
+          '<span class="demo-plink"><button type="button" class="button demo-small" id="demo-phone-link" aria-expanded="false" aria-controls="demo-qr-pop">Phone + Security QR</button>' +
+            '<div class="demo-qr-pop" id="demo-qr-pop" role="dialog" aria-label="Phone and Security QR codes" hidden></div></span>' +
           '<button type="button" class="button demo-small demo-present-btn" id="demo-present" aria-pressed="false" title="Hide the sidebar and top bar and go full screen (Esc to leave)">' +
             '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
             '<span id="demo-present-text">Presentation</span></button>' +
@@ -2085,6 +2085,7 @@
 
   // ------------------------------------------------------------ phone link (QR when the server is on the LAN)
   let lanInfo = null, lanIp = null, linkKey = '';
+  let securityToken = null, securityTokenError = null, securityTokenPromise = null;
   async function loadLan() {
     try {
       const r = await fetch('/api/demo/lan');
@@ -2119,13 +2120,55 @@
     if (!lanPromise) lanPromise = loadLan().then(() => lanInfo);
     return lanPromise;
   }
+  async function loadSecurityToken() {
+    if (!securityTokenPromise) {
+      securityTokenPromise = (async () => {
+        const response = await fetch(withToken('/api/demo/security-link'));
+        if (!response.ok) {
+          securityTokenError = response.status === 403
+            ? 'Open the Organizer page on this computer to show the Security QR.'
+            : 'Could not load the Security QR (' + response.status + ').';
+          return;
+        }
+        const data = await response.json();
+        if (typeof data.token !== 'string' || !data.token) {
+          securityTokenError = 'The server returned an invalid Security link.';
+          return;
+        }
+        securityToken = data.token;
+      })().catch(error => {
+        securityTokenError = 'Could not load the Security QR: ' + error.message;
+      });
+    }
+    await securityTokenPromise;
+    linkKey = '';
+    renderPhoneLink();
+  }
+  function securityQrHtml() {
+    let html = '<div class="demo-security-qr"><strong>Security staff</strong>';
+    if (!lanInfo) html += '<p class="demo-muted">Checking the server address…</p>';
+    else if (!lanInfo.lan) html += '<p class="demo-qr-note">Start the server with <code>LOCUSCONNECT_HOST=0.0.0.0</code> to use this QR on another device.</p>';
+    else if (securityTokenError) html += '<p class="demo-qr-note">' + esc(securityTokenError) + '</p>';
+    else if (!securityToken) html += '<p class="demo-muted">Preparing the secure link…</p>';
+    else {
+      const url = lanUrl('/security.html?token=' + encodeURIComponent(securityToken));
+      if (!url) html += '<p class="demo-qr-note">The server is on the LAN, but its Wi-Fi address was not found.</p>';
+      else {
+        const svg = qrSvg(url);
+        html += (svg ? '<div class="demo-qr" role="img" aria-label="Security Staff QR code">' + svg + '</div>' : '') +
+          '<p class="demo-muted">Scan on the phone. This private link grants Security Staff access.</p>';
+      }
+    }
+    return html + '</div>';
+  }
   function renderPhoneLink() {
     const pop = $('demo-qr-pop');
     if (!pop || pop.hidden) return;
     const s = state.snapshot;
     const url = phoneUrl();
     const ips = lanInfo && Array.isArray(lanInfo.ips) ? lanInfo.ips : [];
-    const k = (lanInfo ? JSON.stringify(lanInfo) : '-') + '|' + (url || '') + '|' + (s && s.follow || '');
+    const k = (lanInfo ? JSON.stringify(lanInfo) : '-') + '|' + (url || '') + '|' + (s && s.follow || '') +
+      '|' + (securityToken || '') + '|' + (securityTokenError || '');
     if (k === linkKey) return;
     linkKey = k;
     const local = 'phone.html' + (s && s.follow ? '?tag=' + encodeURIComponent(s.follow) : '');
@@ -2145,7 +2188,7 @@
           ips.map(ip => '<option value="' + esc(ip) + '"' + (ip === lanIp ? ' selected' : '') + '>' + esc(ip) + '</option>').join('') + '</select></label>' : '') +
         '<div class="demo-qr-url"><input type="text" id="demo-qr-url" readonly value="' + esc(url) + '" aria-label="Phone link"><button type="button" class="button demo-small" id="demo-qr-copy">Copy</button></div>';
     }
-    pop.innerHTML = html;
+    pop.innerHTML = html + securityQrHtml();
   }
   function wirePhoneLink() {
     const btn = $('demo-phone-link'), pop = $('demo-qr-pop');
@@ -2154,7 +2197,7 @@
       const open = pop.hidden;
       pop.hidden = !open;
       btn.setAttribute('aria-expanded', String(open));
-      if (open) { linkKey = ''; renderPhoneLink(); loadLan(); }
+      if (open) { linkKey = ''; renderPhoneLink(); loadLan(); loadSecurityToken(); }
     });
     document.addEventListener('pointerdown', e => {
       if (!pop.hidden && !pop.contains(e.target) && e.target !== btn && !btn.contains(e.target)) close();
