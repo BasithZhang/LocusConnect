@@ -71,7 +71,7 @@ def record(people: int, seed: int, minutes: float, rate_hz: int = 10, labels: bo
     from backend.live_crowd import LiveCrowd
     from backend.uwb_model import LeapsUwbModel
     from backend.uwb_tracker import DisplayTracker
-    from live_sim import TAG_Z, bodies_between_all
+    from live_sim import TAG_Z, bodies_between_near
 
     venue = load_venue(venue_name)
     tables = {(b.table.x0, b.table.y0, b.table.x1, b.table.y1) for b in venue.booths}
@@ -92,7 +92,7 @@ def record(people: int, seed: int, minutes: float, rate_hz: int = 10, labels: bo
         exact = crowd.step(STEP_S)
         pts = [(x, y) for _, x, y in exact]
         due = [i for i, (tag, _x, _y) in enumerate(exact) if uwb.due(tag, t)]
-        for i, n in zip(due, bodies_between_all(pts, due, venue.anchors)):
+        for i, n in zip(due, bodies_between_near(pts, due, venue.anchors)):
             tag, x, y = exact[i]
             r = uwb.measure(tag, x, y, t, n, z=TAG_Z)
             if r is not None:

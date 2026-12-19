@@ -118,6 +118,37 @@ def bodies_between_full(pts: list[tuple[float, float]], which: list[int], anchor
     return total.tolist()
 
 
+RANGING_ANCHORS = 4        # a tag's position is solved from its nearest anchors, not from every anchor of the venue
+
+
+def bodies_between_near(pts: list[tuple[float, float]], which: list[int], anchors, k: int = RANGING_ANCHORS) -> list[int]:
+    """Bodies on the lines from each tag of `which` to its k nearest anchors. A classroom has 4 anchors, so this is
+    bodies_between_all there. On the NYCU grounds (55 anchors, some 180 m away) counting every anchor's line made
+    almost every reading an outlier in a big crowd; a real tag ranges with the anchors around it."""
+    import numpy as np
+    if not which:
+        return []
+    if len(anchors) <= k:
+        return bodies_between_all(pts, which, anchors)
+    P = np.asarray(pts, dtype=float)
+    W = np.asarray(which, dtype=np.int64)
+    A = np.asarray([(a[0], a[1]) for a in anchors], dtype=float)
+    T = P[W]
+    near = np.argpartition(np.hypot(T[:, None, 0] - A[None, :, 0], T[:, None, 1] - A[None, :, 1]), k - 1, axis=1)[:, :k]
+    rel = P[None, :, :] - T[:, None, :]
+    rel2 = (rel * rel).sum(2)
+    total = np.zeros(len(W), dtype=np.int64)
+    for j in range(k):
+        d = A[near[:, j]] - T
+        L2 = np.maximum((d * d).sum(1), 1e-12)[:, None]
+        dot = rel[:, :, 0] * d[:, None, 0] + rel[:, :, 1] * d[:, None, 1]
+        u = np.clip(dot / L2, 0.0, 1.0)
+        hit = rel2 - 2 * u * dot + u * u * L2 < BODY_M * BODY_M
+        hit[np.arange(len(W)), W] = False
+        total += hit.sum(1)
+    return total.tolist()
+
+
 def bodies_between_all(pts: list[tuple[float, float]], which: list[int], anchors) -> list[int]:
     """bodies_between for the people `which` (indices into pts): bodies_between_full's counts, with the pairs pruned
     first. For one anchor a, a body o can be within BODY_M of the segment from tag t to a only if |o - a| <= |t - a| +
@@ -238,7 +269,7 @@ class LiveSim:
         pts = [(x, y) for _, x, y in exact]
         # between two UWB readings of a tag, skip its line-of-sight count
         due = [i for i, (tag, _x, _y) in enumerate(exact) if self.uwb.due(tag, now)]
-        counts = bodies_between_all(pts, due, self.venue.anchors) if not self.uwb.exact else [0] * len(due)
+        counts = bodies_between_near(pts, due, self.venue.anchors) if not self.uwb.exact else [0] * len(due)
         for i, n in zip(due, counts):
             tag, x, y = exact[i]
             r = self.uwb.measure(tag, x, y, now, n, z=TAG_Z)
