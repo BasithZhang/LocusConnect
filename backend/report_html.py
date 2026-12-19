@@ -14,6 +14,7 @@ from typing import Literal
 
 from backend import svg_charts as ch
 from backend.demo_venue import load_venue
+from backend.staff import ACT_AFTER_S
 
 TERMS: dict[str, str] = {
     "CO₂": "Carbon dioxide that people breathe out; here it is estimated from the number of people, not measured, "
@@ -122,6 +123,51 @@ def _when(t: float | None) -> str:
 
 def _pct(v: float | None) -> str:
     return "–" if v is None else f"{round(100 * v)} %"
+
+
+ZONE_ROWS = 40
+
+
+def _answer(z: dict) -> str:
+    if z["who"] is None:
+        return "Nobody"
+    return f"{z['who']}, after {_dur(z['answer_s'])}" if z["answer_s"] is not None else z["who"]
+
+
+def _zones(zones: list[dict]) -> list[str]:
+    """Crowding per zone: one line of totals, a row per zone (most crowded time first), then every time it happened."""
+    act = [z for z in zones if z["lasted_s"] >= ACT_AFTER_S]
+    answered = [z for z in zones if z["who"] is not None]
+    waits = [z["answer_s"] for z in answered if z["answer_s"] is not None]
+    n = len(zones)
+    line = (f"<p>Crowding alerts: <strong>{n}</strong>. {len(act)} lasted {ACT_AFTER_S:g} s or more. "
+            f"Staff answered {len(answered)}")
+    if waits:
+        line += f", after {_dur(sum(waits) / len(waits))} on average"
+    out = [line + ".</p>"]
+    by: dict[str, list[dict]] = {}
+    for z in zones:
+        by.setdefault(z["where"], []).append(z)
+    rows = sorted(by.items(), key=lambda kv: -sum(z["lasted_s"] for z in kv[1]))
+    out.append('<h3>Crowded zones</h3><table><thead><tr><th>Zone</th><th class="n">Alerts</th>'
+               '<th class="n">Crowded in total</th><th class="n">Longest</th><th class="n">Most people</th>'
+               '<th class="n">Highest per m²</th></tr></thead><tbody>' + "".join(
+                   f"<tr><td>{escape(name)}</td><td class=\"n\">{len(zs)}</td>"
+                   f"<td class=\"n\">{_dur(sum(z['lasted_s'] for z in zs))}</td>"
+                   f"<td class=\"n\">{_dur(max(z['lasted_s'] for z in zs))}</td>"
+                   f"<td class=\"n\">{max(z['people'] for z in zs)}</td>"
+                   f"<td class=\"n\">{max(z['density'] for z in zs):.1f}</td></tr>" for name, zs in rows) + "</tbody></table>")
+    shown = sorted(sorted(zones, key=lambda z: -z["lasted_s"])[:ZONE_ROWS], key=lambda z: z["started"])
+    out.append('<h3>Each alert</h3><table><thead><tr><th>Time</th><th>Zone</th><th class="n">Most people</th>'
+               '<th class="n">Stayed crowded</th><th>Staff answered</th></tr></thead><tbody>' + "".join(
+                   f"<tr><td>{_when(z['started'])}</td><td>{escape(z['where'])}</td><td class=\"n\">{z['people']}</td>"
+                   f"<td class=\"n\">{_dur(z['lasted_s'])}{' (still crowded at the end)' if z['open'] else ''}</td>"
+                   f"<td>{escape(_answer(z))}</td></tr>" for z in shown) + "</tbody></table>")
+    note = "Most people counts those in the crowded part of the zone. Stayed crowded includes the 3 s an alert takes to clear. The answer time is when staff pressed I'm going or I'm there, not when they arrived."
+    if n > len(shown):
+        note = f"The {len(shown)} longest of {n} alerts are listed. " + note
+    out.append(f'<p class="empty">{note}</p>')
+    return out
 
 
 def _tile(value: str, label: str, T) -> str:
@@ -283,14 +329,16 @@ def _event(r: dict, T, venue) -> str:
     out.append(f"<p>At or above 2 per m²: {_dur(s['above2_min'] * 60)} · at or above 4: {_dur(s['above4_min'] * 60)}. "
                f"If everyone had left at the peak: about {_dur(s['clear_s_at_peak'])} through the door "
                f"(estimated).</p>")
-    if s["alerts"]:
+    if s.get("zones"):
+        out += _zones(s["zones"])
+    elif s["alerts"] and s.get("zones") is None:     # an event saved before alerts were per zone
         out.append("<table><thead><tr><th>Time</th><th>Near</th><th class=\"n\">People</th><th class=\"n\">"
                    "Per m²</th></tr></thead><tbody>" + "".join(
                        f"<tr><td>{_when(x['t'])}</td><td>{escape(names.get(x['booth_id'], x['booth_id']))}</td>"
                        f"<td class=\"n\">{x['people']}</td><td class=\"n\">{x['density']}</td></tr>"
                        for x in s["alerts"]) + "</tbody></table>")
     else:
-        out.append(f'<p class="empty">No crowding alerts. No spot reached {thr:g} people per m² for long enough to alert.</p>')
+        out.append(f'<p class="empty">No crowding alerts. No zone reached {thr:g} people per m² for long enough to alert.</p>')
     out.append("<h2>Layout</h2>")
     if venue is not None and any(v for row in lay["grid"] for v in row):
         out.append(ch.floor_map(venue, lay["grid"], lay["cell"], label="person-minutes"))

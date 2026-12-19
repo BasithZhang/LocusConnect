@@ -190,6 +190,7 @@ def event_report(stats: EventStats, now: float, *, venue, event_id: str, mode: s
         "safety": {"peak_density": pk["density"] if pk else None, "peak_booth_id": pk["booth_id"] if pk else None,
                    "peak_t": pk["t"] if pk else None, "above2_min": round(stats.above2_s / 60, 2),
                    "above4_min": round(stats.above4_s / 60, 2), "alerts": [dict(a) for a in stats.alerts],
+                   "zones": None if stats.zones is None else [dict(z) for z in stats.zones],
                    "clear_s_at_peak": round(stats.clear_s(stats.peak), 1)},
         "layout": layout,
         "venue_map": venue_snapshot(venue),   # the geometry this event ran on: its report draws this, not today's layout

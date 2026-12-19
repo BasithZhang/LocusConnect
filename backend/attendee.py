@@ -163,6 +163,7 @@ class _ModeState:
     left_reports: list[tuple[str, float]] = field(default_factory=list)   # (tag, arrival): the simulator says they left
     event: EventStats | None = None          # this mode's current event (None until its first tick)
     event_id: str | None = None
+    staff: StaffDesk = field(default_factory=StaffDesk)   # the crowded zones and who is dealing with each
     summarised: set[str] = field(default_factory=set)   # tags whose personal summary is current
     display: DisplayTracker | None = None    # display-only track of each tag's fixes (backend/uwb_tracker.py)
     shown: dict[str, tuple] = field(default_factory=dict)   # tag -> (x, y, vx, vy) the last tick's display estimate
@@ -211,7 +212,6 @@ class DemoHub:
         self.codes: dict[str, str] = new_codes(b.id for b in venue.booths)   # exhibitor codes, per server start
         self.organizer_token: str = secrets.token_urlsafe(18)   # organizer routes from the network, per server start
         self.staff_token: str = secrets.token_urlsafe(18)       # the Security staff page only: opens nothing else
-        self.staff = StaffDesk()               # the crowded zones and who is dealing with each
         self._zones = None                     # (venue_rev, the layout's zones)
         self._summary_secret: bytes | None = None                # personal-summary link keys; see _secret()
         self._items: dict[str, list[dict]] = {}   # booth -> visible reviews and photos this event (per frame)
@@ -299,6 +299,11 @@ class DemoHub:
     @property
     def _st(self) -> _ModeState:
         return self._states[self.mode]
+
+    @property
+    def staff(self) -> StaffDesk:
+        """The current mode's crowded zones and staff answers."""
+        return self._st.staff
 
     @property
     def store(self) -> ModeStore:
@@ -624,6 +629,7 @@ class DemoHub:
             st.density_events += new_alerts
             self._accuracy(now, res)
         self._event_tick(now, fixes, events, new_alerts)
+        self._crowd_zones(now, self._alert_items(now))      # every tick, so the event report misses nothing
         return events
 
     def _clusters(self) -> list[dict]:
@@ -745,6 +751,7 @@ class DemoHub:
         if ev.so_far() == 0:
             raise EventEnded("Nobody has been seen in this event yet, so there is nothing to report.")
         ev.freeze(now, by)
+        ev.zones = st.staff.report(ev.people)
         talks = self.talk_windows(ev, now)
         reviews, photos = st.store.reviews(), st.store.photos()
 
@@ -1036,13 +1043,16 @@ class DemoHub:
         """The alerts per group (the map's outlines) and what people act on: the crowded zones, with the security
         staff's answers, and the zones that have just become crowded (the feed)."""
         alerts = self._alert_items(now)
+        zones = self._crowd_zones(now, alerts)
+        return {"alerts": alerts, "zones": zones, "zone_events": self.staff.take_started()}
+
+    def _crowd_zones(self, now: float, alerts: list[dict]) -> list[dict]:
         rev = getattr(self, "venue_rev", 0)
         if self._zones is None or self._zones[0] != rev:
             self._zones = (rev, crowd_zones(self.venue))
         names = {b.id: b.name for b in self.venue.booths}
         spots = [{**a, "near": names.get(a["booth_id"])} for a in alerts]
-        zones = self.staff.update((self.mode, self._st.event_id, rev), self._zones[1], spots, now)
-        return {"alerts": alerts, "zones": zones, "zone_events": self.staff.take_started()}
+        return self.staff.update((self.mode, self._st.event_id, rev), self._zones[1], spots, now)
 
     def _density(self, now: float) -> dict:
         st, v = self._st, self.venue

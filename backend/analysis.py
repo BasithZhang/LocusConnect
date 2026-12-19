@@ -366,7 +366,7 @@ def _crowded(stats: EventStats, duration: float) -> dict:
     pk = stats.peak_density
     return {"peak": peak, "peak_t": stats.peak_t, "level": level, "periods": periods[:10],
             "crowded_s": round(crowded, 1), "crowded_share": round(crowded / duration, 3) if duration > 0 else 0.0,
-            "above2_s": round(stats.above2_s, 1), "above4_s": round(stats.above4_s, 1), "alerts": len(stats.alerts),
+            "above2_s": round(stats.above2_s, 1), "above4_s": round(stats.above4_s, 1), "alerts": len(stats.alerts if stats.zones is None else stats.zones),
             "peak_density": pk["density"] if pk else None, "peak_density_t": pk["t"] if pk else None}
 
 

@@ -76,7 +76,8 @@ Immersa XR, ChipCraft Labs, NestSense IoT, GreenCompute and Startup Alley. The v
   stays listed as **Clearing** for 5 s after its last alert (`backend/staff.py`). The Organizer's banner, Safety card and
   feed use the same zones; the map's red outlines still show each group. Staff press **I'm going** or **I'm there** and
   the Organizer page shows who; what has cleared
-  goes to a log with the time it took to answer. Sound is off until turned on: one tone for a new zone, and an alarm
+  goes to a log with the time it took to answer, and the event report lists every one by zone.
+  Sound is off until turned on: one tone for a new zone, and an alarm
   that repeats only while a zone that needs somebody has nobody going. The page never gets a person's position or tag
   id. It is decision support for a class demo, not a certified life-safety system.
 - **Real tag plus a crowd (Real-time).** With **Actual** and **Simulated crowd** both on, simulated people are a layer

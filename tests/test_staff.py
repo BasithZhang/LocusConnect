@@ -1,11 +1,16 @@
 """Security staff: crowding per zone, levels by duration, staff answers, the log, and a link that opens nothing else."""
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from backend.app import create_app
+from backend.attendee import DemoHub, IngestMessage
 from backend.demo_venue import CrowdZone, crowd_zones, load_venue
+from backend.report_html import render
 from backend.staff import ACT_AFTER_S, StaffDesk, clean_who
+from density_sets import RF6
 
 KEY = ("simulation", "e1", 1)
 ZONES = (CrowdZone("Left", "booth", (0, 0, 4, 4)), CrowdZone("Right", "booth", (4, 0, 8, 4)),
@@ -117,6 +122,52 @@ def test_respond_needs_the_link_and_an_open_alert(app):
     q = {"token": hub.staff_token}
     assert remote.post("/api/security/respond", params=q, json=body).status_code == 409
     assert remote.post("/api/security/respond", params=q, json={**body, "state": "dance"}).status_code == 422
-    hub.staff.update(KEY, ZONES, [spot()], 100.0)
+    body["id"] = hub.staff.update(KEY, ZONES, [spot()], 100.0)[0]["id"]
     assert remote.post("/api/security/respond", params=q, json=body).status_code == 200
     assert hub.staff._open["Left"]["staff"] == {"who": "Team A", "state": "going"}
+
+
+def test_event_report_lists_zones_with_duration_and_answer(tmp_path):
+    hub = DemoHub(load_venue(), tmp_path)
+    hub.set_mode("realtime")
+    hub.set_density("grid", 2.0)
+
+    def run(t0, seconds, groups, staff=None):
+        for k in range(int(seconds / 0.25)):
+            t = t0 + k * 0.25
+            pos = [{"tag": f"G{g}D{i}", "x": x + dx, "y": y + dy} for g, (dx, dy) in enumerate(groups)
+                   for i, (x, y) in enumerate(RF6)]
+            hub.ingest(IngestMessage(source="s", kind="actual", positions=pos), t)
+            hub.tick(t)
+            if staff and k == 40:
+                (z,) = hub.snapshot(t)["density"]["zones"]
+                assert z["groups"] == 2 and hub.staff.respond(z["id"], "going", staff)
+        return t0 + seconds
+
+    t = run(1000.0, 45, [(0, 0), (0, -0.9)], staff="G0D1")      # a staff name that is also a tag id
+    for k in range(60):                                        # everybody gone: the zone clears
+        hub.tick(t + k * 0.25)
+    t = run(t + 20, 6, [(6.4, 0)])                              # GreenCompute, still crowded at the end
+    eid = hub.end_event(t)
+    rep = hub.archive.read("realtime", eid, "event")
+    a, b = rep["safety"]["zones"]
+    assert a["where"] == "RoboForge" and a["people"] == 12 and 40 <= a["lasted_s"] <= 48 and a["level"] == "act"
+    assert a["who"] == "Staff" and 8 <= a["answer_s"] <= 10 and not a["open"]
+    assert b["where"] == "GreenCompute" and b["open"] and b["who"] is None
+    assert rep["analysis"]["crowded"]["alerts"] == 2 and len(rep["safety"]["alerts"]) == 3      # 3 groups, 2 zones
+    html = render(rep, "event", tools=False)
+    assert "Crowding alerts: <strong>2</strong>. 1 lasted 30 s or more. Staff answered 1, after" in html
+    assert "still crowded at the end" in html and "<td>Nobody</td>" in html
+    booth = hub.archive.read("realtime", eid, "booth-roboforge")
+    assert "answer_s" not in json.dumps(booth)                  # staff answers are the organizer's only
+    old = {**rep, "safety": {k: v for k, v in rep["safety"].items() if k != "zones"}}
+    assert "<th>Near</th>" in render(old, "event", tools=False)     # an event saved before still opens
+
+
+def test_each_mode_keeps_its_own_zones(tmp_path):
+    hub = DemoHub(load_venue(), tmp_path)
+    first = hub.staff
+    hub.set_mode("realtime")
+    assert hub.staff is not first
+    hub.set_mode("simulation")
+    assert hub.staff is first

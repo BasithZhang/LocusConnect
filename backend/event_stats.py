@@ -181,7 +181,8 @@ class EventStats:
         self.above2_s = 0.0
         self.above4_s = 0.0
         self.peak_density: dict | None = None     # {"density", "t", "at": [x, y], "booth_id"}
-        self.alerts: list[dict] = []
+        self.alerts: list[dict] = []            # one per group of people
+        self.zones: list[dict] | None = None    # one per crowded zone (backend/staff.py), set when the event ends
         self.method: str | None = None
         self.threshold: float | None = None
         self._density_last: float | None = None

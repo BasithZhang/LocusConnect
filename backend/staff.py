@@ -12,14 +12,16 @@ mode, event and layout. No positions of people and no tag ids go out of here. Pu
 """
 from __future__ import annotations
 
-from collections import deque
+import itertools
 
 ACT_AFTER_S = 30.0
 EASE_S = 5.0             # a zone stays listed ("clearing") this long after its last alert, so a brief dip does not end it
 STICK_M = 1.0            # a group that drifts this little out of its zone still counts there
-LOG_KEEP = 20
+LOG_KEEP = 20            # cleared zones on the staff page; the event report gets them all
+CASES_MAX = 2000
 WHO_MAX = 24
 STATES = ("going", "there")
+_ids = itertools.count(1)                # never reused, so a late answer cannot hit another mode's or event's zone
 
 
 def level_of(for_s: float) -> str:
@@ -33,12 +35,11 @@ def clean_who(who: str | None) -> str:
 
 class StaffDesk:
     def __init__(self):
-        self.log: deque[dict] = deque(maxlen=LOG_KEEP)      # cleared zones, newest first
+        self.cleared: list[dict] = []                       # this event's cleared zones, oldest first
         self._key = None
         self._open: dict[str, dict] = {}                    # zone name -> its case
         self._spot_zone: dict[int, object] = {}             # alert id -> the zone it was last counted in
         self._started: list[dict] = []
-        self._next_id = 1                                   # never reused, so a late answer cannot hit another case
         self._now = 0.0
 
     def _zone(self, zones, a: dict):
@@ -54,7 +55,7 @@ class StaffDesk:
         it changes everything starts afresh."""
         if key != self._key:
             self._key, self._open, self._spot_zone, self._started = key, {}, {}, []
-            self.log.clear()
+            self.cleared = []
         self._now = now
         live = {a["id"] for a in alerts}
         self._spot_zone = {i: z for i, z in self._spot_zone.items() if i in live}
@@ -67,9 +68,8 @@ class StaffDesk:
             c = self._open.get(name)
             if c is None:
                 since = min(a["since"] if a["since"] is not None else now for a in spots)
-                c = self._open[name] = {"id": self._next_id, "zone": z, "since": since, "staff": None, "answer_s": None,
+                c = self._open[name] = {"id": next(_ids), "zone": z, "since": since, "staff": None, "answer_s": None,
                                         "peak_people": 0, "peak_density": 0.0}
-                self._next_id += 1
                 self._started.append({"id": c["id"], "t": since, "where": name, "people": sum(a["people"] for a in spots),
                                       "density": worst["density"]})
             c.update(last=now, groups=len(spots), people=sum(a["people"] for a in spots), density=worst["density"],
@@ -77,11 +77,9 @@ class StaffDesk:
             c["peak_people"] = max(c["peak_people"], c["people"])
             c["peak_density"] = max(c["peak_density"], c["density"])
         for name in [n for n, c in self._open.items() if now - c["last"] >= EASE_S]:
-            c = self._open.pop(name)
-            lasted = max(0.0, c["last"] - c["since"])
-            self.log.appendleft({"where": name, "started": c["since"], "lasted_s": round(lasted, 1),
-                                 "level": level_of(lasted), "people": c["peak_people"], "density": c["peak_density"],
-                                 "who": c["staff"]["who"] if c["staff"] else None, "answer_s": c["answer_s"]})
+            if len(self.cleared) < CASES_MAX:
+                self.cleared.append(self._entry(name, self._open[name]))
+            del self._open[name]
         out = []
         for name, c in self._open.items():
             z, for_s = c["zone"], max(0.0, c["last"] - c["since"])       # the clock stops while the zone is clearing
@@ -91,6 +89,13 @@ class StaffDesk:
                         "clearing": c["last"] < now, "staff": dict(c["staff"]) if c["staff"] else None,
                         "x": c["x"], "y": c["y"], "outline": c["outline"]})       # the densest group: organizer only
         return out
+
+    @staticmethod
+    def _entry(name: str, c: dict) -> dict:
+        lasted = max(0.0, c["last"] - c["since"])
+        return {"where": name, "started": c["since"], "lasted_s": round(lasted, 1), "level": level_of(lasted),
+                "people": c["peak_people"], "density": c["peak_density"],
+                "who": c["staff"]["who"] if c["staff"] else None, "answer_s": c["answer_s"]}
 
     def take_started(self) -> list[dict]:
         """The zones that became crowded since the last call (the organizer's feed)."""
@@ -113,4 +118,15 @@ class StaffDesk:
         return True
 
     def history(self) -> list[dict]:
-        return [dict(e) for e in self.log]
+        """The latest cleared zones, newest first (the staff page)."""
+        return [dict(e) for e in self.cleared[:-LOG_KEEP - 1:-1]]
+
+    def report(self, tags=()) -> list[dict]:
+        """Every time a zone was crowded in this event, oldest first, for the event report; "open": it still was at the
+        end. A staff name that is also a tag id is left out: reports never hold one."""
+        rows = [{**e, "open": False} for e in self.cleared]
+        rows += [{**self._entry(n, c), "open": True} for n, c in self._open.items()]
+        for r in rows:
+            if r["who"] in tags:
+                r["who"] = "Staff"
+        return sorted(rows, key=lambda r: r["started"])
