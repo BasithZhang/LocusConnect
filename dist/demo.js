@@ -387,7 +387,7 @@
   const TAB_PANEL = { overview: 'demo-overview', booths: 'demo-booths', feed: 'demo-feed-panel', density: 'demo-density-tab', trends: 'demo-trends',
     reports: 'demo-reports', uwb: 'demo-uwb-tab', analysis: 'demo-analysis-tab' };
   const tabBtn = (id, label, tip, extra) => '<button type="button" role="tab" id="demo-tab-' + id + '" data-tab="' + id + '" aria-selected="' + (id === 'overview') + '" tabindex="' + (id === 'overview' ? 0 : -1) +
-    '" aria-controls="' + TAB_PANEL[id] + '" title="' + tip + '">' + ovIcon(id, 'demo-tab-ic') + '<span class="demo-tab-name">' + label + '</span>' + (extra || '') + '</button>';
+    '" aria-controls="' + TAB_PANEL[id] + '" title="' + tip + '">' + ovIcon(id === 'booths' ? 'booth' : id, 'demo-tab-ic') + '<span class="demo-tab-name">' + label + '</span>' + (extra || '') + '</button>';
   const LEGEND = [
     ['lg-actual', 'Actual tag'], ['lg-sim', 'Simulated person'], ['lg-follow', 'Followed · drag to move'], ['lg-truth', 'True position'],
     ['lg-raw', 'Raw UWB reading (noise On)', 'With UWB noise On the faint small dot is the raw UWB reading. With Smooth display On the person&#39;s dot is the fog node&#39;s tracked estimate (outliers dropped, Kalman-smoothed); Off, it is the newest reading. Density and its alerts use the tracked estimate; visits use the readings.'],
