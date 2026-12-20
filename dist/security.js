@@ -190,13 +190,19 @@
 
     const act = alerts.filter(a => a.level === 'act' && !a.clearing);
     const open = act.filter(a => !a.staff);
-    $('security-status').dataset.level = act.length ? 'act' : alerts.length ? 'look' : 'clear';
+    const early = f.early || [];            // getting crowded: shown, never sounded
+    $('security-status').dataset.level = act.length ? 'act' : alerts.length ? 'look' : early.length ? 'early' : 'clear';
     const count = n => n + (n === 1 ? ' zone' : ' zones');
     setText($('security-headline'), act.length ? 'Act: ' + count(act.length) + ' still crowded'
-      : alerts.length ? 'Look: ' + count(alerts.length) + ' crowded' : 'All clear');
+      : alerts.length ? 'Look: ' + count(alerts.length) + ' crowded'
+      : early.length ? 'Getting crowded: ' + count(early.length) : 'All clear');
     setText($('security-subline'), open.length === 1 ? 'Nobody is going to ' + (open[0].where || 'it') + ' yet'
       : open.length ? 'Nobody is going to ' + open.length + ' of them yet'
-      : act.length ? 'Staff are on it' : alerts.length ? 'New, so it may clear by itself' : 'No crowded zones');
+      : act.length ? 'Staff are on it' : alerts.length ? 'New, so it may clear by itself'
+      : early.length ? 'About 4 people in a square metre, so keep an eye on it' : 'No crowded zones');
+    $('security-early').hidden = !early.length;
+    setText($('security-early'), 'Getting crowded: ' + early.slice(0, 4).map(e => e.where).join(', ') +
+      (early.length > 4 ? ' and ' + (early.length - 4) + ' more' : ''));
 
     setText($('security-people'), fin(f.room.people) ? String(f.room.people) : '—');
     setText($('security-air'), fin(f.air.co2_ppm) ? Math.round(f.air.co2_ppm) + ' ppm' + (f.air.alert ? ' · open doors' : '') : '—');

@@ -113,7 +113,7 @@ def test_exhibitor_frame_has_no_positions_or_tags(snap, tmp_path):
 def test_security_frame_contains_only_aggregate_alert_data(snap):
     frame = security_frame(snap)
     assert frame["role"] == "security" and frame["zones"]
-    assert set(frame) == {"role", "mode", "clock", "speed", "layout", "act_after_s", "threshold", "zones",
+    assert set(frame) == {"role", "mode", "clock", "speed", "layout", "act_after_s", "threshold", "zones", "early",
                           "room", "air", "log"}
     assert all(set(alert) == {"id", "where", "where_kind", "near", "groups", "people", "density", "since", "for_s", "level",
                           "clearing", "rect", "staff", "exit"}

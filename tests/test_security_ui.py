@@ -5,6 +5,7 @@ import pytest
 
 from conftest import LIVE_APPS
 from density_sets import RF6
+from test_early_warning import NEARLY
 from test_alert_banner_ui import control, groups
 
 
@@ -76,3 +77,27 @@ def test_launcher_page_shows_the_staff_app(server, page):
     assert page.locator("#st-qr").inner_text().strip()
     assert LIVE_APPS[server].state.attendee.organizer_token not in page.content()
     shot(page, "launcher.png")
+
+
+def test_getting_crowded_is_a_quiet_step_on_both_pages(server, page):
+    staff = page.context.new_page()
+    staff.set_viewport_size({"width": 390, "height": 844})
+    errors = []
+    staff.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    staff.goto(f"{server}/security.html?token={LIVE_APPS[server].state.attendee.staff_token}")
+    staff.locator("#security-status[data-level=clear]").wait_for(timeout=10000)
+    page.goto(f"{server}/#demo")
+    control(server, action="density", method="combined", threshold=5)      # the early step belongs to the 5 per m2 alert
+    th = groups(server, 6, [NEARLY])
+    staff.locator("#security-status[data-level=early]").wait_for(timeout=8000)
+    assert "Getting crowded: 1 zone" == staff.locator("#security-headline").text_content()
+    assert "RoboForge" in staff.locator("#security-early").text_content()
+    assert staff.locator(".alert-item").count() == 0                  # nothing to answer yet
+    page.wait_for_function("document.querySelector('#dab-text')?.textContent.startsWith('Getting crowded')", timeout=4000)
+    shot(staff, "phone-early.png")
+    shot(page, "organizer-early.png")
+    th.join()
+    staff.locator("#security-status[data-level=clear]").wait_for(timeout=10000)
+    assert errors == []
+    staff.close()

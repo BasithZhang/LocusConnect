@@ -1078,6 +1078,8 @@ html.demo-presenting .demo-speedbox .demo-chip{font-size:12px}
 .demo-alert-banner .dab-show{pointer-events:auto}
 .demo-alert-banner[hidden]{display:none}
 .demo-alert-banner.is-red{border-color:#b91c1c;background:#fde8e8;color:#6b0f0f}
+.demo-alert-banner.is-early{border-color:#ca9a04;background:#fffbea;color:#5c4305}
+.demo-alert-banner.is-early .dab-icon{background:#ca9a04}
 .demo-alert-banner.is-cleared{border-color:#15803d;background:#ecfdf3;color:#14532d}
 .demo-alert-banner .dab-main{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .demo-alert-banner .dab-text{flex:1 1 auto;min-width:0}

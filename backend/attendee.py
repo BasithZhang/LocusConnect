@@ -30,6 +30,7 @@ from backend.demo_venue import crowd_zones, ROOT, DemoVenue, nearest_booth, plac
 from backend.density import (FIELD_CELL, field_cell, DEFAULT_METHOD, DEFAULT_THRESHOLD, DEFAULTS, GRID_CELLS, LIVE_METHODS, LABELS,
                              THRESHOLD_RANGE, Result, build_method, grid_params, make_method)
 from backend.density_alerts import AlertEvent, AlertTracker
+from backend import early_warning
 from backend.density_score import Agreement, LIVE_REF_RADIUS_M, reference_density, reference_hotspots, reference_tracker
 from backend.density_geom import Room, buffered_hull
 from backend.environment import ACH_DEFAULT, RoomAir
@@ -164,6 +165,8 @@ class _ModeState:
     event: EventStats | None = None          # this mode's current event (None until its first tick)
     event_id: str | None = None
     staff: StaffDesk = field(default_factory=StaffDesk)   # the crowded zones and who is dealing with each
+    early: AlertTracker = field(default_factory=early_warning.tracker)   # getting crowded: about 4 people per m2
+    early_zones: early_warning.EarlyZones = field(default_factory=early_warning.EarlyZones)
     summarised: set[str] = field(default_factory=set)   # tags whose personal summary is current
     display: DisplayTracker | None = None    # display-only track of each tag's fixes (backend/uwb_tracker.py)
     shown: dict[str, tuple] = field(default_factory=dict)   # tag -> (x, y, vx, vy) the last tick's display estimate
@@ -406,6 +409,7 @@ class DemoHub:
         self.density_method, self.density_threshold = method, float(threshold)
         for st in self._states.values():
             st.alerts.reset()
+            st.early.reset()
             st.density_events.clear()
             st.density = None
             st.ref_alerts = reference_tracker()
@@ -623,10 +627,13 @@ class DemoHub:
         new_alerts = []
         if st.density is None or st.density_t is None or now - st.density_t >= self._density_every() - 1e-6 \
                 or now < st.density_t:
-            res = self._method().analyze(self._density_points(fixes), self.density_threshold)
+            pts = self._density_points(fixes)
+            res = self._method().analyze(pts, self.density_threshold)
             st.density, st.density_t = res, now
             new_alerts = st.alerts.update(now, res.hotspots)
             st.density_events += new_alerts
+            st.early.update(now, early_warning.early_spots(pts) if self.density_threshold == early_warning.LEVEL else [])
+            st.early.episodes.clear()      # nothing reads their history
             self._accuracy(now, res)
         self._event_tick(now, fixes, events, new_alerts)
         self._crowd_zones(now, self._alert_items(now))      # every tick, so the event report misses nothing
@@ -1044,7 +1051,11 @@ class DemoHub:
         staff's answers, and the zones that have just become crowded (the feed)."""
         alerts = self._alert_items(now)
         zones = self._crowd_zones(now, alerts)
-        return {"alerts": alerts, "zones": zones, "zone_events": self.staff.take_started()}
+        st = self._st
+        early = st.early_zones.update((self.mode, st.event_id, getattr(self, "venue_rev", 0)), self._zones[1],
+                                      [(tr.hotspot.x, tr.hotspot.y) for tr in st.early.alerting()],
+                                      {z["where"] for z in zones}, now)
+        return {"alerts": alerts, "zones": zones, "early": early, "zone_events": self.staff.take_started()}
 
     def _crowd_zones(self, now: float, alerts: list[dict]) -> list[dict]:
         rev = getattr(self, "venue_rev", 0)

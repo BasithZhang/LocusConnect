@@ -131,6 +131,16 @@
       b.querySelector('#dab-show').hidden = true;
       return;
     }
+    const early = (d.early || []).map(e => e.where);   // about 4 people in a square metre: a quiet step before an alert
+    if (early.length) {
+      setClass(b, 'demo-alert-banner is-early');
+      b.hidden = false;
+      setHtml(b.querySelector('#dab-text'), '<strong>Getting crowded</strong>: ' + esc(early.slice(0, 3).join(', ')) +
+        (early.length > 3 ? ' and ' + (early.length - 3) + ' more' : ''));
+      b.querySelector('#dab-more').hidden = true;
+      b.querySelector('#dab-show').hidden = true;
+      return;
+    }
     if (air) {                                // only the air alert: a slimmer banner with the air line
       setClass(b, 'demo-alert-banner is-orange is-air-only');
       b.hidden = false;

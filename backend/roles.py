@@ -230,6 +230,7 @@ def security_frame(snap: dict, log: list[dict] | None = None) -> dict:
         "act_after_s": ACT_AFTER_S,
         "threshold": density.get("threshold"),
         "zones": zones,
+        "early": [{"where": e["where"], "for_s": e["for_s"]} for e in density.get("early", [])],   # getting crowded
         "room": {"people": room.get("people"), "busyness": room.get("busyness")},
         "air": {"co2_ppm": env.get("co2_ppm"), "alert": bool(env.get("alert")), "estimated": True},
         "log": [{k: e.get(k) for k in ("where", "started", "lasted_s", "level", "people", "density", "who", "answer_s")}

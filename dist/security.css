@@ -57,6 +57,9 @@
 .level-guide strong{color:var(--text)}
 .level-dot{display:inline-block;width:10px;height:10px;margin-right:7px;border-radius:50%;background:var(--look)}
 .level-dot.act{background:var(--act)}
+.level-dot.early{background:#CA9A04}
+.early-zones{margin:0;padding:10px 16px;border-top:1px solid #EBF0F6;background:#FFFBEA;font-weight:600;overflow-wrap:anywhere}
+.security-status[data-level=early]{background:#85640A}
 .map-wrap{padding:10px}
 #security-map{display:block;width:100%;height:auto;max-height:72vh}
 #security-map .pm-booth{cursor:default}
